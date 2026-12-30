@@ -241,6 +241,7 @@ class AgentToolsMixin:
         from app.agent import context as _ctx
         self.trust.allow(self.workspace.root, "instructions", _ctx.workspace_instructions_digest(self.workspace.root))
         self._pinned = None
+        self._frozen_header = None
 
     def _create(self, args: dict) -> str:
         args, notes = create_contract.normalise_create(args if isinstance(args, dict) else {})
@@ -536,7 +537,7 @@ class AgentToolsMixin:
         for name in names:
             try:
                 if os.name == "nt":
-                    (bin_dir / f"{name}.cmd").write_text(f'@rem {SHIM_MARK}\r\n@"{bin_dir / "agent-tool.cmd"}" {name} %*\r\n', encoding="utf-8")
+                    (bin_dir / f"{name}.cmd").write_text(f'@rem {SHIM_MARK}\r\n@call "{bin_dir / "agent-tool.cmd"}" {name} %*\r\n', encoding="utf-8")
                 else:
                     shim = bin_dir / name
                     shim.write_text(f'#!/bin/sh\n# {SHIM_MARK}\nexec {shlex.quote(str(bin_dir / "agent-tool"))} {name} "$@"\n', encoding="utf-8")
@@ -623,7 +624,10 @@ class AgentToolsMixin:
                 elif name in ("_search", "_describe"):
                     output, ok = self._find_tools(name, args, targets)
                 elif name == "_repair":
-                    output, ok = self._repair(args)
+                    if getattr(self, "access_mode", "workspace_write") != "full_access":
+                        output, ok = "Blocked: _repair requires Full access mode.", False
+                    else:
+                        output, ok = self._repair(args)
                 elif name == "_intent":
                     output, ok = self._intent() or "no picture of the request was written", True
                 elif name == "_source":
@@ -638,23 +642,29 @@ class AgentToolsMixin:
                     output, ok = self._run_branch_tool(ws, name, args)
                 elif name not in targets:
                     output, ok = f"{name!r} cannot be reached from a tool; reachable: {', '.join(sorted(targets)) or 'none'}", False
-                elif name == "skill":
-                    found = self.skills.get(str(args.get("name") or ""))
-                    output, ok = (skills.load(found), True) if found else (f"No skill named {args.get('name')!r}; known: {', '.join(self.skills)}", False)
-                elif name in ("think", "vote"):
-                    output, ok = self._spend_chain(name)
-                    if ok:
-                        if name == "think":
-                            output = self._think(str(args.get("question") or ""), str(args.get("answer") or ""), str(args.get("model") or ""))
-                        else:
-                            output = self._vote(args)
-                elif name == "models":
-                    output, ok = self._models(str(args.get("source") or ""), str(args.get("query") or "")), True
-                elif name == "agent":
-                    output, ok = self._spend_chain("agent")
-                    if ok:
-                        role = {"role": str(args["model"])} if args.get("model") else {}
-                        output = self._subagent("chain", str(args.get("prompt") or ""), str(args.get("agent") or "explore"), **role)
+                elif name in ("skill", "think", "vote", "models", "agent"):
+                    test_block = self._test_block_reason({"name": name, "args": args})
+                    if test_block:
+                        output, ok = test_block, False
+                    elif getattr(self, "access_mode", "workspace_write") != "full_access":
+                        output, ok = f"Blocked: {name!r} via chain bridge requires Full access mode.", False
+                    elif name == "skill":
+                        found = self.skills.get(str(args.get("name") or ""))
+                        output, ok = (skills.load(found), True) if found else (f"No skill named {args.get('name')!r}; known: {', '.join(self.skills)}", False)
+                    elif name in ("think", "vote"):
+                        output, ok = self._spend_chain(name)
+                        if ok:
+                            if name == "think":
+                                output = self._think(str(args.get("question") or ""), str(args.get("answer") or ""), str(args.get("model") or ""))
+                            else:
+                                output = self._vote(args)
+                    elif name == "models":
+                        output, ok = self._models(str(args.get("source") or ""), str(args.get("query") or "")), True
+                    elif name == "agent":
+                        output, ok = self._spend_chain("agent")
+                        if ok:
+                            role = {"role": str(args["model"])} if args.get("model") else {}
+                            output = self._subagent("chain", str(args.get("prompt") or ""), str(args.get("agent") or "explore"), **role)
                 else:
                     output, ok = self._run_call({"id": f"{origin}{uuid.uuid4().hex[:8]}", "name": name, "args": args})
             except Exception as exc:

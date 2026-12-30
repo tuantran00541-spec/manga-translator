@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 from typing import Callable
 import re
@@ -39,23 +40,39 @@ def _tinyfish(query: str, count: int, key: str, recency: str = "") -> list[tuple
         params["exclude_domains"] = ",".join(dict.fromkeys(site.split("/")[0] for site in wanted["not_sites"]))
     if recency:
         params["recency_minutes"] = MINUTES[recency]
-    reply = requests.get(os.environ.get("TINYFISH_SEARCH_URL") or "https://api.search.tinyfish.ai", params=params, timeout=TIMEOUT, headers={"X-API-Key": key, "Accept": "application/json"})
-    reply.raise_for_status()
+    with requests.get(
+        os.environ.get("TINYFISH_SEARCH_URL") or "https://api.search.tinyfish.ai",
+        params=params, timeout=TIMEOUT, allow_redirects=False,
+        headers={"X-API-Key": key, "Accept": "application/json"},
+    ) as reply:
+        reply.raise_for_status()
+        raw = read_response_limited(reply, limit_bytes=2_000_000)
+    data = json.loads(raw.decode("utf-8", errors="replace"))
     return [(r.get("title") or r.get("site_name") or r["url"], r["url"], (r.get("snippet") or "")[:400])
-            for r in reply.json().get("results") or [] if isinstance(r, dict) and r.get("url")]
+            for r in (data.get("results") if isinstance(data, dict) else None) or [] if isinstance(r, dict) and r.get("url")]
 
 
 def _tavily(query: str, count: int, key: str, recency: str = "") -> list[tuple[str, str, str]]:
     body = {"query": query, "max_results": count, **({"time_range": RECENCY[recency][0]} if recency else {})}
-    reply = requests.post("https://api.tavily.com/search", json=body, timeout=TIMEOUT,
-                          headers={"Authorization": f"Bearer {key}"})
-    reply.raise_for_status()
-    return [(r.get("title", ""), r.get("url", ""), (r.get("content") or "")[:400]) for r in reply.json().get("results", [])]
+    with requests.post(
+        "https://api.tavily.com/search", json=body, timeout=TIMEOUT, allow_redirects=False,
+        headers={"Authorization": f"Bearer {key}"},
+    ) as reply:
+        reply.raise_for_status()
+        raw = read_response_limited(reply, limit_bytes=2_000_000)
+    data = json.loads(raw.decode("utf-8", errors="replace"))
+    return [(r.get("title", ""), r.get("url", ""), (r.get("content") or "")[:400])
+            for r in (data.get("results") if isinstance(data, dict) else None) or []]
 
 
 def parse_duckduckgo(html: str, count: int) -> list[tuple[str, str, str]]:
+    from bs4 import FeatureNotFound
+    try:
+        soup = BeautifulSoup(html, "lxml")
+    except FeatureNotFound:
+        soup = BeautifulSoup(html, "html.parser")
     out = []
-    for block in BeautifulSoup(html, "lxml").select("div.result"):
+    for block in soup.select("div.result"):
         link = block.select_one("a.result__a")
         if link is None:
             continue
@@ -82,18 +99,21 @@ def _duckduckgo(query: str, count: int, recency: str = "") -> list[tuple[str, st
 
 
 def constraints(query: str) -> dict:
-    found = {"sites": [], "not_sites": [], "types": []}
+    found = {"sites": [], "not_sites": [], "types": [], "not_types": []}
     for sign, word, value in re.findall(r"(?<!\S)(-?)(site|filetype|ext):([^\s]+)", query, re.I):
         value = value.lower().strip("\"'")
-        key = "types" if word.lower() != "site" else ("not_sites" if sign else "sites")
-        found[key].append(value.lstrip(".") if key == "types" else re.sub(r"^https?://", "", value).rstrip("/"))
+        if word.lower() != "site":
+            found["not_types" if sign else "types"].append(value.lstrip("."))
+        else:
+            found["not_sites" if sign else "sites"].append(re.sub(r"^https?://", "", value).rstrip("/"))
     return found
 
 
 def _on_site(url: str, site: str) -> bool:
     host, _, path = site.partition("/")
+    host = host.lower().removeprefix("www.")
     parts = urlparse(url)
-    name = parts.netloc.lower().removeprefix("www.")
+    name = (parts.hostname or parts.netloc or "").lower().removeprefix("www.")
     return (name == host or name.endswith("." + host)) and parts.path.lstrip("/").lower().startswith(path)
 
 
@@ -101,7 +121,8 @@ def filter_results(results: list[tuple[str, str, str]], wanted: dict) -> tuple[l
     dropped = []
     checks = (("sites", "site:", lambda url, values: any(_on_site(url, v) for v in values)),
               ("not_sites", "-site:", lambda url, values: not any(_on_site(url, v) for v in values)),
-              ("types", "filetype:", lambda url, values: any(urlparse(url).path.lower().endswith("." + v) for v in values)))
+              ("types", "filetype:", lambda url, values: any(urlparse(url).path.lower().endswith("." + v) for v in values)),
+              ("not_types", "-filetype:", lambda url, values: not any(urlparse(url).path.lower().endswith("." + v) for v in values)))
     for key, label, match in checks:
         values = wanted.get(key) or []
         if not values:

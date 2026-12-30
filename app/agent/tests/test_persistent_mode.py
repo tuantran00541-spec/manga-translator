@@ -67,11 +67,13 @@ def test_slash_parse_status_toggle_invalid_and_resume(tmp_path: Path) -> None:
 
 
 def test_clean_task_one_verify_round_then_pass(tmp_path: Path) -> None:
+    import sys
     (tmp_path / "answer.txt").write_text("42\n", encoding="utf-8")
+    py = sys.executable if " " not in sys.executable else f'"{sys.executable}"'
     s, seen = _session(tmp_path, [
         {"text": "Done: answer.txt contains 42."},
-        {"text": "", "calls": [_call("run_command", {"command": "cat answer.txt"})]},
-        {"text": "Verified.\nPERSISTENT_VERDICT: PASS cat answer.txt printed 42, exit 0"},
+        {"text": "", "calls": [_call("run_command", {"command": f"{py} -c \"print(open('answer.txt').read().strip())\""})]},
+        {"text": "Verified.\nPERSISTENT_VERDICT: PASS printed 42, exit 0"},
     ])
     s.command("/persistent on")
     _run(s, "Write answer.txt with 42 and check it.")
@@ -83,12 +85,14 @@ def test_clean_task_one_verify_round_then_pass(tmp_path: Path) -> None:
 
 
 def test_defect_found_fixed_and_rerun_in_verify_round(tmp_path: Path) -> None:
+    import sys
     (tmp_path / "calc.py").write_text("def add(a, b):\n    return a - b\n", encoding="utf-8")
+    py = sys.executable if " " not in sys.executable else f'"{sys.executable}"'
     s, seen = _session(tmp_path, [
         {"text": "Done, add() implemented."},
-        {"text": "", "calls": [_call("run_command", {"command": "python3 -c \"from calc import add; assert add(2,3)==5, add(2,3)\""})]},
+        {"text": "", "calls": [_call("run_command", {"command": f"{py} -B -c \"from calc import add; assert add(2,3)==5, add(2,3)\""})]},
         {"text": "", "calls": [_call("write", {"path": "calc.py", "old": "return a - b", "new": "return a + b"}, "c2")]},
-        {"text": "", "calls": [_call("run_command", {"command": "python3 -c \"from calc import add; assert add(2,3)==5; print('PASS')\""}, "c3")]},
+        {"text": "", "calls": [_call("run_command", {"command": f"{py} -B -c \"from calc import add; assert add(2,3)==5; print('PASS')\""}, "c3")]},
         {"text": "Fixed sign bug.\nPERSISTENT_VERDICT: PASS re-ran assert add(2,3)==5, printed PASS"},
     ])
     s.command("/persistent on")

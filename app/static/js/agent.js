@@ -193,23 +193,32 @@
       const acts = el("div", "agent-queue-acts");
 
       const sendNow = button("", "agent-queue-btn", async () => {
+        const epoch = sessionEpoch;
         pendingQueue = pendingQueue.filter((q) => q.id !== item.id);
         renderQueueTray();
         if (agentRunning && session?.id) {
+          const sid = session.id;
           queueFlushing = true;
           try {
-            await post(`/api/agent/sessions/${encodeURIComponent(session.id)}/stop`);
+            await post(`/api/agent/sessions/${encodeURIComponent(sid)}/stop`);
             const deadline = Date.now() + 5000;
             while (agentRunning && Date.now() < deadline) {
+              if (epoch !== sessionEpoch || !session || session.id !== sid) return;
               await new Promise((r) => setTimeout(r, 150));
-              await poll();
+              if (epoch !== sessionEpoch || !session || session.id !== sid) return;
+              try {
+                const snap = await call(`/api/agent/sessions/${encodeURIComponent(sid)}?after=${lastSeq}&rev=${encodeURIComponent(infoRev)}`);
+                if (epoch !== sessionEpoch || !session || session.id !== sid) return;
+                applySnap(snap);
+              } catch (_) { break; }
             }
           } catch (_) {
             // Fall back to normal dispatch even if stop already completed.
           } finally {
-            queueFlushing = false;
+            if (epoch === sessionEpoch) queueFlushing = false;
           }
         }
+        if (epoch !== sessionEpoch) return;
         await dispatchMessage(item.text);
       });
       sendNow.title = "Ngắt lượt hiện tại và gửi ngay";
@@ -257,7 +266,7 @@
     const raw = String(message || "").trim().split(/\r?\n/).map((l) => window.t ? window.t(l) : l).join("\n");
     const lines = raw.split(/\r?\n/);
     const nonEmpty = lines.filter((l) => l.trim().length > 0);
-    const hasMarkdown = /^#{1,6}\s|```/m.test(raw);
+    const hasMarkdown = /^#{1,6}\s|```|\*\*[^*\n]+\*\*|`[^`\n]+`/m.test(raw);
     const kvPairs = !hasMarkdown
       ? nonEmpty.map((l) => {
           const m = /^\s*([^:\t][^:]{0,42}?)\s*:\s+(.+)$/.exec(l);
@@ -626,8 +635,28 @@
   }
 
   function approvalCard(c) {
+    if (!c) return null;
     if (c.name === "ask_user") return questionCard(c);
-    return null;
+    const card = el("div", "agent-approval");
+    const name = String(c.name || "tool");
+    const args = c.args && typeof c.args === "object" ? c.args : {};
+    const title = name === "use_model"
+      ? `Xác nhận gọi model: ${args.model || ""}${args.reason ? ` — ${args.reason}` : ""}`
+      : `Cần duyệt chạy công cụ: ${name}`;
+    card.append(el("p", "agent-approval-title", title));
+    const detail = args.command || args.path || args.q || (Object.keys(args).length ? JSON.stringify(args, null, 2).slice(0, 600) : "");
+    if (detail) card.append(el("pre", "agent-pre", String(detail)));
+    const actions = el("div", "agent-approval-actions");
+    const note = el("input", "agent-approval-note");
+    note.placeholder = "Ghi chú (tuỳ chọn)";
+    actions.append(
+      note,
+      button("Cho phép", "agent-btn agent-btn-primary", () => decide(card, "allow", note.value.trim(), `Đã cho phép ${name}.`)),
+      button("Luôn cho phép", "agent-btn", () => decide(card, "allow_always", note.value.trim(), `Đã luôn cho phép ${name}.`)),
+      button("Từ chối", "agent-btn", () => decide(card, "deny", note.value.trim(), `Đã từ chối ${name}.`)),
+    );
+    card.append(actions);
+    return card;
   }
 
   let todosCollapsed = false;
@@ -856,6 +885,12 @@
     })();
     const ctxPct = Math.min(100, Math.round((100 * lastEst.sum) / Math.max(1, limit)));
 
+    const mdSig = snap.session_md ? [snap.session_md.active_segment, snap.session_md.active_words, snap.session_md.segments, snap.session_md.compact,
+      (snap.session_md.files || []).map((f) => `${f.file}:${f.words}:${f.compacted ? 1 : 0}`).join(",")].join(":") : "";
+    const sig = [turns, steps, total, cachePct, ctxPct, lastEst.sum, tps, Math.round(modelS), Math.round(toolS), compactAt, mdSig].join("|");
+    if (host.dataset.sig === sig && host.childElementCount === 3) return;
+    host.dataset.sig = sig;
+
     const makeMenu = (key, cls, summaryChildren, popChildren) => {
       let d = host.querySelector(`details.agent-metric-menu[data-metric="${key}"]`);
       if (!d) {
@@ -935,12 +970,6 @@
         ] : []),
       ],
     );
-
-    const mdSig = snap.session_md ? [snap.session_md.active_segment, snap.session_md.active_words, snap.session_md.segments, snap.session_md.compact,
-      (snap.session_md.files || []).map((f) => `${f.file}:${f.words}:${f.compacted ? 1 : 0}`).join(",")].join(":") : "";
-    const sig = [turns, steps, total, cachePct, ctxPct, lastEst.sum, tps, Math.round(modelS), Math.round(toolS), compactAt, mdSig].join("|");
-    if (host.dataset.sig === sig && host.childElementCount === 3) return;
-    host.dataset.sig = sig;
     // Update existing <details> nodes in-place so open popovers never flicker or close on poll.
     void mStats;
     void mTok;
@@ -1048,15 +1077,27 @@
       if (ctxEl.textContent !== wsName) ctxEl.textContent = wsName;
     }
     renderMetricsBar(snap, usage, statsData);
-    // A /effort typed in the chat moves the picker too.
+    // Sync /effort and /model changes without rebuilding the model picker on every SSE frame.
+    let picksDirty = false;
+    if (typeof snap.model === "string" && snap.model && $("agent-model").value !== snap.model) {
+      if (![...$("agent-model").options].some((o) => o.value === snap.model)) {
+        $("agent-model").append(new Option(snap.model, snap.model));
+      }
+      $("agent-model").value = snap.model;
+      picksDirty = true;
+    }
     if (typeof snap.effort === "string" && $("agent-effort").value !== snap.effort) {
       $("agent-effort").value = snap.effort;
-      showPicks();
+      picksDirty = true;
     }
+    if (picksDirty) showPicks();
     if (typeof snap.access_mode === "string" && snap.access_mode && accessMode !== snap.access_mode) {
       setAccessModeUi(snap.access_mode);
     }
     const log = $("agent-log");
+    if (snap.status !== "waiting") {
+      log.querySelectorAll(".agent-approval").forEach((node) => node.remove());
+    }
     const live = snap.live;
 
     // Reuse live nodes in place across polls to avoid flicker and layout thrash.
@@ -1125,7 +1166,6 @@
     showTodos(snap.todos);
     showInfo(snap);
     showKeyPrompt(snap.key_prompt);
-    showPicks();
   }
 
   // The composer's menu names what is picked inside it.
@@ -1454,12 +1494,15 @@
 
   // A key that hit a limit with no wait named: ask in the middle of the screen whether to move on to the next stored key.
   let keyDialog = null;
+  let keyAnsweredShown = "";
   function showKeyPrompt(prompt) {
     if (!prompt) {
+      keyAnsweredShown = "";
       if (keyDialog?.open) keyDialog.close();
       return;
     }
     const shown = `${prompt.index}>${prompt.next}`;
+    if (shown === keyAnsweredShown) return;
     if (keyDialog?.open && keyDialog.dataset.shown === shown) return;
     if (!keyDialog) {
       keyDialog = el("dialog", "agent-key-dialog");
@@ -1476,9 +1519,13 @@
       }
       keyDialog.querySelectorAll("button").forEach((b) => { b.disabled = true; });
       post(`/api/agent/sessions/${sid}/key`, { decision })
-        .then(() => { keyDialog.close(); })
+        .then(() => {
+          keyAnsweredShown = shown;
+          keyDialog.close();
+        })
         .catch((error) => {
-          if (epoch !== sessionEpoch || !session || session.id !== sid) {
+          if (epoch !== sessionEpoch || !session || session.id !== sid || /409|not waiting/i.test(String(error?.message || ""))) {
+            keyAnsweredShown = shown;
             keyDialog.close();
             return;
           }
@@ -1578,7 +1625,9 @@
     } catch (error) {
       if (generation !== pollGeneration) return;
       $("agent-status").textContent = error.message;
-      pollTimer = setTimeout(() => poll(generation), POLL_MS * 4);
+      if (!/404|Không tìm thấy phiên/i.test(String(error?.message || ""))) {
+        pollTimer = setTimeout(() => poll(generation), POLL_MS * 4);
+      }
     }
   }
 
@@ -2184,15 +2233,24 @@
     return box;
   }
 
+  let createSessionPromise = null;
   function resetLog() {
     sessionEpoch += 1;
     hydratePromise = null;
+    createSessionPromise = null;
     clearTimeout(pollTimer);
     stopStream();
     pollGeneration++;
     session = null;
     lastSeq = 0;
     infoRev = "";
+    agentRunning = false;
+    pendingQueue = [];
+    queueFlushing = false;
+    renderQueueTray();
+    todosDismissedSig = "";
+    todosLastSig = "";
+    keyAnsweredShown = "";
     if (keyDialog?.open) keyDialog.close();
     clearStepGroup();
     turnChanges.clear();
@@ -2237,18 +2295,26 @@
 
   async function ensureSession() {
     if (session) return hydrateSession();
+    if (createSessionPromise) return createSessionPromise;
     const epoch = sessionEpoch;
     const body = {
       provider: $("agent-provider").value, model: $("agent-model").value.trim(), effort: $("agent-effort").value,
       workspace: $("agent-workspace").value.trim(), access_mode: accessMode,
     };
-    const created = await post("/api/agent/sessions", body);
-    if (epoch !== sessionEpoch || session) return session || null;
-    session = created;
-    store("set", "manga_agent_provider", body.provider);
-    store("set", `manga_agent_model_${body.provider}`, body.model);
-    store("set", "manga_agent_workspace", body.workspace);
-    return session;
+    createSessionPromise = (async () => {
+      const created = await post("/api/agent/sessions", body);
+      if (epoch !== sessionEpoch || session) return session || null;
+      session = created;
+      store("set", "manga_agent_provider", body.provider);
+      store("set", `manga_agent_model_${body.provider}`, body.model);
+      store("set", "manga_agent_workspace", body.workspace);
+      return session;
+    })();
+    try {
+      return await createSessionPromise;
+    } finally {
+      if (epoch === sessionEpoch) createSessionPromise = null;
+    }
   }
 
   function autosize() {
@@ -2395,13 +2461,16 @@
     $("agent-composer").addEventListener("submit", send);
     $("agent-input").addEventListener("keydown", (event) => {
       // Enter sends, Shift+Enter breaks the line, as in chat apps.
-      if (event.key === "Enter" && !event.shiftKey && !event.isComposing) send(event);
+      if (event.key === "Enter" && !event.shiftKey && !event.isComposing && !$("agent-send").disabled) send(event);
     });
     $("agent-input").addEventListener("input", () => { autosize(); showHints(); });
     const requestStop = async () => {
       const stopBtn = $("agent-stop");
       stopRequested = true;
       stopBtn.disabled = true;
+      pendingQueue = [];
+      renderQueueTray();
+      $("agent-log")?.querySelectorAll(".agent-approval").forEach((node) => node.remove());
       const activeBadge = document.querySelector("#agent-status .agent-badge-active span:last-child");
       if (activeBadge) activeBadge.textContent = "Đang dừng…";
       if (!session?.id) return;
@@ -2447,9 +2516,11 @@
       if (!event.target.closest("#agent-side, #agent-side-toggle, #agent-side-close")) showSide(false);
     });
     $("agent-provider").addEventListener("change", async () => {
+      const epoch = sessionEpoch;
       const pid = $("agent-provider").value;
       store("set", "manga_agent_provider", pid);
       await loadModels();
+      if (epoch !== sessionEpoch) return;
       if (session && pid) {
         const mid = $("agent-model").value.trim();
         void syncSession({ provider: pid, ...(mid ? { model: mid } : {}), effort: $("agent-effort").value });

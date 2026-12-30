@@ -781,11 +781,12 @@ class AgentSubagentsMixin:
                     if KIND.get(call["name"]) == "edit" and isinstance(call["args"], dict) and call["args"].get("path"):
                         self.checkpoints.save(self.workspace.resolve(str(call["args"]["path"]), write=True))
                     output, ok = root.mcp_servers[server].call_tool(tool["name"], call["args"])
-                elif call["name"] in self.mcp_tools:
+                elif call["name"] in self._root().mcp_tools:
+                    root = self._root()
                     if self._role(call["name"]) == "edit" and isinstance(call["args"], dict) and call["args"].get("path"):
                         self.checkpoints.save(self.workspace.resolve(str(call["args"]["path"]), write=True))
-                    server, tool = self.mcp_tools[call["name"]]
-                    output, ok = self.mcp_servers[server].call_tool(tool["name"], call["args"])
+                    server, tool = root.mcp_tools[call["name"]]
+                    output, ok = root.mcp_servers[server].call_tool(tool["name"], call["args"])
                 elif call["name"] == "run_command" and call["args"].get("background"):
                     output, ok = self._start_job(call["args"]), True
                 elif call["name"] == "run_command" and self.profile["timeout_to_background"]:
@@ -824,7 +825,8 @@ class AgentSubagentsMixin:
             and isinstance(call.get("args"), dict)
             and str(call["args"].get("q") or "").strip().lower().startswith(("web ", "http://", "https://"))
         )
-        if read_web or name in ("browser", "web_fetch", "web_search", "web_download", "mcp_resource") or (name in self.mcp_tools and role in (None, "net")):
+        is_mcp_call = name in self._root().mcp_tools or (name in self.replaced and not translator)
+        if read_web or name in ("browser", "web_fetch", "web_search", "web_download", "mcp_resource") or (is_mcp_call and role in (None, "net")):
             self.tainted = True
             if ok and (read_web or name in ("browser", "web_fetch", "web_search", "mcp_resource")):
                 args = call["args"] if isinstance(call["args"], dict) else {}
@@ -891,6 +893,8 @@ class AgentSubagentsMixin:
                 if re.search(rf"(?<![A-Za-z0-9_]){re.escape(item)}(?![A-Za-z0-9_])", blob, re.I):
                     return (f"Blocked by /test (-{item}): {item!r} is disabled in /test mode. "
                             "Do not invoke it from create/branch.")
+        elif "web" in blocked and tool_name in ("browser", "web_fetch", "web_search", "web_download"):
+            return f"Blocked by /test (-web): {tool_name} is disabled in /test mode."
         elif tool_name == "read" and "web" in blocked:
             q = str(args.get("q") or "").strip().lower()
             if q.startswith(("web ", "http://", "https://")):

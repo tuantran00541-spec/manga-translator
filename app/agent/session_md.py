@@ -11,9 +11,18 @@ from pathlib import Path
 
 SEGMENT_WORD_LIMIT = 524000
 BRIDGE_WORDS = 1200
-COMPACT_CHAR_LIMIT = 16000
+COMPACT_CHAR_LIMIT = 40000
 _WORD_RE = re.compile(r"\S+")
 _REF_RE = re.compile(r"(?:[\w./-]+\.(?:py|js|ts|tsx|md|json|toml|ya?ml|html|css)(?::\d+(?:-\d+)?)?|\b[0-9a-f]{7,40}\b|\b\d+(?:[.,]\d+)?\s*(?:%|tok|tokens?|ms|s|MB|GB|px)\b)")
+
+
+def has_real_content(text: str) -> bool:
+    for line in (text or "").splitlines():
+        s = line.strip()
+        if not s or s.startswith("<!--") or re.fullmatch(r"# Session .+ — segment \d+", s):
+            continue
+        return True
+    return False
 
 
 def word_count(text: str) -> int:

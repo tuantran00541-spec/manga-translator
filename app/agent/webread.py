@@ -77,7 +77,7 @@ def to_markdown(html: str, base: str = "") -> str:
             root = candidate
             break
     if root is None:
-        root = soup.find("main") or soup.find("article") or soup.body or soup
+        root = soup.body or soup
     for tag in root.find_all(CHROME):
         tag.decompose()
     lines: list[str] = []
@@ -90,7 +90,10 @@ def _walk(node, out: list[str], base: str, depth: int = 0) -> None:
     if depth >= _MAX_WALK_DEPTH:
         out.append(node.get_text(" ", strip=True) if isinstance(node, Tag) else str(node))
         return
+    from bs4 import Comment, Doctype, ProcessingInstruction, CData
     for child in node.children:
+        if isinstance(child, (Comment, Doctype, ProcessingInstruction, CData)):
+            continue
         if isinstance(child, NavigableString):
             out.append(re.sub(r"\s+", " ", str(child)))
             continue

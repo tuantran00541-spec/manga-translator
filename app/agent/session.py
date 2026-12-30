@@ -25,7 +25,7 @@ from app.agent.session_subagents import AgentSubagentsMixin
 from app.agent.session_loop import AgentLoopMixin
 from app.agent.session_md import SessionMarkdown
 
-PARALLEL_CALLS = frozenset({"list_dir", "read_file", "search", "glob", "symbols", "web_fetch", "web_search", "task"})
+PARALLEL_CALLS = frozenset({"read", "list_dir", "read_file", "search", "glob", "symbols", "web_fetch", "web_search", "task"})
 
 
 def _harden_process() -> None:
@@ -145,6 +145,7 @@ class AgentSession(
         self._fired: dict[str, int] = {}
         self.effort = ""
         self.access_mode = parent.access_mode if (depth and parent is not None) else "full_access"
+        workspace.access_mode = self.access_mode
         self.goal: dict | None = None
         self.persistent_mode = False
         self.persistent_state: dict = {"status": "off", "round": 0, "max_rounds": 3, "verdict": "", "reason": "", "tool_calls": 0}
@@ -230,11 +231,31 @@ class AgentSession(
     @staticmethod
     def _footprint(call: dict) -> tuple[frozenset, frozenset] | None:
         name, args = call["name"], call["args"] if isinstance(call["args"], dict) else {}
-        path = os.path.normpath(str(args.get("path") or ".")).lstrip("/")
+        norm = lambda p: os.path.normcase(os.path.normpath(str(p or "."))).lstrip("/\\")
+        path = norm(args.get("path") or ".")
+        if name == "read":
+            q = str(args.get("q") or "").strip()
+            if not q or q.lower().startswith(("all", "search ", "web ", "http://", "https://")):
+                return frozenset({"."}), frozenset()
+            return frozenset({norm(re.sub(r"\s*\[[^\]]*\]\s*$", "", q.split(",")[0].strip()))}), frozenset()
         if name in PARALLEL_CALLS:
             return (frozenset({path}) if name in ("list_dir", "read_file", "search", "glob", "symbols") else frozenset()), frozenset()
         if name == "create" and args.get("kind") == "read" and args.get("keep") is False:
             return frozenset({"."}), frozenset()
+        if name == "write":
+            targets = set()
+            if args.get("path"):
+                targets.add(norm(re.sub(r"\s*\[[^\]]*\]\s*$", "", str(args["path"]).strip())))
+            if args.get("move"):
+                targets.add(norm(args["move"]))
+            if isinstance(args.get("files"), list):
+                for it in args["files"]:
+                    if isinstance(it, dict):
+                        if it.get("path"):
+                            targets.add(norm(re.sub(r"\s*\[[^\]]*\]\s*$", "", str(it["path"]).strip())))
+                        if it.get("move"):
+                            targets.add(norm(it["move"]))
+            return (frozenset(), frozenset(targets)) if targets else None
         if name in ("write_file", "edit_file") and args.get("path"):
             return frozenset(), frozenset({path})
         if name == "run_command" and not args.get("background") and rules.safe_readonly(str(args.get("command") or "")):
@@ -352,6 +373,10 @@ class AgentSessionManager:
             "effort": str(data.get("effort") or ""),
             "access_mode": str(data.get("access_mode") or "workspace_write"),
             "goal": str(goal.get("text", "")) if isinstance(goal, dict) else None,
+            "persistent_mode": bool(data.get("persistent_mode")),
+            "persistent": dict(data.get("persistent_state") or {}) if isinstance(data.get("persistent_state"), dict) else {},
+            "test_allowed": list(data["test_allowed"]) if isinstance(data.get("test_allowed"), list) else None,
+            "test_blocked": list(data["test_blocked"]) if isinstance(data.get("test_blocked"), list) else [],
             "queued": 0,
             "rate_limited": {},
             "info_rev": "",

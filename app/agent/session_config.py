@@ -21,7 +21,8 @@ MAX_IMAGES = 3
 MAX_FAN_OUT = 12
 MAX_BRANCHES = 3
 BRANCH_TIMEOUT = 600
-BRANCH_LOCAL = frozenset({"read_file", "edit_file", "write_file",
+BRANCH_LOCAL = frozenset({"read", "write", "view_image", "web_download",
+                          "read_file", "edit_file", "write_file",
                           "run_command", "list_dir", "search", "glob", "symbols"})
 MAX_NOTES = 16_000
 EVENT_OUTPUT = 20_000

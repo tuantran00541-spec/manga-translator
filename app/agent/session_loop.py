@@ -132,8 +132,7 @@ class AgentLoopMixin:
         # always listed (see _lean_specs) so freezing cannot hide them.
         key = (getattr(self.provider, "id", ""), self.model, str(self.workspace.root),
                bool(getattr(self, "translator_mode", False)), self.depth,
-               getattr(self, "access_mode", "full_access"),
-               tuple(sorted(getattr(self, "active_skills", []) or [])))
+               getattr(self, "access_mode", "full_access"))
         frozen = getattr(self, "_frozen_header", None)
         if frozen is not None and frozen[0] == key:
             self.cache_log["requests"] += 1
@@ -452,10 +451,18 @@ class AgentLoopMixin:
         head, tail = self.history[:cut], self.history[cut:]
         if not head:
             return False
+        store = getattr(self, "session_md", None)
+        prev_compact = store.latest_compact_text() if (store is not None and not self.depth) else None
+        prior_block = f"\n\n<prior_compact file=\"{prev_compact[0]}\">\n{prev_compact[1][:40_000].strip()}\n</prior_compact>" if prev_compact else ""
         ask = SUMMARY_PROMPT + (f"\nFocus on: {focus}" if focus else "")
         messages = [{"role": "system", "content": "You write exact handover notes."},
-                    {"role": "user", "content": f"{ask}\n\n<conversation>\n{self._transcript(head)}\n</conversation>"}]
-        summary = self.complete(self.provider, self.api_key, self.profile.get("compact_model") or self.model, messages, tools=None)["text"]
+                    {"role": "user", "content": f"{ask}{prior_block}\n\n<conversation>\n{self._transcript(head)}\n</conversation>"}]
+        reply = self._md_complete(messages, 8000)
+        usage = reply.get("usage") or {}
+        for key in self.usage:
+            self.usage[key] += int(usage.get(key) or 0)
+        self._record_cache_request("compact", usage)
+        summary = str(reply.get("text") or "").strip()
         if not summary:
             return False
         summary = FILE_BLOCK.sub("", summary).rstrip()
@@ -470,19 +477,23 @@ class AgentLoopMixin:
                                 for c in item.get("calls") or [] if c.get("id") in results and c.get("name") not in LOOK_ONLY}
         self._after_summary = self._repeats = 0
         self.history = marker + ack + tail
-        store = getattr(self, "session_md", None)
         if store is not None and not self.depth:
-            # The packet carries the segment chain until a compact covers
-            # it; a history-only rewrite would leave the packet huge and
-            # re-trigger auto-compaction every step. Register the summary
-            # as the compact derivative so covered segments drop out.
+            # Register the summary as the compact derivative (preserving prior
+            # compact provenance) and seal old segments. Sync only `tail` into
+            # the new active segment so the summary is not duplicated twice in
+            # lazy_packet() (once in <compact_derivative> and once in <segment>).
             try:
                 self._sync_session_md()
-                store.write_compact(summary + self._file_lists(head),
-                                    model=self.profile.get("compact_model") or self.model, focus=focus)
+                store.write_compact(
+                    summary + self._file_lists(head),
+                    model=self.profile.get("compact_model") or self.model,
+                    focus=focus,
+                    parent_compact=prev_compact[0] if prev_compact else "",
+                )
                 store.seal_active()
-                store.forget(self.history)
-                self._sync_session_md()
+                if tail:
+                    store.forget(tail)
+                    store.sync(tail)
             except OSError as exc:
                 logger.warning("Agent session {} could not register compact derivative: {}", self.id, exc)
         self.cache_log["compactions"] += 1
@@ -541,7 +552,8 @@ class AgentLoopMixin:
         else:
             segments = store.uncovered_segment_texts()
             carry_prev = prev
-        non_empty = [(p, t) for p, t in segments if t.strip()]
+        from app.agent.session_md import has_real_content
+        non_empty = [(p, t) for p, t in segments if has_real_content(t)]
         if not non_empty and not carry_prev:
             raise RuntimeError("Chưa có session MD để nén")
         if not non_empty and carry_prev:
@@ -617,31 +629,55 @@ class AgentLoopMixin:
                                   + store.listing()))
         return {**info, "path": str(path), "extracted_segments": len(non_empty), "rolled_up": bool(carry_prev)}
 
+    def _finish_bg_job(self) -> None:
+        restart = False
+        with self._lock:
+            if self.queue and not self._stop:
+                restart = True
+            else:
+                self.status = "idle"
+        if restart:
+            threading.Thread(target=self._loop, name=f"agent-{self.id}", daemon=True).start()
+            return
+        self.emit("done")
+        self.save()
+
     def _md_compact_job(self, focus: str, full: bool = False) -> None:
+        ctok = client.CANCEL_EVENT.set(self._stop_event)
+        htok = client.CANCEL_HOOKS.set(self._cancel_hooks)
         try:
             self.md_compact(focus, full=full)
+        except client.CancelledError:
+            self.emit("notice", text="Đã dừng nén session MD.")
         except Exception as exc:
             self.emit("error", text=f"Không nén session MD được: {exc}"[:1000])
         finally:
-            with self._lock:
-                self.status = "idle"
-            self.emit("done")
-            self.save()
+            client.CANCEL_HOOKS.reset(htok)
+            client.CANCEL_EVENT.reset(ctok)
+            self._finish_bg_job()
 
     def _compact_job(self, focus: str) -> None:
+        ctok = client.CANCEL_EVENT.set(self._stop_event)
+        htok = client.CANCEL_HOOKS.set(self._cancel_hooks)
         try:
             if not self.compact(focus):
                 self.emit("notice", text="Chưa có gì để tóm gọn.")
+        except client.CancelledError:
+            self.emit("notice", text="Đã dừng tóm gọn.")
         except Exception as exc:
             self.emit("error", text=f"Không tóm gọn được: {exc}"[:1000])
         finally:
-            with self._lock:
-                self.status = "idle"
-            self.emit("done")
-            self.save()
+            client.CANCEL_HOOKS.reset(htok)
+            client.CANCEL_EVENT.reset(ctok)
+            self._finish_bg_job()
 
     def _shrink_context(self, level: int = 1) -> bool:
         """Deterministically prune history after an empty model reply."""
+        # Root sessions use append-only session_md: mutating old items in place
+        # generates new fingerprints that APPEND to the active segment, making
+        # lazy_packet() larger instead of smaller.
+        if getattr(self, "session_md", None) is not None and not self.depth:
+            return False
         changed = False
         keep_tools = max(2, MASK_KEEP // max(1, level))
         tool_indices = [i for i, item in enumerate(self.history) if item.get("role") == "tool"]
@@ -687,10 +723,11 @@ class AgentLoopMixin:
         if getattr(self, "session_md", None) is not None and not self.depth:
             self._sync_session_md()
             packet_chars = len(self.session_md.lazy_packet())
-            # Packet is bounded by one active segment + index/compact/bridge.
-            # /md_compact is manual; the legacy auto threshold only fires if
-            # that bounded packet itself exceeds the user's configured mark.
-            if self.compact_at and packet_chars / CHARS_PER_TOKEN > self.compact_at:
+            est_tokens = packet_chars / CHARS_PER_TOKEN
+            used, size_then = self._last_prompt
+            if used and packet_chars >= size_then:
+                est_tokens = max(est_tokens, used + (packet_chars - size_then) / CHARS_PER_TOKEN)
+            if self.compact_at and est_tokens > self.compact_at:
                 if not self._after_compact or packet_chars > self._after_compact * COMPACT_REARM:
                     try:
                         self.compact(keep=self._keep_chars())
@@ -699,6 +736,7 @@ class AgentLoopMixin:
                     self._sync_session_md()
                     packet_chars = len(self.session_md.lazy_packet())
                     self._after_compact = packet_chars
+                    self._last_prompt = (0, 0)
             return packet_chars
         self._mask_old()
         size = self._size()
@@ -745,6 +783,8 @@ class AgentLoopMixin:
     def _drain(self) -> None:
         with self._lock:
             queued, self.queue = self.queue, []
+        if queued:
+            self._new_request(queued[-1])
         for text in queued:
             self.history.append({"role": "user", "content": text, "from_user": True})
         self._notifications()
@@ -900,6 +940,7 @@ class AgentLoopMixin:
             self._persistent_tool_calls = 0
             self._persistent_edits = 0
             self._persistent_check_after_edit = True
+            self._last_command = None
             if self._persistent_round == 1:
                 self._persistent_started = time.time()
                 self._persistent_spent_start = self._spent()
@@ -932,11 +973,11 @@ class AgentLoopMixin:
         if fingerprint in self._persistent_fingerprints:
             return self._persistent_finish("no_progress", verdict, reason)
         self._persistent_fingerprints.append(fingerprint)
-        token_budget = int(self.profile.get("persistent_token_budget") or 250_000)
-        time_budget = int(self.profile.get("persistent_time_s") or 1800)
-        if self._spent() - self._persistent_spent_start > token_budget:
+        token_budget = int(self.profile.get("persistent_token_budget") or 0)
+        time_budget = int(self.profile.get("persistent_time_s") or 0)
+        if token_budget > 0 and self._spent() - self._persistent_spent_start > token_budget:
             return self._persistent_finish("limit", verdict, f"Vượt ngân sách token vòng kiểm tra ({token_budget:,}). {reason}")
-        if self._persistent_started and time.time() - self._persistent_started > time_budget:
+        if time_budget > 0 and self._persistent_started and time.time() - self._persistent_started > time_budget:
             return self._persistent_finish("limit", verdict, f"Vượt ngân sách thời gian vòng kiểm tra ({time_budget}s). {reason}")
         if self._persistent_round >= max_rounds:
             return self._persistent_finish("limit", verdict, reason)
@@ -1069,6 +1110,13 @@ class AgentLoopMixin:
             if ok and isinstance(call.get("args"), dict):
                 if call["name"] == "read_file" and self._read_path_tainted(call["args"].get("path")):
                     self.tainted = True
+                elif call["name"] == "read":
+                    q_raw = str(call["args"].get("q") or "")
+                    for tok in re.split(r"[\s,;]+", q_raw):
+                        cand = re.sub(r"\s*\[[^\]]*\]\s*$", "", tok.strip().strip("'\""))
+                        if cand and self._read_path_tainted(cand):
+                            self.tainted = True
+                            break
                 elif self.tainted:
                     self._tainted_files.update(self._tainted_write_paths(call))
             if not self.depth and isinstance(call.get("args"), dict):
@@ -1090,7 +1138,8 @@ class AgentLoopMixin:
             # wrapping tools.run_command, so create/branch count as a check
             # (a failing check still lands in _last_command/_failing).
             if getattr(self, "_persistent_awaiting", False) and not self.depth:
-                self._persistent_tool_calls += 1
+                if ok and call["name"] != "todo_write":
+                    self._persistent_tool_calls += 1
                 if ok and (KIND.get(call["name"]) == "edit" or call["name"] in ("adopt", "plugin_write")):
                     self._persistent_edits += 1
                     self._persistent_check_after_edit = False
@@ -1196,8 +1245,9 @@ class AgentLoopMixin:
                 if self._notice_at and time.time() >= self._notice_at:
                     self.history.append({"role": "user", "content": TIME_NOTICE.format(minutes=max(1, round((self._deadline - time.time()) / 60)))})
                     self._notice_at = 0.0
-            if self._spent() - self._turn_usage > self.profile["token_budget"]:
-                self.emit("error", text=f"Đã dừng: vượt {self.profile['token_budget']:,} token. Nhắn để làm tiếp.")
+            budget = int(self.profile.get("token_budget") or 0)
+            if budget > 0 and self._spent() - self._turn_usage > budget:
+                self.emit("error", text=f"Đã dừng: vượt {budget:,} token. Nhắn để làm tiếp.")
                 self._wrap_up()
                 break
             size_before = self._make_room()

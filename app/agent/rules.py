@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import fnmatch
 import json
+import os
 from pathlib import Path
 import re
 
@@ -10,7 +11,8 @@ ACTIONS = ("allow", "ask", "deny")
 CATEGORY = {"run_command": "bash", "read_file": "read", "list_dir": "read", "search": "read", "glob": "read",
             "read": "read", "view_image": "read", "symbols": "read", "write": "edit",
             "write_file": "edit", "edit_file": "edit", "browser": "webfetch",
-            "web_fetch": "webfetch", "web_download": "webfetch", "web_search": "websearch", "task": "task", "spawn_agent": "task", "skill": "skill"}
+            "web_fetch": "webfetch", "web_download": "webfetch", "web_search": "websearch",
+            "task": "task", "spawn_agent": "task", "fan_out": "task", "skill": "skill"}
 CLAUDE_CATEGORY = {"Bash": "bash", "Read": "read", "Edit": "edit", "Write": "edit", "WebFetch": "webfetch", "Task": "task"}
 SETTINGS = {"user": (".manga-agent/settings.json", ".claude/settings.json"),
             "workspace": (".agents/settings.json", ".claude/settings.json", ".claude/settings.local.json")}
@@ -144,6 +146,12 @@ def _match(category: str, pattern: str, subject: str) -> bool:
         return True
     if pattern.startswith(("~", "$HOME")):
         pattern = str(Path.home()) + pattern.removeprefix("$HOME").removeprefix("~")
+    if category in ("read", "edit"):
+        pattern = pattern.replace("\\", "/")
+        subject = subject.replace("\\", "/")
+        if os.name == "nt":
+            pattern = pattern.lower()
+            subject = subject.lower()
     if fnmatch.fnmatchcase(subject, pattern):
         return True
     return category in ("read", "edit") and "/" not in pattern and fnmatch.fnmatchcase(subject.rsplit("/", 1)[-1], pattern)
@@ -218,10 +226,14 @@ def subjects(name: str, args: dict, path_of) -> list[str]:
         # every candidate token so DEFAULT deny (.env, .git/*, *.pem) applies
         # exactly like the legacy tools. Tokens that are not paths simply
         # match no deny pattern.
+        def _strip_range(raw_tok: str) -> str:
+            t = re.sub(r"\s*\[[^\]]*\]\s*$", "", str(raw_tok).strip().strip("'\""))
+            return re.sub(r":(-?\d+(?::\d*)?|-?\d+-\d+)\s*$", "", t)
+
         out: list[str] = []
         q = str(args.get("q") or "")
         for token in re.split(r"[\s,;]+", q):
-            token = re.sub(r"\s*\[[^\]]*\]\s*$", "", token.strip("'\""))
+            token = _strip_range(token)
             if token and token not in ("all", "search", "outline", "web", "open", "snap", "scroll", "click", "type"):
                 out.append(path_of(token))
         for key in ("paths", "files"):
@@ -235,11 +247,11 @@ def subjects(name: str, args: dict, path_of) -> list[str]:
                 for item in entries:
                     raw = item.get("path") if isinstance(item, dict) else item
                     if raw:
-                        out.append(path_of(re.sub(r"\s*\[[^\]]*\]\s*$", "", str(raw).strip())))
+                        out.append(path_of(_strip_range(raw)))
                     if isinstance(item, dict) and item.get("move"):
                         out.append(path_of(str(item["move"]).strip()))
         if args.get("path"):
-            out.append(path_of(args["path"]))
+            out.append(path_of(_strip_range(args["path"])))
         if args.get("move"):
             out.append(path_of(str(args["move"]).strip()))
         return out or [path_of(".")]

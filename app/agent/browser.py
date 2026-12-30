@@ -191,18 +191,24 @@ function __chaosExtractSpatial(fullMode, preserveRefs) {
           }
 
           if (node.matches && node.matches(INTERACTIVE)) {
-            out.push({ ...itemBase, kind: 'interactive', block: false, text: '' });
-            return;
+            const isWrapper = ['div', 'section', 'article', 'li', 'tr', 'span', 'header', 'footer', 'nav'].includes(tag);
+            if (!isWrapper || !hasInteractiveOrShadow(node)) {
+              out.push({ ...itemBase, kind: 'interactive', block: false, text: '' });
+              return;
+            }
           }
 
           if (/^h[1-6]$/.test(tag)) {
-            const txt = clean(node.innerText).slice(0, 140);
-            if (txt && !seenText.has(txt)) {
-              seenText.add(txt);
-              const hashes = '#'.repeat(Math.min(4, parseInt(tag[1], 10) + 1));
-              out.push({ ...itemBase, kind: 'heading', block: true, text: `${hashes} ${txt}` });
+            const hasChildCtrl = hasInteractiveOrShadow(node);
+            if (!hasChildCtrl) {
+              const txt = clean(node.innerText).slice(0, 140);
+              if (txt && !seenText.has(txt)) {
+                seenText.add(txt);
+                const hashes = '#'.repeat(Math.min(4, parseInt(tag[1], 10) + 1));
+                out.push({ ...itemBase, kind: 'heading', block: true, text: `${hashes} ${txt}` });
+              }
+              return;
             }
-            return;
           }
 
           if (tag === 'pre') {
@@ -438,20 +444,26 @@ function __chaosExtractSpatial(fullMode, preserveRefs) {
     const paintLayer = (rows, isModal) => {
       if (isModal) {
         // Clear & frame modal region so it visually overlays the background
-        let mr1 = GH, mr2 = 0, mc1 = GW, mc2 = 0;
+        let mr1 = GH, mr2 = -1, mc1 = GW, mc2 = 0;
         for (const row of rows) {
           for (const it of row.items) {
-            const ry = Math.max(0, Math.min(GH - 1, Math.floor(((it.y - sy) / Math.max(1, vh)) * GH)));
-            const rx = Math.max(0, Math.min(GW - 1, Math.floor(((it.x - sx) / Math.max(1, vw)) * GW)));
+            const vy = it.y - sy;
+            const vx = it.x - sx;
+            if (vy + it.h < 0 || vy > vh || vx + it.w < 0 || vx > vw) continue;
+            const ry = Math.max(0, Math.min(GH - 1, Math.floor((vy / Math.max(1, vh)) * GH)));
+            const rx = Math.max(0, Math.min(GW - 1, Math.floor((vx / Math.max(1, vw)) * GW)));
             mr1 = Math.min(mr1, ry); mr2 = Math.max(mr2, ry);
             mc1 = Math.min(mc1, rx); mc2 = Math.max(mc2, Math.min(GW - 1, rx + 24));
           }
         }
         if (mr1 <= mr2) {
-          for (let r = Math.max(0, mr1 - 1); r <= Math.min(GH - 1, mr2 + 1); r++) {
+          const topBorder = Math.max(0, mr1 - 1);
+          for (let r = topBorder; r <= Math.min(GH - 1, mr2 + 1); r++) {
             for (let c = Math.max(0, mc1 - 1); c <= Math.min(GW - 1, mc2 + 1); c++) grid[r][c] = ' ';
           }
-          paint(Math.max(0, mr1 - 1), Math.max(0, mc1 - 1), '┌─ MODAL ' + '─'.repeat(Math.max(1, mc2 - mc1 - 7)) + '┐', true);
+          if (mr1 > 0) {
+            paint(topBorder, Math.max(0, mc1 - 1), '┌─ MODAL ' + '─'.repeat(Math.max(1, mc2 - mc1 - 7)) + '┐', true);
+          }
         }
       }
       const rowCursor = Array(GH).fill(0);
@@ -543,9 +555,11 @@ _LIVE_OBSERVER_JS = _SNAPSHOT_CORE_JS + r"""
   const MAX_WAIT_MS = 500;
   let timer = null;
   let firstPendingAt = 0;
+  let urgentArmed = false;
   const pushNow = () => {
     timer = null;
     firstPendingAt = 0;
+    urgentArmed = false;
     if (window.__chaosSnapRunning) return;
     if (!document.body || location.href === 'about:blank') return;
     if (typeof window.__chaosMdPush !== 'function') return;
@@ -559,6 +573,14 @@ _LIVE_OBSERVER_JS = _SNAPSHOT_CORE_JS + r"""
     const now = Date.now();
     if (!firstPendingAt) firstPendingAt = now;
     const wait = Math.min(delay, Math.max(0, MAX_WAIT_MS - (now - firstPendingAt)));
+    if (wait <= 0) {
+      if (urgentArmed && timer) return;
+      if (timer) clearTimeout(timer);
+      urgentArmed = true;
+      timer = setTimeout(pushNow, 0);
+      return;
+    }
+    if (urgentArmed && timer) return;
     if (timer) clearTimeout(timer);
     timer = setTimeout(pushNow, wait);
   };
@@ -711,11 +733,25 @@ def _host_is_private(host: str) -> bool:
     if host == "localhost" or host.endswith((".localhost", ".local", ".internal")):
         return True
     ip = _host_ip(host)
-    if ip is None:
+    if ip is not None:
+        if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+            ip = ip.ipv4_mapped
+        return not ip.is_global
+    try:
+        infos = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
+    except OSError:
         return False
-    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
-        ip = ip.ipv4_mapped
-    return not ip.is_global
+    for info in infos:
+        addr = info[4][0]
+        try:
+            resolved = ipaddress.ip_address(addr.split("%", 1)[0])
+        except ValueError:
+            continue
+        if isinstance(resolved, ipaddress.IPv6Address) and resolved.ipv4_mapped is not None:
+            resolved = resolved.ipv4_mapped
+        if not resolved.is_global:
+            return True
+    return False
 
 
 def _validate_url(url: str, *, allow_local: bool = False) -> str:
@@ -858,7 +894,7 @@ class BrowserSession:
         self._errors: collections.deque = collections.deque(maxlen=50)
         self._allow_local = False
         self._read_only = False
-        self._cancelled: set[int] = set()
+        self._cancelled: set[str] = set()
         self._md_version = 0
         self._md_updated_at = 0.0
         self._last_md_hash = ""
@@ -896,14 +932,18 @@ class BrowserSession:
 
     def _call(self, op: str, *args, headed: bool | None = None, timeout: float = 45.0) -> Any:
         self._ensure_worker(headed=headed)
+        op_id = uuid.uuid4().hex
         res_q: queue.Queue = queue.Queue(maxsize=1)
-        self._q.put((op, args, res_q))
+        self._q.put((op_id, op, args, res_q))
         try:
             ok, payload = res_q.get(timeout=timeout)
         except queue.Empty as exc:
             # Worker drops cancelled ops that have not started yet; an op
             # already running cannot be interrupted safely.
-            self._cancelled.add(id(res_q))
+            with self._lock:
+                if len(self._cancelled) > 256:
+                    self._cancelled.clear()
+                self._cancelled.add(op_id)
             raise RuntimeError(f"Browser operation {op!r} timed out after {int(timeout)}s") from exc
         if not ok:
             raise RuntimeError(str(payload))
@@ -929,6 +969,7 @@ class BrowserSession:
                 except Exception:
                     continue
         for channel in ("chrome", "msedge", None):
+            br = None
             try:
                 kw = {"headless": headless, "args": common_args, "ignore_default_args": ["--enable-automation"]}
                 if channel:
@@ -937,6 +978,11 @@ class BrowserSession:
                 ctx = br.new_context(viewport={"width": 1280, "height": 840}, accept_downloads=False)
                 return br, ctx
             except Exception:
+                if br is not None:
+                    try:
+                        br.close()
+                    except Exception:
+                        pass
                 continue
         raise RuntimeError("Could not launch Chrome/Edge/Chromium via Playwright.")
 
@@ -1075,14 +1121,17 @@ class BrowserSession:
                 try:
                     req_url = route.request.url
                     parsed = urlparse(req_url)
-                    if parsed.scheme in ("http", "https") and not self._allow_local and _host_is_private(parsed.hostname or ""):
+                    if parsed.scheme in ("http", "https", "ws", "wss") and not self._allow_local and _host_is_private(parsed.hostname or ""):
                         self._errors.append(f"blocked private request: {_redact_url(req_url)[:100]}")
                         route.abort("blockedbyclient")
                         return
                     route.continue_()
                 except Exception:
                     try:
-                        route.continue_()
+                        if self._allow_local:
+                            route.continue_()
+                        else:
+                            route.abort("blockedbyclient")
                     except Exception:
                         pass
             try:
@@ -1118,7 +1167,7 @@ class BrowserSession:
                     # so on timeout we pump briefly, then block again. This
                     # replaces the old get_nowait+80ms-sleep 12.5Hz busy pump;
                     # worst-case live-push latency while idle is ~275ms.
-                    op, args, res_q = self._q.get(timeout=0.25)
+                    op_id, op, args, res_q = self._q.get(timeout=0.25)
                 except queue.Empty:
                     if self._page is not None and not self._page.is_closed():
                         try:
@@ -1126,8 +1175,11 @@ class BrowserSession:
                         except Exception:
                             pass
                     continue
-                if id(res_q) in self._cancelled:
-                    self._cancelled.discard(id(res_q))
+                with self._lock:
+                    cancelled = op_id in self._cancelled
+                    if cancelled:
+                        self._cancelled.discard(op_id)
+                if cancelled:
                     continue
                 if op == "__close__":
                     res_q.put((True, "Browser closed."))
@@ -1142,7 +1194,7 @@ class BrowserSession:
         except Exception as exc:
             while not self._q.empty():
                 try:
-                    _, _, rq = self._q.get_nowait()
+                    _, _, _, rq = self._q.get_nowait()
                     rq.put((False, f"Browser startup failed: {exc}"))
                 except queue.Empty:
                     break
@@ -1156,12 +1208,7 @@ class BrowserSession:
                 except Exception:
                     pass
 
-    def _snapshot(self, page, note: str = "", *, full: bool = False, diff_ok: bool = False) -> str:
-        data = page.evaluate(_SNAPSHOT_JS, bool(full))
-        full_md, title, url, refs, body_lines, err_line = self._format_and_write_md(
-            data, note=note, full=full, consume_errors=True
-        )
-        md_file = self.md_path
+    def _update_ref_fingerprints(self, body_lines: list[str]) -> None:
         self._ref_fingerprints = {}
         for line in body_lines:
             for m in re.finditer(r"\[(\w+) @(e\d+)[^\]]*\] ([^|]+?)(?: \(value=.*)?(?=\s*\||\s*$)", line):
@@ -1170,6 +1217,14 @@ class BrowserSession:
                     # Strip trailing ' (href)' appended by describeInteractive so _locator compares against innerText
                     lbl_m = re.sub(r"\s+\([^)]+\)\s*$", "", lbl_m).strip()
                 self._ref_fingerprints[ref_m] = (kind_m, lbl_m)
+
+    def _snapshot(self, page, note: str = "", *, full: bool = False, diff_ok: bool = False) -> str:
+        data = page.evaluate(_SNAPSHOT_JS, bool(full))
+        full_md, title, url, refs, body_lines, err_line = self._format_and_write_md(
+            data, note=note, full=full, consume_errors=True
+        )
+        md_file = self.md_path
+        self._update_ref_fingerprints(body_lines)
 
         # Compact diff when staying on the same URL after click/type/hover/select/press
         prev_url, prev_lines = self._last_url, self._last_body_lines
@@ -1240,20 +1295,40 @@ class BrowserSession:
             kind, label = expected
             try:
                 actual = loc.evaluate(
-                    "el => ({tag: el.tagName.toLowerCase(), type: (el.getAttribute('type')||'').toLowerCase(),"
-                    " text: (el.innerText || el.getAttribute('aria-label') || el.getAttribute('title') || '').replace(/\\s+/g,' ').trim()})"
+                    "el => { const c = s => (s||'').replace(/\\s+/g,' ').trim();"
+                    " const aria = c(el.getAttribute('aria-label'));"
+                    " const title = c(el.getAttribute('title'));"
+                    " const ph = c(el.getAttribute('placeholder'));"
+                    " const inner = c(el.innerText);"
+                    " return {tag: el.tagName.toLowerCase(), type: (el.getAttribute('type')||'').toLowerCase(),"
+                    " role: (el.getAttribute('role')||'').toLowerCase(), editable: !!el.isContentEditable,"
+                    " text: aria || title || ph || inner, inner: inner}; }"
                 )
             except Exception:
                 actual = {}
-            tag, typ, text = actual.get("tag", ""), actual.get("type", ""), actual.get("text", "")
+            tag = actual.get("tag", "")
+            typ = actual.get("type", "")
+            role = actual.get("role", "")
+            editable = bool(actual.get("editable"))
+            text = actual.get("text", "")
+            inner = actual.get("inner", "")
             kind_tags = {
                 "link": {"a"}, "button": {"button", "input"}, "input": {"input", "textarea"},
                 "select": {"select"}, "checkbox": {"input"}, "radio": {"input"},
             }
-            if kind in kind_tags and tag and tag not in kind_tags[kind]:
+            role_ok = (
+                (kind == "button" and role == "button")
+                or (kind == "link" and role == "link")
+                or (kind == "input" and (editable or role in ("textbox", "searchbox", "combobox")))
+                or (kind == "checkbox" and role in ("checkbox", "switch"))
+                or (kind == "radio" and role == "radio")
+            )
+            if kind in kind_tags and tag and tag not in kind_tags[kind] and not role_ok:
                 raise RuntimeError(f"Element @{ref} is stale (now <{tag}>, was {kind}); run 'snap' to refresh refs")
-            if kind in ("button", "link", "checkbox", "radio") and label and text and not text.startswith(label[:40]):
-                raise RuntimeError(f"Element @{ref} is stale (now {text[:40]!r}, was {label[:40]!r}); run 'snap' to refresh refs")
+            if kind in ("button", "link", "checkbox", "radio") and label and (text or inner):
+                lbl_prefix = label[:40]
+                if not (text.startswith(lbl_prefix) or inner.startswith(lbl_prefix)):
+                    raise RuntimeError(f"Element @{ref} is stale (now {(text or inner)[:40]!r}, was {lbl_prefix!r}); run 'snap' to refresh refs")
             if typ == "file":
                 raise RuntimeError(f"Element @{ref} is a file upload input; uploads are not supported by the browser tool")
         return loc
@@ -1278,19 +1353,7 @@ class BrowserSession:
             return self._snapshot(page, full=bool(args and args[0] == "full"))
 
         if op == "screen":
-            data = page.evaluate(_SNAPSHOT_JS, False)
-            _, title, url, refs, _, err_line = self._format_and_write_md(data, note="screen", full=False, consume_errors=True)
-            sy = int(data.get("scrollY") or 0)
-            vh = int(data.get("viewportH") or 0)
-            sh = int(data.get("scrollH") or 0)
-            pct = min(100, round((sy + vh) / max(1, sh) * 100)) if sh > 0 else 100
-            head = [f"# {title}", f"URL: {url}", f"Viewport: y={sy}/{sh}px ({pct}%) · {refs} refs [screen]"]
-            if data.get("map"):
-                head.append(f"Map: {data['map']}")
-            if err_line:
-                head.append(err_line)
-            scr = str(data.get("screen") or "").strip() or "(empty screen)"
-            return "\n".join(head) + f"\n\n```text\n{scr}\n```"
+            return self._snapshot(page, note="screen", full=False)
 
         if op == "click":
             ref = self._norm_ref(args[0])
@@ -1299,13 +1362,22 @@ class BrowserSession:
             self._show_cursor(page, loc, f"click @{ref}")
             pages_before = list(self._context.pages) if self._context else []
             loc.click(timeout=10_000)
-            page.wait_for_timeout(250)
-            new_pages = [pg for pg in (self._context.pages if self._context else []) if pg not in pages_before and not pg.is_closed()]
+            if not page.is_closed():
+                try:
+                    page.wait_for_timeout(250)
+                except Exception:
+                    pass
+            open_pages = [pg for pg in (self._context.pages if self._context else []) if not pg.is_closed()]
+            new_pages = [pg for pg in open_pages if pg not in pages_before]
             note = f"clicked @{ref}"
             if new_pages:
                 self._page = new_pages[-1]
                 page = self._page
-                note += f" (switched to popup tab {len(self._context.pages)})"
+                note += f" (switched to popup tab {len(open_pages)})"
+            elif page.is_closed() and open_pages:
+                self._page = open_pages[-1]
+                page = self._page
+                note += " (tab closed; switched to parent tab)"
             else:
                 page = self._page or page
             try:
@@ -1332,7 +1404,12 @@ class BrowserSession:
             loc.fill(text, timeout=10_000)
             if press_enter:
                 loc.press("Enter")
-                page = self._page or page
+                open_pages = [pg for pg in (self._context.pages if self._context else []) if not pg.is_closed()]
+                if page.is_closed() and open_pages:
+                    self._page = open_pages[-1]
+                    page = self._page
+                else:
+                    page = self._page or page
                 try:
                     page.wait_for_load_state("domcontentloaded", timeout=5_000)
                 except Exception:
@@ -1342,7 +1419,7 @@ class BrowserSession:
 
         if op == "tabs":
             pages = [p for p in (self._context.pages if self._context else [page]) if not p.is_closed()]
-            rows = [f"{'* ' if p is page else '  '}[{i}] {p.title() or '(untitled)'} — {p.url}" for i, p in enumerate(pages, 1)]
+            rows = [f"{'* ' if p is page else '  '}[{i}] {p.title() or '(untitled)'} — {_redact_url(p.url)}" for i, p in enumerate(pages, 1)]
             return "Open tabs:\n" + "\n".join(rows)
 
         if op == "tab":
@@ -1421,7 +1498,7 @@ class BrowserSession:
             path = folder / f"shot-{uuid.uuid4().hex}.png"
             page.screenshot(path=str(path), full_page=False)
             _chmod_private_file(path)
-            return {"path": str(path), "url": page.url, "title": page.title()}
+            return {"path": str(path), "url": _redact_url(page.url), "title": page.title()}
 
         raise ValueError(f"Unknown browser command: {op!r}")
 
@@ -1497,8 +1574,6 @@ class BrowserSession:
             if len(parts) < 2:
                 raise ValueError("type needs ref and text, e.g. 'type @e1 hello --enter'")
             ref, text = parts[0], parts[1]
-            if len(text) >= 2 and text[0] == text[-1] and text[0] in ("'", '"'):
-                text = text[1:-1]
             enter = False
             if text.endswith(" --enter"):
                 enter = True
@@ -1506,6 +1581,8 @@ class BrowserSession:
             elif text.endswith(" --submit"):
                 enter = True
                 text = text[:-9]
+            if len(text) >= 2 and text[0] == text[-1] and text[0] in ("'", '"'):
+                text = text[1:-1]
             return self._call("type", ref, text, enter)
         if cmd == "select":
             parts = rest.split(None, 1)
@@ -1537,7 +1614,7 @@ class BrowserSession:
         if t is not None and t.is_alive():
             res_q: queue.Queue = queue.Queue(maxsize=1)
             try:
-                self._q.put(("__close__", (), res_q))
+                self._q.put((uuid.uuid4().hex, "__close__", (), res_q))
                 res_q.get(timeout=5.0)
             except Exception:
                 pass

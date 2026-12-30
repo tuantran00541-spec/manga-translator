@@ -79,7 +79,7 @@ ASK_ON_LIMIT: ContextVar[bool] = ContextVar("ask_on_limit", default=False)
 REQUEST_EXTRA: ContextVar[dict | None] = ContextVar("request_extra", default=None)
 CANCEL_EVENT: ContextVar[threading.Event | None] = ContextVar("cancel_event", default=None)
 CANCEL_HOOKS: ContextVar[list | None] = ContextVar("cancel_hooks", default=None)
-_REFUSED_EXTRA: dict[tuple[str, str], bool] = {}
+_REFUSED_EXTRA: dict[tuple[str, str], set[str]] = {}
 
 
 def _is_cancelled() -> bool:
@@ -748,12 +748,11 @@ def _complete_once(provider: AIProvider, api_key: str, model: str, messages: lis
         payload["max_tokens"] = min(int(max_tokens), cap) if cap else int(max_tokens)
     refused = (provider.api_base, model)
     with _CLIENT_LOCK:
-        is_refused = refused in _REFUSED_EXTRA
-    extra = (
-        {}
-        if is_refused
-        else {k: v for k, v in (REQUEST_EXTRA.get() or {}).items() if k not in ("model", "messages", "stream", "tools")}
-    )
+        refused_keys = set(_REFUSED_EXTRA.get(refused) or ())
+    extra = {
+        k: v for k, v in (REQUEST_EXTRA.get() or {}).items()
+        if k not in ("model", "messages", "stream", "tools") and k not in refused_keys
+    }
     payload.update(extra)
 
     base_url_key = str(provider.api_base or "").rstrip("/")
@@ -785,14 +784,14 @@ def _complete_once(provider: AIProvider, api_key: str, model: str, messages: lis
             and response.status_code in (400, 422)
             and any(re.search(rf"\b{re.escape(k)}\b", response.text, re.I) for k in extra)
         ):
-            logger.warning("{} refused {}; asking without them from now on", provider.label, ", ".join(extra))
+            removed_keys = [k for k in extra if re.search(rf"\b{re.escape(k)}\b", response.text, re.I)] or list(extra)
+            logger.warning("{} refused {}; asking without them from now on", provider.label, ", ".join(removed_keys))
             with _CLIENT_LOCK:
                 _bound_client_map(_REFUSED_EXTRA, refused)
-                _REFUSED_EXTRA[refused] = True
-            removed_keys = list(extra)
+                _REFUSED_EXTRA.setdefault(refused, set()).update(removed_keys)
             for key in removed_keys:
                 payload.pop(key, None)
-            extra = {}
+                extra.pop(key, None)
             errors_seen.append({"attempt": attempt, "status": response.status_code, "category": "unsupported_field", "detail": _safe_error_detail(response, api_key)[:200]})
             rescues_applied.append(f"Gỡ extra refused: {', '.join(removed_keys)}")
             rescue_types.append("unsupported_field")
@@ -889,11 +888,18 @@ def _complete_once(provider: AIProvider, api_key: str, model: str, messages: lis
                         rescue_types.append("system_role_unsupported")
                         wrap_kw["fold_system"] = True
                 elif cat == "token_or_context_limit":
-                    new_payload, did = api_proxy.compact_payload_context(payload, is_gemini=False)
-                    if did:
-                        payload = new_payload
-                        rescued_msg = "Nén lịch sử ngữ cảnh vượt giới hạn"
-                        rescue_types.append("context_overflow")
+                    msgs = payload.get("messages")
+                    is_md_packet = (
+                        isinstance(msgs, list)
+                        and len(msgs) <= 2
+                        and any("<session_markdown" in str(m.get("content") or "") for m in msgs if isinstance(m, dict))
+                    )
+                    if not is_md_packet:
+                        new_payload, did = api_proxy.compact_payload_context(payload, is_gemini=False)
+                        if did:
+                            payload = new_payload
+                            rescued_msg = "Nén lịch sử ngữ cảnh vượt giới hạn"
+                            rescue_types.append("context_overflow")
                 elif cat == "unsupported_field":
                     new_payload, removed = api_proxy.strip_rejected_fields(payload, detail, api_base=provider.api_base, model=model, is_gemini=False, persist=False)
                     if removed:

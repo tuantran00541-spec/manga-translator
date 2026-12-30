@@ -104,8 +104,9 @@ class AgentChainsMixin:
         state = self._outputs_dir() / "state"
         (state / "lib").mkdir(parents=True, exist_ok=True)
         sources = {n: t["code"] for n, t in self._root().created.items()}
-        (state / "lib" / "agent_tools.py").write_text(TOOLS_LIBRARY.format(sources=json.dumps(sources, ensure_ascii=False),
-                                                                          remote=json.dumps(sorted(self._chain_targets() | BRANCH_LOCAL))), encoding="utf-8")
+        lib_text = TOOLS_LIBRARY.format(sources=json.dumps(sources, ensure_ascii=False),
+                                        remote=json.dumps(sorted(self._chain_targets() | BRANCH_LOCAL)))
+        self._write_if_changed(state / "lib" / "agent_tools.py", lib_text)
         run_id = uuid.uuid4().hex[:12]
         rpc = state / "rpc" / run_id
         rpc.mkdir(parents=True)

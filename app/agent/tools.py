@@ -475,6 +475,12 @@ class Workspace:
                 if seen & 63 == 0:
                     self._check_cancel()
                 path = Path(folder) / n
+                if getattr(self, "access_mode", "full_access") != "full_access" and _is_link_or_junction(path):
+                    try:
+                        if not path.resolve().is_relative_to(self.root):
+                            continue
+                    except OSError:
+                        continue
                 if not name_glob or (_path_glob(path.relative_to(top).as_posix(), name_glob) if by_path else fnmatch.fnmatch(n, name_glob)):
                     yield path
 
@@ -720,7 +726,7 @@ class Workspace:
                 if len(matches) >= 6:
                     break
         if len(matches) == 1:
-            return matches[0]
+            return self.resolve(self.rel(matches[0]))
         if len(matches) > 1:
             shown = ", ".join(self.rel(m) for m in matches[:6])
             raise ToolError(f"Multiple files match {spec!r}: {shown}; pass a more specific path")
@@ -1196,7 +1202,13 @@ class Workspace:
         if not target.is_file():
             raise self.missing(raw_path)
         self._fresh(target, raw_path)
-        orig = target.read_bytes().decode("utf-8", errors="replace")
+        raw_bytes = target.read_bytes()
+        if b"\x00" in raw_bytes[:8192]:
+            raise ToolError(f"{rel}: appears to be a binary file; refusing text edit")
+        try:
+            orig = raw_bytes.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise ToolError(f"{rel}: file is not valid UTF-8 ({exc}); refusing lossy edit") from exc
 
         if range_spec:
             replacement = item.get("new") if "new" in item else item.get("new_text")
@@ -1291,9 +1303,17 @@ class Workspace:
         summaries: list[str] = []
         for target, new_text, summary, move_dest in prepared:
             if move_dest is not None:
-                if move_dest != target:
+                if move_dest != target or str(move_dest) != str(target):
                     move_dest.parent.mkdir(parents=True, exist_ok=True)
-                    os.replace(target, move_dest)
+                    try:
+                        os.replace(target, move_dest)
+                    except OSError as exc:
+                        import errno as _errno
+                        if getattr(exc, "errno", None) == _errno.EXDEV:
+                            import shutil as _shutil
+                            _shutil.move(str(target), str(move_dest))
+                        else:
+                            raise
                     self.seen.pop(target, None)
                     self._stamp(move_dest)
             elif new_text is None:

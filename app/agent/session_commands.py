@@ -160,9 +160,9 @@ class AgentCommandsMixin:
             folder.mkdir(parents=True, exist_ok=True)
             raw = code.encode("utf-8")
             path.write_bytes(raw)
-            if scope == "user":
+            if scope == "user" and not self.tainted:
                 registry.trust_user_plugin(self.trust, home_path, path, raw)
-            done = f"Wrote plugin {name} ({path})."
+            done = f"Wrote plugin {name} ({path})." + (" (tainted session: trust manually via /plugins)" if scope == "user" and self.tainted else "")
         if scope == "workspace" and was_trusted:
             self.trust.allow(self.workspace.root, "plugins", registry.sources_digest(registry.plugin_sources(self.workspace.root, home_path)))
         root = self._root()
@@ -227,6 +227,7 @@ class AgentCommandsMixin:
                     "effort": self.effort, "access_mode": getattr(self, "access_mode", "workspace_write"), "goal": self.goal and self.goal["text"],
                     "persistent_mode": bool(getattr(self, "persistent_mode", False)), "persistent": dict(getattr(self, "persistent_state", {}) or {}), "test_allowed": list(self.test_allowed) if getattr(self, "test_allowed", None) is not None else None, "test_blocked": list(getattr(self, "test_blocked", []) or []), "queued": len(self.queue),
                     "rate_limited": dict(self.rate_limited), "info_rev": digest,
+                    "compact_at": int(getattr(self, "compact_at", 0) or 0),
                     "session_md": self.session_md.status() if getattr(self, "session_md", None) is not None else None,
                     "events": [e for e in self.events if e["seq"] > after]}
             if rev != digest:
@@ -279,21 +280,24 @@ class AgentCommandsMixin:
             self._sync_session_md()
         if self.store is None or self._closing:
             return
-        data = {"id": self.id, "provider": self.provider.id, "model": self.model, "title": self.title,
-                "workspace": str(self.workspace.root),
-                "created_at": self.created_at, "updated_at": self.updated_at, "usage": self.usage, "todos": self.todos, "notes": self.notes,
-                "text_tools": self.text_tools, "effort": self.effort, "access_mode": getattr(self, "access_mode", "workspace_write"), "goal": self.goal, "active_skills": self.active_skills, "schedules": self.schedules, "compact_at": self.compact_at,
-                "translator_mode": bool(getattr(self, "translator_mode", False)),
-                "persistent_mode": bool(getattr(self, "persistent_mode", False)), "persistent_state": dict(getattr(self, "persistent_state", {}) or {}),
-                "test_allowed": list(self.test_allowed) if getattr(self, "test_allowed", None) is not None else None,
-                "test_blocked": list(getattr(self, "test_blocked", []) or []),
-                "cache_requests": getattr(self, "cache_requests", []),
-                "session_md": self.session_md.status() if getattr(self, "session_md", None) is not None else None,
-                "history": [{k: v for k, v in h.items() if k != "images"} for h in self.history], "events": self.events,
-                "tainted": self.tainted, "tainted_files": sorted(self._tainted_files), "taint_latch": self._taint_latch}
-        tmp = self.store.with_name(f"{self.store.stem}.tmp-{os.getpid()}-{threading.get_ident()}")
-        card = {k: data[k] for k in ("title", "model", "updated_at", "workspace")}
         with self._save_lock:
+            with self._lock:
+                with self._sched_lock:
+                    schedules_snap = [dict(t) for t in self.schedules]
+                data = {"id": self.id, "provider": self.provider.id, "model": self.model, "title": self.title,
+                        "workspace": str(self.workspace.root),
+                        "created_at": self.created_at, "updated_at": self.updated_at, "usage": dict(self.usage), "todos": list(self.todos), "notes": self.notes,
+                        "text_tools": self.text_tools, "effort": self.effort, "access_mode": getattr(self, "access_mode", "workspace_write"), "goal": dict(self.goal) if isinstance(self.goal, dict) else self.goal, "active_skills": list(self.active_skills), "schedules": schedules_snap, "compact_at": self.compact_at,
+                        "translator_mode": bool(getattr(self, "translator_mode", False)),
+                        "persistent_mode": bool(getattr(self, "persistent_mode", False)), "persistent_state": dict(getattr(self, "persistent_state", {}) or {}),
+                        "test_allowed": list(self.test_allowed) if getattr(self, "test_allowed", None) is not None else None,
+                        "test_blocked": list(getattr(self, "test_blocked", []) or []),
+                        "cache_requests": list(getattr(self, "cache_requests", [])),
+                        "session_md": self.session_md.status() if getattr(self, "session_md", None) is not None else None,
+                        "history": [{k: v for k, v in h.items() if k != "images"} for h in list(self.history)], "events": list(self.events),
+                        "tainted": self.tainted, "tainted_files": sorted(self._tainted_files), "taint_latch": self._taint_latch}
+            tmp = self.store.with_name(f"{self.store.stem}.tmp-{os.getpid()}-{threading.get_ident()}")
+            card = {k: data[k] for k in ("title", "model", "updated_at", "workspace")}
             try:
                 self.store.parent.mkdir(parents=True, exist_ok=True)
                 tmp.write_text(json.dumps(data, ensure_ascii=False, default=str), encoding="utf-8")
@@ -320,6 +324,7 @@ class AgentCommandsMixin:
         self.effort = data.get("effort") if data.get("effort") in EFFORTS else ""
         saved_mode = str(data.get("access_mode") or "workspace_write")
         self.access_mode = saved_mode if saved_mode in ACCESS_MODES else "workspace_write"
+        self.workspace.access_mode = self.access_mode
         if isinstance(data.get("compact_at"), int) and data["compact_at"] >= 0:
             self.compact_at = data["compact_at"]
         md_info = data.get("session_md")
@@ -329,7 +334,13 @@ class AgentCommandsMixin:
         self.schedules = [t for t in (data.get("schedules") or []) if isinstance(t, dict) and {"id", "prompt", "next_at", "every"} <= set(t)][:MAX_SCHEDULES]
         if self.schedules:
             self._start_scheduler()
-        self.usage.update(data.get("usage") or {})
+        for k, v in (data.get("usage") or {}).items():
+            if k in self.usage:
+                self.usage[k] = int(v or 0)
+        for item in reversed(self.history):
+            if item.get("role") == "user" and item.get("from_user"):
+                self._last_request = str(item.get("content") or "")
+                break
         self.cache_requests = [r for r in (data.get("cache_requests") or []) if isinstance(r, dict)][-500:]
         self.text_tools = bool(data.get("text_tools"))
         self.translator_mode = bool(data.get("translator_mode"))
@@ -398,6 +409,7 @@ class AgentCommandsMixin:
         if norm not in ACCESS_MODES:
             raise ValueError("access_mode must be one of: read_only, workspace_write, full_access")
         self.access_mode = norm
+        self.workspace.access_mode = norm
         order = {"read_only": 0, "workspace_write": 1, "full_access": 2}
         for child in list(getattr(self, "children", {}).values()):
             if order.get(getattr(child, "access_mode", norm), 2) > order[norm]:
@@ -475,6 +487,8 @@ class AgentCommandsMixin:
                 self.send(trailing)
                 return {"sent": True}
             return {"message": self._test_status_text()}
+        if low == "all":
+            raise RuntimeError("Dùng `/test all [read, browser]` (cần ngoặc vuông liệt kê tool được phép) hoặc `/test off`.")
         if low in ("on", "1", "true", "bat", "bật"):
             cur = list(getattr(self, "test_blocked", []) or [])
             for item in ("pytest", "git", "todo_write"):
@@ -544,36 +558,7 @@ class AgentCommandsMixin:
             blocks.append(f'<attached path="{name}">\n{body}\n</attached>')
         return ("\n\n" + "\n".join(blocks)) if blocks else "", names
 
-    def send(self, text: str, scheduled: bool = False, hint: str = "") -> bool:
-        extra, names = self._references(text)
-        payload = text + extra + (f"\n\n{hint}" if hint else "")
-        with self._lock:
-            queued = self.status in ("running", "waiting")
-            if queued:
-                self.queue.append(payload)
-            else:
-                self.status, self._stop = "running", False
-                self._stop_event.clear()
-        self.title = self.title or (text.strip().splitlines() or [""])[0][:80]
-        self.emit("user", text=text, refs=names, queued=queued)
-        if queued:
-            return True
-        self._new_request(payload, scheduled=scheduled)
-        update = self._context_update()
-        if update:
-            self.history.append({"role": "user", "content": update})
-            self.cache_log["context updates"] += 1
-        cur_mode = getattr(self, "access_mode", "workspace_write")
-        prev_announced = getattr(self, "_announced_access_mode", "workspace_write")
-        mode_note = ""
-        if cur_mode != prev_announced:
-            self._announced_access_mode = cur_mode
-            if cur_mode == "read_only":
-                mode_note = "\n\n[Access mode: Read Only — inspect only with read (files, [start:end], outline, all, search, web <query|url>), view_image, findings_append, todo_write; do not call create, branch, adopt, write_file, edit_file, or run_command.]"
-            elif cur_mode == "workspace_write":
-                mode_note = "\n\n[Access mode: Workspace Write — use read, write (file writes restricted to workspace), and run_command (runs in workspace cwd); create/branch/adopt are disabled.]"
-            elif cur_mode == "full_access":
-                mode_note = "\n\n[Access mode: Full access — read/write/run allowed including paths outside the workspace.]"
+    def _test_note_suffix(self) -> str:
         allowed = getattr(self, "test_allowed", None)
         blocked = list(getattr(self, "test_blocked", []) or [])
         test_parts = []
@@ -581,12 +566,49 @@ class AgentCommandsMixin:
             test_parts.append(f"ONLY allowed tools: {', '.join(allowed)}" if allowed else "ALL tools blocked (text-only reply)")
         if blocked:
             test_parts.append(f"blocked: {', '.join(blocked)}")
-        test_note = (f"\n\n[/test active — {'; '.join(test_parts)}. "
-                     "Do NOT call disallowed tools/commands or write plans; run only the direct test asked and report concisely.]") if test_parts else ""
-        self.history.append({"role": "user", "content": payload + mode_note + test_note, "from_user": True})
-        if getattr(self, "session_md", None) is not None:
-            self._sync_session_md()
-        threading.Thread(target=self._loop, name=f"agent-{self.id}", daemon=True).start()
+        return (f"\n\n[/test active — {'; '.join(test_parts)}. "
+                "Do NOT call disallowed tools/commands or write plans; run only the direct test asked and report concisely.]") if test_parts else ""
+
+    def send(self, text: str, scheduled: bool = False, hint: str = "") -> bool:
+        extra, names = self._references(text)
+        payload = text + extra + (f"\n\n{hint}" if hint else "")
+        test_note = self._test_note_suffix()
+        with self._lock:
+            queued = self.status in ("running", "waiting")
+            if queued:
+                self.queue.append(payload + test_note)
+            else:
+                self.status, self._stop = "running", False
+                self._stop_event.clear()
+        self.title = self.title or (text.strip().splitlines() or [""])[0][:80]
+        self.emit("user", text=text, refs=names, queued=queued)
+        if queued:
+            return True
+        try:
+            self._new_request(payload, scheduled=scheduled)
+            update = self._context_update()
+            if update:
+                self.history.append({"role": "user", "content": update})
+                self.cache_log["context updates"] += 1
+            cur_mode = getattr(self, "access_mode", "workspace_write")
+            prev_announced = getattr(self, "_announced_access_mode", "workspace_write")
+            mode_note = ""
+            if cur_mode != prev_announced:
+                self._announced_access_mode = cur_mode
+                if cur_mode == "read_only":
+                    mode_note = "\n\n[Access mode: Read Only — inspect only with read (files, [start:end], outline, all, search, web <query|url>), view_image, findings_append, todo_write; do not call create, branch, adopt, write_file, edit_file, or run_command.]"
+                elif cur_mode == "workspace_write":
+                    mode_note = "\n\n[Access mode: Workspace Write — use read, write (file writes restricted to workspace), and run_command (runs in workspace cwd); create/branch/adopt are disabled.]"
+                elif cur_mode == "full_access":
+                    mode_note = "\n\n[Access mode: Full access — read/write/run allowed including paths outside the workspace.]"
+            self.history.append({"role": "user", "content": payload + mode_note + test_note, "from_user": True})
+            if getattr(self, "session_md", None) is not None:
+                self._sync_session_md()
+            threading.Thread(target=self._loop, name=f"agent-{self.id}", daemon=True).start()
+        except Exception:
+            with self._lock:
+                self.status = "idle"
+            raise
         return False
 
     def _new_request(self, text: str, scheduled: bool = False) -> None:
@@ -799,7 +821,7 @@ class AgentCommandsMixin:
                     raise RuntimeError("The agent is still working")
                 self.status = "running"
             listing = self.session_md.listing()
-            threading.Thread(target=self._md_compact_job, args=(focus, full_scan), daemon=True).start()
+            threading.Thread(target=self._md_compact_job, args=(focus, full_scan), name=f"agent-compact-{self.id}", daemon=True).start()
             mode_txt = "quét lại toàn bộ" if full_scan else "nén cuốn chiếu (giữ compact cũ + segment mới)"
             return {"message": f"Đang {mode_txt} session Markdown; segment gốc giữ nguyên…\n\n" + listing}
         if name == "compact" and args.split()[:1] == ["auto"]:
@@ -812,7 +834,7 @@ class AgentCommandsMixin:
                 if self.status != "idle":
                     raise RuntimeError("The agent is still working")
                 self.status = "running"
-            threading.Thread(target=self._compact_job, args=(args,), daemon=True).start()
+            threading.Thread(target=self._compact_job, args=(args,), name=f"agent-compact-{self.id}", daemon=True).start()
             return {"message": "Đang tóm gọn hội thoại…"}
         if name == "browser":
             raw = args.strip()
@@ -1118,8 +1140,9 @@ class AgentCommandsMixin:
 
     def _join_turn(self, timeout: float = 30.0) -> None:
         me = threading.current_thread()
+        names = {f"agent-{self.id}", f"agent-compact-{self.id}"}
         for thread in threading.enumerate():
-            if thread is not me and thread.name == f"agent-{self.id}":
+            if thread is not me and thread.name in names:
                 thread.join(timeout)
 
 

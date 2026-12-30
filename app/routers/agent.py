@@ -121,6 +121,34 @@ def _session(session_id: str):
         raise HTTPException(404, "Không tìm thấy phiên.") from exc
 
 
+async def _ensure_live_session(session_id: str):
+    live = agent_sessions.sessions.get(session_id)
+    if live is not None:
+        return live
+    async with _resume_lock(session_id):
+        live = agent_sessions.sessions.get(session_id)
+        if live is not None:
+            return live
+        try:
+            data = agent_sessions.saved(session_id)
+        except (KeyError, OSError, ValueError) as exc:
+            raise HTTPException(404, "Không tìm thấy phiên.") from exc
+        provider, api_key = await _provider_and_key(str(data.get("provider") or ""))
+        try:
+            workspace = Workspace(data["workspace"])
+            return await run_in_threadpool(
+                agent_sessions.create,
+                provider,
+                api_key,
+                str(data.get("model") or ""),
+                workspace,
+                session_id=session_id,
+                restore_data=data,
+            )
+        except (ValueError, KeyError) as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+
 async def _provider_and_key(provider_id: str):
     try:
         provider = await run_in_threadpool(_resolve_configured_provider, provider_id)
@@ -424,13 +452,14 @@ async def delete_mcp(name: str, workspace: str = "") -> dict:
 
 
 @router.get("/sessions/{session_id}")
-def session_events(session_id: str, after: int = 0, rev: str = "") -> dict:
-    return _session(session_id).snapshot(after, rev)
+async def session_events(session_id: str, after: int = 0, rev: str = "") -> dict:
+    session = await _ensure_live_session(session_id)
+    return session.snapshot(after, rev)
 
 
 @router.get("/sessions/{session_id}/stream")
 async def session_stream(session_id: str, request: Request, after: int = 0, rev: str = "") -> StreamingResponse:
-    session = _session(session_id)
+    session = await _ensure_live_session(session_id)
 
     def _wait_change(last_seq: int, last_live_rev: int, last_status: str) -> None:
         with session._lock:
@@ -473,12 +502,12 @@ async def session_stream(session_id: str, request: Request, after: int = 0, rev:
 
 
 @router.post("/sessions/{session_id}/messages")
-def send_message(session_id: str, req: MessageRequest) -> dict:
-    session = _session(session_id)
+async def send_message(session_id: str, req: MessageRequest) -> dict:
+    session = await _ensure_live_session(session_id)
     try:
         if req.text.startswith("/") and not req.text.startswith("//"):
-            return session.command(req.text)
-        return {"sent": True, "queued": session.send(req.text)}
+            return await run_in_threadpool(session.command, req.text)
+        return {"sent": True, "queued": await run_in_threadpool(session.send, req.text)}
     except RuntimeError as exc:
         raise HTTPException(409, str(exc)) from exc
     except ValueError as exc:
@@ -486,22 +515,24 @@ def send_message(session_id: str, req: MessageRequest) -> dict:
 
 
 @router.post("/sessions/{session_id}/approval")
-def approve(session_id: str, req: ApprovalRequest) -> dict:
+async def approve(session_id: str, req: ApprovalRequest) -> dict:
     if req.decision not in {"allow", "allow_always", "allow_all", "deny"}:
         raise HTTPException(400, "decision must be allow, allow_always, allow_all or deny")
+    session = await _ensure_live_session(session_id)
     try:
-        _session(session_id).decide(req.decision, req.note)
+        session.decide(req.decision, req.note)
     except RuntimeError as exc:
         raise HTTPException(409, str(exc)) from exc
     return {"ok": True}
 
 
 @router.post("/sessions/{session_id}/key")
-def choose_key(session_id: str, req: KeyChoice) -> dict:
+async def choose_key(session_id: str, req: KeyChoice) -> dict:
     if req.decision not in {"next", "stop"}:
         raise HTTPException(400, "decision must be next or stop")
+    session = await _ensure_live_session(session_id)
     try:
-        _session(session_id).choose_key(req.decision)
+        session.choose_key(req.decision)
     except RuntimeError as exc:
         raise HTTPException(409, str(exc)) from exc
     return {"ok": True}
@@ -509,7 +540,7 @@ def choose_key(session_id: str, req: KeyChoice) -> dict:
 
 @router.post("/sessions/{session_id}/trust/mcp/{name}")
 async def trust_mcp(session_id: str, name: str) -> dict:
-    session = _session(session_id)
+    session = await _ensure_live_session(session_id)
     try:
         await run_in_threadpool(session.trust_mcp, name)
     except (KeyError, StopIteration) as exc:
@@ -518,42 +549,43 @@ async def trust_mcp(session_id: str, name: str) -> dict:
 
 
 @router.post("/sessions/{session_id}/trust/hooks")
-def trust_hooks(session_id: str) -> dict:
-    session = _session(session_id)
+async def trust_hooks(session_id: str) -> dict:
+    session = await _ensure_live_session(session_id)
     session.trust_hooks()
     return session.snapshot(len(session.events))
 
 
 @router.post("/sessions/{session_id}/trust/tools")
-def trust_tools(session_id: str) -> dict:
-    session = _session(session_id)
+async def trust_tools(session_id: str) -> dict:
+    session = await _ensure_live_session(session_id)
     session.trust_tools()
     return session.snapshot(len(session.events))
 
 
 @router.post("/sessions/{session_id}/trust/instructions")
-def trust_instructions(session_id: str) -> dict:
-    session = _session(session_id)
+async def trust_instructions(session_id: str) -> dict:
+    session = await _ensure_live_session(session_id)
     session.trust_instructions()
     return session.snapshot(len(session.events))
 
 
 @router.post("/sessions/{session_id}/trust/plugins")
-def trust_plugins(session_id: str) -> dict:
-    session = _session(session_id)
+async def trust_plugins(session_id: str) -> dict:
+    session = await _ensure_live_session(session_id)
     session.trust_plugins()
     return session.snapshot(len(session.events))
 
 
 @router.post("/sessions/{session_id}/stop")
-def stop(session_id: str) -> dict:
-    _session(session_id).stop()
+async def stop(session_id: str) -> dict:
+    session = await _ensure_live_session(session_id)
+    session.stop()
     return {"ok": True}
 
 
 @router.patch("/sessions/{session_id}")
 async def update_session(session_id: str, req: SessionUpdate) -> dict:
-    session = _session(session_id)
+    session = await _ensure_live_session(session_id)
     try:
         if req.effort is not None:
             session.set_effort(req.effort)
