@@ -112,6 +112,7 @@ class SessionUpdate(BaseModel):
     effort: str | None = None
     model: str | None = None
     access_mode: str | None = None
+    clear_todos: bool | None = None
 
 
 def _session(session_id: str):
@@ -475,7 +476,7 @@ async def session_stream(session_id: str, request: Request, after: int = 0, rev:
         last_live_rev = -1
         last_status = ""
         while not await request.is_disconnected():
-            snap = session.snapshot(cur_after, cur_rev)
+            snap = await run_in_threadpool(session.snapshot, cur_after, cur_rev)
             cur_live = getattr(session, "_live_rev", 0)
             events = snap.get("events") or []
             status = str(snap.get("status") or "")
@@ -490,7 +491,7 @@ async def session_stream(session_id: str, request: Request, after: int = 0, rev:
                 if status == "idle" and not snap.get("live"):
                     break
                 if snap.get("live"):
-                    await asyncio.sleep(0.035)
+                    await asyncio.sleep(0.05)
                     continue
             await run_in_threadpool(_wait_change, cur_after, last_live_rev, last_status)
 
@@ -591,6 +592,8 @@ async def update_session(session_id: str, req: SessionUpdate) -> dict:
             session.set_effort(req.effort)
         if req.access_mode is not None:
             session.set_access_mode(req.access_mode)
+        if req.clear_todos:
+            session.clear_todos()
         if req.provider is not None:
             provider, keys = await _provider_and_key(req.provider)
             next_model = validate_model_name(req.model, default="") if req.model is not None else None

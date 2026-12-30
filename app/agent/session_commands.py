@@ -416,6 +416,13 @@ class AgentCommandsMixin:
                 child.set_access_mode(norm)
         self.save()
 
+    def clear_todos(self) -> None:
+        with self._lock:
+            self.todos = []
+            self._live_rev = getattr(self, "_live_rev", 0) + 1
+            self._lock.notify_all()
+        self.save()
+
     def _persistent_max_rounds(self) -> int:
         try:
             return max(1, min(8, int(self.profile.get("persistent_max_rounds") or 3)))

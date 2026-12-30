@@ -98,3 +98,23 @@ def test_workspace_access_mode_synced_and_test_all_bare_rejected(tmp_path: Path)
     assert s.workspace.access_mode == "read_only"
     with pytest.raises(RuntimeError, match=r"/test all \["):
         s.command("/test all")
+
+
+def test_clear_todos_persists_to_disk(tmp_path: Path) -> None:
+    import json
+
+    provider = SimpleNamespace(id="mock", label="Mock", api_base="https://example.invalid")
+    store = tmp_path / ".sess.json"
+    s = AgentSession(
+        "todo-clear", provider, "sk-test", "mock-model", Workspace(tmp_path),
+        complete=lambda *a, **kw: {"text": "ok", "calls": [], "usage": {}},
+        store=store, home=tmp_path / ".home",
+    )
+    s.todos = [{"content": "Step 1", "status": "in_progress"}]
+    s.save()
+    assert json.loads(store.read_text(encoding="utf-8"))["todos"] == [
+        {"content": "Step 1", "status": "in_progress"}
+    ]
+    s.clear_todos()
+    assert s.todos == []
+    assert json.loads(store.read_text(encoding="utf-8"))["todos"] == []

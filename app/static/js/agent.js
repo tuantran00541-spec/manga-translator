@@ -54,6 +54,11 @@
   let queueCollapsed = false;
   let queueFlushing = false;
   let turnChanges = new Map();
+  let turnCount = 0;
+  let stepCount = 0;
+  let modelMetaWinCache = { key: "", val: 0 };
+  let scrollBtnRaf = 0;
+  let autosizeRaf = 0;
 
   function trackFileCall(c) {
     if (!c || !c.args) return;
@@ -299,23 +304,55 @@
 
   async function dispatchMessage(text) {
     const sendEpoch = sessionEpoch;
+    const isSlash = text.startsWith("/") && !text.startsWith("//");
+    let optimisticEl = null;
+    if (!isSlash) {
+      const log = $("agent-log");
+      if (log) {
+        log.querySelector(".agent-empty")?.remove();
+        optimisticEl = el("div", "agent-user is-optimistic", text);
+        optimisticEl.dataset.optimistic = "1";
+        log.append(optimisticEl);
+        if (!log.querySelector(".agent-working")) {
+          const working = el("p", "agent-working");
+          working.append(el("span", "agent-dot"), el("span", "agent-working-label", "Đang gửi…"));
+          log.append(working);
+        }
+        follow(true);
+      }
+    }
     try {
       const activeSession = await ensureSession();
-      if (!activeSession || sendEpoch !== sessionEpoch) return false;
+      if (!activeSession || sendEpoch !== sessionEpoch) {
+        optimisticEl?.remove();
+        return false;
+      }
       if (draftWorkspace) {
         draftWorkspace = "";
         renderSessions();
       }
       const reply = await post(`/api/agent/sessions/${activeSession.id}/messages`, { text });
-      if (sendEpoch !== sessionEpoch || !session || session.id !== activeSession.id) return false;
+      if (sendEpoch !== sessionEpoch || !session || session.id !== activeSession.id) {
+        optimisticEl?.remove();
+        return false;
+      }
       if (reply.message) {
+        optimisticEl?.remove();
         $("agent-log").querySelector(".agent-empty")?.remove();
         $("agent-log").append(renderCommandCard(text, reply.message));
       }
       follow(true);
-      poll();
+      // Open SSE stream directly for normal prompts to save a full GET round-trip.
+      if (!isSlash) {
+        clearTimeout(pollTimer);
+        if (!streamController) void startStream(activeSession.id, ++pollGeneration);
+      } else {
+        poll();
+      }
       return true;
     } catch (error) {
+      optimisticEl?.remove();
+      $("agent-log")?.querySelector(".agent-working")?.remove();
       window.showToast?.(error.message, "error");
       return false;
     }
@@ -465,6 +502,7 @@
 
   function addRow(c, targetLog) {
     if (c.name === "ask_user") return;
+    stepCount += 1;
     const { row, diff } = buildRow(c);
     pushStep(row, { kind: "tool", call: c, diff }, targetLog);
   }
@@ -475,6 +513,9 @@
     if (event.type === "user") {
       clearStepGroup();
       turnChanges.clear();
+      turnCount += 1;
+      const opt = log.querySelector?.('.agent-user[data-optimistic="1"]');
+      if (opt) opt.remove();
       const bubble = el("div", "agent-user", event.text);
       if (event.refs?.length) bubble.append(el("span", "agent-refs", `Đính kèm: ${event.refs.join(", ")}`));
       if (event.queued) bubble.append(el("span", "agent-refs", "Đã xếp hàng, đọc ở bước sau"));
@@ -662,6 +703,7 @@
   let todosCollapsed = false;
   let todosDismissedSig = "";
   let todosLastSig = "";
+  let todosRenderedKey = "";
 
   function showTodos(items) {
     const list = items || [];
@@ -673,10 +715,14 @@
     }
     const box = $("agent-todos");
     const shouldHide = !list.length || done === list.length || (sig && sig === todosDismissedSig);
+    const renderKey = `${sig}|${shouldHide ? 1 : 0}|${todosCollapsed ? 1 : 0}`;
+    if (todosRenderedKey === renderKey) return;
+    todosRenderedKey = renderKey;
     box.hidden = shouldHide;
     box.classList.toggle("is-collapsed", todosCollapsed);
     const toggleBtn = $("agent-todos-toggle");
     if (toggleBtn) toggleBtn.textContent = todosCollapsed ? "▸" : "▾";
+    if (shouldHide) return;
     const head = $("agent-todos-head");
     if (head) head.textContent = `Tiến độ kế hoạch · ${done}/${list.length} hoàn tất`;
     const progress = $("agent-todos-progress");
@@ -689,6 +735,7 @@
 
   $("agent-todos-toggle")?.addEventListener("click", () => {
     todosCollapsed = !todosCollapsed;
+    todosRenderedKey = "";
     const box = $("agent-todos");
     if (box) box.classList.toggle("is-collapsed", todosCollapsed);
     const btn = $("agent-todos-toggle");
@@ -696,8 +743,10 @@
   });
   $("agent-todos-close")?.addEventListener("click", () => {
     todosDismissedSig = todosLastSig;
+    todosRenderedKey = "";
     const box = $("agent-todos");
     if (box) box.hidden = true;
+    if (session) void syncSession({ clear_todos: true });
   });
 
   async function trust(path) {
@@ -822,11 +871,9 @@
       return;
     }
     host.hidden = false;
-    // Preserve which popover is open across live SSE updates.
-    const openKey = host.querySelector("details[open]")?.dataset.metric || "";
     const logEl = $("agent-log");
-    const turns = logEl ? logEl.querySelectorAll(".agent-user").length : 0;
-    const steps = logEl ? logEl.querySelectorAll(".agent-row").length : 0;
+    const turns = turnCount;
+    const steps = stepCount;
     const modelS = Number(statsData.model_seconds || 0);
     const toolS = Number(statsData.tool_seconds || 0);
     const sid = String(snap.id || session?.id || "");
@@ -853,16 +900,18 @@
       const mult = m[2].toLowerCase() === "m" ? 1_000_000 : m[2].toLowerCase() === "k" ? 1000 : 1;
       return Math.round(Number(m[1]) * mult);
     };
-    const modelMetaWin = (() => {
+    const pidNow = $("agent-provider")?.value || "";
+    const midNow = $("agent-model")?.value?.trim() || "";
+    const metaKey = `${pidNow}_${midNow}`;
+    if (modelMetaWinCache.key !== metaKey) {
+      let parsedWin = 0;
       try {
-        const pid = $("agent-provider")?.value || "";
-        const mid = $("agent-model")?.value?.trim() || "";
-        const meta = JSON.parse(localStorage.getItem(`manga_model_meta_${pid}_${mid}`) || "{}");
-        return parseWin(meta.contextWindow);
-      } catch (_) {
-        return 0;
-      }
-    })();
+        const meta = JSON.parse(localStorage.getItem(`manga_model_meta_${metaKey}`) || "{}");
+        parsedWin = parseWin(meta.contextWindow);
+      } catch (_) {}
+      modelMetaWinCache = { key: metaKey, val: parsedWin };
+    }
+    const modelMetaWin = modelMetaWinCache.val;
     const limit = modelMetaWin || 1_000_000;
     const limitLabel = limit >= 1_000_000 && limit % 1_000_000 === 0
       ? `${limit / 1_000_000}M`
@@ -977,39 +1026,65 @@
   }
 
 
-  // Silky streaming without lag: a 350ms poll chunk is revealed in 3 light
-  // steps (~70ms apart) instead of one jump or a 60fps typewriter, so text
-  // flows but layout runs at most ~14x/s on the single live node.
+  // 60fps monitor-synced rAF streaming: tracks shown length in JS (zero
+  // node.textContent reads) and smoothly catches up to SSE chunks with
+  // frame-delta easing so text flows effortlessly on 60–240Hz displays.
   const revealState = new WeakMap();
-  function smoothReveal(node, target) {
-    const shown = node.textContent;
-    if (shown === target) return;
-    if (!target.startsWith(shown) || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      const st = revealState.get(node);
-      if (st) { clearInterval(st.timer); revealState.delete(node); }
+  function smoothReveal(node, target, onGrow) {
+    let st = revealState.get(node);
+    const shownLen = st ? st.shown : node.textContent.length;
+    if (st && st.target === target && st.shown === target.length) return;
+    if (
+      (st ? !target.startsWith(st.target.slice(0, st.shown)) : !target.startsWith(node.textContent))
+      || window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    ) {
+      if (st?.raf) cancelAnimationFrame(st.raf);
       node.textContent = target;
+      revealState.set(node, { target, shown: target.length, raf: 0, lastTs: 0, onGrow });
       return;
     }
-    let st = revealState.get(node);
-    if (!st) { st = { target, timer: 0 }; revealState.set(node, st); }
-    st.target = target;
-    if (st.timer) return;
-    st.timer = setInterval(() => {
-      const cur = node.textContent;
-      const backlog = st.target.length - cur.length;
-      if (backlog <= 0 || !node.isConnected) {
-        clearInterval(st.timer); st.timer = 0;
-        if (backlog > 0 && node.isConnected) node.textContent = st.target;
+    if (!st) {
+      st = { target, shown: shownLen, raf: 0, lastTs: 0, onGrow };
+      revealState.set(node, st);
+    } else {
+      st.target = target;
+      st.onGrow = onGrow;
+    }
+    if (st.raf) return;
+    const tick = (now) => {
+      if (!node.isConnected) {
+        st.raf = 0;
         return;
       }
+      const backlog = st.target.length - st.shown;
+      if (backlog <= 0) {
+        st.raf = 0;
+        st.lastTs = 0;
+        return;
+      }
+      const dt = st.lastTs ? Math.min(50, Math.max(4, now - st.lastTs)) : 16;
+      st.lastTs = now;
+      const step = backlog <= 3 ? backlog : Math.max(2, Math.ceil(backlog * Math.min(1, dt / 85)));
+      const chunk = st.target.slice(st.shown, st.shown + step);
+      st.shown += chunk.length;
+      if (node.firstChild && node.firstChild.nodeType === 3) {
+        node.firstChild.appendData(chunk);
+      } else {
+        node.textContent = st.target.slice(0, st.shown);
+      }
       const box = node.parentElement;
-      const stick = box && box.dataset.autoScroll === "1" && box.scrollHeight > box.clientHeight;
-      const step = Math.max(4, Math.ceil(backlog / 3));
-      const chunk = st.target.slice(cur.length, cur.length + step);
-      if (node.firstChild) node.firstChild.appendData(chunk);
-      else node.textContent = chunk;
-      if (stick) box.scrollTop = box.scrollHeight;
-    }, 70);
+      if (box && box.dataset.autoScroll === "1" && box.scrollHeight > box.clientHeight) {
+        box.scrollTop = box.scrollHeight;
+      }
+      if (st.onGrow) st.onGrow();
+      if (st.shown < st.target.length) {
+        st.raf = requestAnimationFrame(tick);
+      } else {
+        st.raf = 0;
+        st.lastTs = 0;
+      }
+    };
+    st.raf = requestAnimationFrame(tick);
   }
 
   function showStatus(snap) {
@@ -1032,43 +1107,39 @@
     const usage = snap.usage || {};
     const state = { running: stopRequested ? "Đang dừng…" : "Đang chạy", waiting: "Chờ duyệt" }[snap.status];
     const statsData = snap.stats || {};
-    const bar = el("div", "agent-telemetry");
-
-    const statePill = el("span", `agent-badge ${busy ? "agent-badge-active" : "agent-badge-idle"}`);
-    statePill.append(el("span", "agent-dot"), el("span", "", state || "Sẵn sàng"));
-    bar.append(statePill);
-
-    const titlePill = el("span", "agent-badge agent-badge-title", snap.title || "Phiên mới");
-    bar.append(titlePill);
-
-    if (statsData.cost != null) {
-      bar.append(el("span", "agent-badge agent-badge-mono", `$${statsData.cost}`));
-    }
-    if (snap.goal) bar.append(el("span", "agent-badge agent-badge-mode", `Mục tiêu: ${snap.goal}`));
-    if (snap.persistent_mode) {
-      const p = snap.persistent || {};
-      const label = p.status === "verifying" ? `Persistent: kiểm tra ${p.round || 0}/${p.max_rounds || 3}`
-        : p.status === "pass" ? "Persistent: đạt" : p.status === "blocked" ? "Persistent: blocker"
-        : p.status === "limit" ? "Persistent: chạm giới hạn" : p.status === "no_progress" ? "Persistent: không tiến triển"
-        : p.status === "cancelled" ? "Persistent: đã dừng" : "Persistent: bật";
-      bar.append(el("span", "agent-badge agent-badge-mode", label));
-    }
-    if (Array.isArray(snap.test_allowed)) {
-      const lbl = snap.test_allowed.length ? `Test: [${snap.test_allowed.join(", ")}]` : "Test: [chặn hết]";
-      bar.append(el("span", "agent-badge agent-badge-mode", lbl));
-    }
-    if (Array.isArray(snap.test_blocked) && snap.test_blocked.length) {
-      bar.append(el("span", "agent-badge agent-badge-mode", `Test: -${snap.test_blocked.join(", -")}`));
-    }
-    if (snap.text_tools) bar.append(el("span", "agent-badge", "Công cụ văn bản"));
-
     const statusSig = [state || "", snap.title || "", statsData.cost ?? "", snap.goal || "", snap.text_tools ? 1 : 0,
       snap.persistent_mode ? `p:${snap.persistent?.status || ""}:${snap.persistent?.round || 0}` : "",
       Array.isArray(snap.test_allowed) ? `ta:${snap.test_allowed.join(",")}` : "",
       Array.isArray(snap.test_blocked) && snap.test_blocked.length ? `t:${snap.test_blocked.join(",")}` : ""].join("|");
-    if ($("agent-status").dataset.sig !== statusSig) {
-      $("agent-status").dataset.sig = statusSig;
-      $("agent-status").replaceChildren(bar);
+    const statusHost = $("agent-status");
+    if (statusHost && statusHost.dataset.sig !== statusSig) {
+      statusHost.dataset.sig = statusSig;
+      const bar = el("div", "agent-telemetry");
+      const statePill = el("span", `agent-badge ${busy ? "agent-badge-active" : "agent-badge-idle"}`);
+      statePill.append(el("span", "agent-dot"), el("span", "", state || "Sẵn sàng"));
+      bar.append(statePill);
+      bar.append(el("span", "agent-badge agent-badge-title", snap.title || "Phiên mới"));
+      if (statsData.cost != null) {
+        bar.append(el("span", "agent-badge agent-badge-mono", `$${statsData.cost}`));
+      }
+      if (snap.goal) bar.append(el("span", "agent-badge agent-badge-mode", `Mục tiêu: ${snap.goal}`));
+      if (snap.persistent_mode) {
+        const p = snap.persistent || {};
+        const label = p.status === "verifying" ? `Persistent: kiểm tra ${p.round || 0}/${p.max_rounds || 3}`
+          : p.status === "pass" ? "Persistent: đạt" : p.status === "blocked" ? "Persistent: blocker"
+          : p.status === "limit" ? "Persistent: chạm giới hạn" : p.status === "no_progress" ? "Persistent: không tiến triển"
+          : p.status === "cancelled" ? "Persistent: đã dừng" : "Persistent: bật";
+        bar.append(el("span", "agent-badge agent-badge-mode", label));
+      }
+      if (Array.isArray(snap.test_allowed)) {
+        const lbl = snap.test_allowed.length ? `Test: [${snap.test_allowed.join(", ")}]` : "Test: [chặn hết]";
+        bar.append(el("span", "agent-badge agent-badge-mode", lbl));
+      }
+      if (Array.isArray(snap.test_blocked) && snap.test_blocked.length) {
+        bar.append(el("span", "agent-badge agent-badge-mode", `Test: -${snap.test_blocked.join(", -")}`));
+      }
+      if (snap.text_tools) bar.append(el("span", "agent-badge", "Công cụ văn bản"));
+      statusHost.replaceChildren(bar);
     }
     const ctxEl = $("app-context");
     if (ctxEl && document.body.dataset.landingMode === "agent") {
@@ -1137,9 +1208,12 @@
     if (liveText) {
       if (!liveEl) {
         liveEl = el("div", "agent-live", "");
+        liveEl.dataset.noI18n = "1";
         log.append(liveEl);
       }
-      smoothReveal(liveEl, liveText);
+      smoothReveal(liveEl, liveText, () => {
+        if (nearBottom()) follow(true);
+      });
     } else if (liveEl) {
       liveEl.remove();
     }
@@ -2154,7 +2228,6 @@
     const kana = [..."カオス"].map((ch, i) => { const t = svg("text", { x: 572, y: 60 + i * 26, class: "chaos-kana" }); t.textContent = ch; return t; });
     return svg("svg", { class: "chaos-mark", viewBox: "0 0 600 260", role: "img", "aria-label": "Chaos" }, [
       svg("defs", {}, [
-        svg("filter", { id: "chaos-glow", x: "-50%", y: "-50%", width: "200%", height: "200%" }, [svg("feGaussianBlur", { stdDeviation: 5 })]),
         svg("path", { id: "chaos-ring", d: "M300 130m-138 0a138 138 0 1 1 276 0a138 138 0 1 1 -276 0" }),
         svg("g", { id: "chaos-glyphs" }, GLYPHS.map((d) => svg("path", { d }))),
       ]),
@@ -2166,7 +2239,7 @@
         svg("use", { href: "#chaos-glyphs", class: "chaos-shade", x: 3, y: 4 }),
         svg("use", { href: "#chaos-glyphs", class: "chaos-letters" }),
         svg("g", { class: "chaos-eye" }, [
-          svg("path", { d: EYE, class: "chaos-eye-glow", stroke: "#ff2a36", filter: "url(#chaos-glow)" }),
+          svg("path", { d: EYE, class: "chaos-eye-glow", stroke: "#ff2a36" }),
           svg("path", { d: EYE, class: "chaos-eye-lid", stroke: "#d0121b" }),
           svg("path", { d: "M408 88L418 120L408 152L398 120Z", class: "chaos-pupil", fill: "#d0121b" }),
         ]),
@@ -2250,6 +2323,9 @@
     renderQueueTray();
     todosDismissedSig = "";
     todosLastSig = "";
+    todosRenderedKey = "";
+    turnCount = 0;
+    stepCount = 0;
     keyAnsweredShown = "";
     if (keyDialog?.open) keyDialog.close();
     clearStepGroup();
@@ -2318,9 +2394,14 @@
   }
 
   function autosize() {
-    const input = $("agent-input");
-    input.style.height = "auto";
-    input.style.height = `${Math.min(240, input.scrollHeight)}px`;
+    if (autosizeRaf) return;
+    autosizeRaf = requestAnimationFrame(() => {
+      autosizeRaf = 0;
+      const input = $("agent-input");
+      if (!input) return;
+      input.style.height = "auto";
+      input.style.height = `${Math.min(240, input.scrollHeight)}px`;
+    });
   }
 
   UI.onDraftSkill = autosize;
@@ -2695,11 +2776,16 @@
   }
 
   function updateScrollBtn() {
-    const btn = $("agent-scroll-bottom");
-    if (!btn) return;
-    const sc = getAgentScrollHost();
-    const hasScroll = sc.scrollHeight > sc.clientHeight + 120;
-    const atBottom = sc.clientHeight + sc.scrollTop >= sc.scrollHeight - 160;
-    btn.hidden = !hasScroll || atBottom;
+    if (scrollBtnRaf) return;
+    scrollBtnRaf = requestAnimationFrame(() => {
+      scrollBtnRaf = 0;
+      const btn = $("agent-scroll-bottom");
+      if (!btn) return;
+      const sc = getAgentScrollHost();
+      const hasScroll = sc.scrollHeight > sc.clientHeight + 120;
+      const atBottom = sc.clientHeight + sc.scrollTop >= sc.scrollHeight - 160;
+      const nextHidden = !hasScroll || atBottom;
+      if (btn.hidden !== nextHidden) btn.hidden = nextHidden;
+    });
   }
 })();

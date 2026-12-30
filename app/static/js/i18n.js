@@ -1530,7 +1530,25 @@
     if (applyDepth === 0 && observer) observer.takeRecords();
   }
 
-  const TEXT_SKIP_SELECTOR = "[data-no-i18n], .agent-user, .agent-prose, .agent-pre, .agent-think-body, .agent-cmd-out, .agent-live, .agent-queue-text, .agent-session-title, .agent-changes-path, .ocr-textarea, .review-translation-input, .review-inline-translation, .review-inline-editor, .review-overlay-preview-text, .koharu-layer-name, .proofing-source, .proofing-translation, .review-proof-source, .review-proof-translation, .translation-textarea";
+  const SKIP_SUBTREE_CLASSES = new Set([
+    "agent-user", "agent-prose", "agent-pre", "agent-think-body", "agent-cmd-out",
+    "agent-cmd-text", "agent-live", "agent-live-think-text", "agent-queue-text",
+    "agent-session-title", "agent-changes-path", "agent-changes-diff",
+    "ocr-textarea", "review-translation-input", "review-inline-translation",
+    "review-inline-editor", "review-overlay-preview-text", "koharu-layer-name",
+    "proofing-source", "proofing-translation", "review-proof-source",
+    "review-proof-translation", "translation-textarea",
+  ]);
+  const TEXT_SKIP_SELECTOR = "[data-no-i18n], .agent-user, .agent-prose, .agent-pre, .agent-think-body, .agent-cmd-out, .agent-cmd-text, .agent-live, .agent-live-think-text, .agent-queue-text, .agent-session-title, .agent-changes-path, .agent-changes-diff, .ocr-textarea, .review-translation-input, .review-inline-translation, .review-inline-editor, .review-overlay-preview-text, .koharu-layer-name, .proofing-source, .proofing-translation, .review-proof-source, .review-proof-translation, .translation-textarea";
+
+  function hasSkipClass(el) {
+    const cl = el?.classList;
+    if (!cl || !cl.length) return false;
+    for (let i = 0; i < cl.length; i += 1) {
+      if (SKIP_SUBTREE_CLASSES.has(cl[i])) return true;
+    }
+    return false;
+  }
 
   function isHardSkippedElement(el) {
     if (!el || el.nodeType !== 1) return false;
@@ -1539,9 +1557,10 @@
   }
 
   function isSkippedTextElement(el) {
-    if (el.id === "lang-toggle" || el.closest?.("#lang-toggle")) return true;
+    if (el.id === "lang-toggle" || hasSkipClass(el)) return true;
     if (isHardSkippedElement(el)) return true;
     if (el.tagName === "TEXTAREA") return true;
+    if (el.closest?.("#lang-toggle")) return true;
     if (el.closest?.(TEXT_SKIP_SELECTOR)) return true;
     if (el.tagName === "CODE" && !EXACT[el.textContent?.trim()]) return true;
     return false;
@@ -1629,14 +1648,14 @@
         return;
       }
       if (root.nodeType !== 1 && root !== document.body) return;
-      if (root.nodeType === 1 && isHardSkippedElement(root)) return;
+      if (root.nodeType === 1 && (isHardSkippedElement(root) || root.hasAttribute?.("data-no-i18n") || hasSkipClass(root))) return;
       if (root.nodeType === 1) processAttributes(root);
       const walker = document.createTreeWalker(
         root,
         NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT,
         {
           acceptNode(n) {
-            if (n.nodeType === 1 && (isHardSkippedElement(n) || n.hasAttribute?.("data-no-i18n"))) {
+            if (n.nodeType === 1 && (isHardSkippedElement(n) || n.hasAttribute?.("data-no-i18n") || hasSkipClass(n))) {
               return NodeFilter.FILTER_REJECT;
             }
             return NodeFilter.FILTER_ACCEPT;
@@ -1694,16 +1713,25 @@
       if (applyDepth > 0 || currentLang !== "en") return;
       beginApply();
       try {
+        const seen = new Set();
         for (const m of mutations) {
           if (m.type === "characterData") {
+            const p = m.target.parentElement;
+            if (!p || hasSkipClass(p)) continue;
             processTextNode(m.target);
           } else if (m.type === "attributes") {
-            processAttributes(m.target);
+            if (!hasSkipClass(m.target)) processAttributes(m.target);
           } else if (m.type === "childList") {
-            m.addedNodes.forEach((n) => {
-              if (n.nodeType === 3) processTextNode(n);
-              else if (n.nodeType === 1) applyTree(n);
-            });
+            for (const n of m.addedNodes) {
+              if (seen.has(n)) continue;
+              seen.add(n);
+              if (n.nodeType === 3) {
+                const p = n.parentElement;
+                if (p && !hasSkipClass(p)) processTextNode(n);
+              } else if (n.nodeType === 1 && !hasSkipClass(n)) {
+                applyTree(n);
+              }
+            }
           }
         }
       } finally {

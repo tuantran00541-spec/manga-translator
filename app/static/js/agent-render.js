@@ -108,7 +108,8 @@
   // Smooth stick-to-bottom: ease toward the tail on rAF instead of teleporting
   // on every poll (the OpenCode/macOS feel). Any manual scroll input cancels.
   let followRaf = 0;
-  const cancelFollow = () => { if (followRaf) cancelAnimationFrame(followRaf); followRaf = 0; };
+  let followLastTs = 0;
+  const cancelFollow = () => { if (followRaf) cancelAnimationFrame(followRaf); followRaf = 0; followLastTs = 0; };
   window.addEventListener("wheel", cancelFollow, { passive: true });
   window.addEventListener("touchstart", cancelFollow, { passive: true });
   window.addEventListener("keydown", (e) => {
@@ -121,12 +122,16 @@
       sc.scrollTop = sc.scrollHeight;
       return;
     }
-    const step = () => {
+    const step = (now) => {
       const host = scrollHost();
       const max = host.scrollHeight - host.clientHeight;
       const diff = max - host.scrollTop;
-      if (diff <= 1) { followRaf = 0; return; }
-      host.scrollTop = host.scrollTop + Math.max(1, diff * 0.22);
+      if (diff <= 1) { followRaf = 0; followLastTs = 0; return; }
+      const dt = followLastTs ? Math.min(48, Math.max(4, now - followLastTs)) : 16;
+      followLastTs = now;
+      // Frame-rate-independent exponential ease (~22% per 16ms frame).
+      const factor = 1 - Math.pow(0.78, dt / 16);
+      host.scrollTop = host.scrollTop + Math.max(1, diff * factor);
       followRaf = requestAnimationFrame(step);
     };
     followRaf = requestAnimationFrame(step);
@@ -343,6 +348,7 @@
 
   function prose(text) {
     const wrap = el("div", "agent-prose");
+    wrap.dataset.noI18n = "1";
     const raw = String(text || "").replace(/\r\n/g, "\n");
     // Line-by-line fenced code scanner so multiple code blocks never desync.
     const segments = [];
