@@ -296,19 +296,10 @@ class PageProcessingMixin:
         original_image: np.ndarray,
         preserve_regions: list[dict] | None,
     ) -> None:
-        h, w = clean_image.shape[:2]
+        from app.preserve_ink import restore_preserve_region
+
         for region in preserve_regions or []:
-            if not isinstance(region, dict):
-                continue
-            try:
-                x1 = max(0, min(w, int(region["x1"])))
-                y1 = max(0, min(h, int(region["y1"])))
-                x2 = max(0, min(w, int(region["x2"])))
-                y2 = max(0, min(h, int(region["y2"])))
-            except (KeyError, TypeError, ValueError):
-                continue
-            if x2 > x1 and y2 > y1:
-                clean_image[y1:y2, x1:x2] = original_image[y1:y2, x1:x2]
+            restore_preserve_region(clean_image, original_image, region)
 
     @staticmethod
     def _discard_page_temporaries(page_data: dict) -> None:
@@ -582,16 +573,23 @@ class PageProcessingMixin:
                     )
             to_seg_indices: list[int] = []
             to_seg_boxes: list[BubbleBox] = []
+            ink_only_indices: set[int] = set()
             can_segment = hasattr(active_detector, "segment_boxes")
             for idx_b, rec in enumerate(non_manual):
-                if (
-                    rec.get("removed")
-                    or rec.get("overlap_context_only")
-                    or rec.get("pass1_skip_clean")
-                    or geometry_in_preserve_regions(preserve_holder, rec)
-                ):
+                if rec.get("removed") or rec.get("overlap_context_only"):
                     continue
-                if not can_segment or (
+                if geometry_in_preserve_regions(preserve_holder, rec):
+                    # Preserved boxes are never inpainted, but they still
+                    # need CTD letters: the preserve region protects that
+                    # ink, not its whole rect (ch2 p15 rect restore
+                    # revived dialogue inside the rect).
+                    if can_segment and decode_mask_value(rec.get("letters_mask")) is None:
+                        ink_only_indices.add(idx_b)
+                    else:
+                        continue
+                elif rec.get("pass1_skip_clean"):
+                    continue
+                elif not can_segment or (
                     rec.get("mask_source") != "kiuyha_fast"
                     and rec.get("safe_to_inpaint")
                     and rec.get("mask")
@@ -639,7 +637,16 @@ class PageProcessingMixin:
                 )
                 if idx_b in seg_by_idx:
                     seg = seg_by_idx[idx_b]
-                    if seg is not None:
+                    if idx_b in ink_only_indices:
+                        if seg is not None and getattr(seg, "letters", None) is not None:
+                            rec["_preserve_letters"] = _letters_u8(seg.letters)
+                            rec["_preserve_letters_rect"] = (
+                                int(seg.x1), int(seg.y1), int(seg.x2), int(seg.y2)
+                            )
+                        rec["_mask_array"] = None
+                        rec["_letters_array"] = None
+                        rec["safe_to_inpaint"] = False
+                    elif seg is not None:
                         rec.update({
                             "x1": int(seg.x1), "y1": int(seg.y1), "x2": int(seg.x2), "y2": int(seg.y2),
                             "_mask_array": seg.mask,
@@ -834,6 +841,42 @@ class PageProcessingMixin:
             )
             manual_box.allow_rectangle_fallback = not old.get("ai_recovered")
             effective_boxes.append(manual_box)
+
+        if preserve_regions:
+            from app.preserve_ink import attach_preserve_ink, preserve_ink_mask
+
+            claimed = [
+                ((int(r["x1"]), int(r["y1"]), int(r["x2"]), int(r["y2"])),
+                 r.get("_mask_array"))
+                for r in inpainted_records
+                if r.get("_mask_array") is not None
+            ]
+            for region in preserve_regions:
+                if not isinstance(region, dict) or preserve_ink_mask(region) is not None:
+                    continue
+                for rec in detector_records:
+                    letters = rec.get("_preserve_letters")
+                    letters_rect = rec.get("_preserve_letters_rect")
+                    if letters is None:
+                        letters = rec.get("_letters_array")
+                        if letters is None:
+                            letters = decode_mask_value(rec.get("letters_mask"))
+                        letters_rect = (
+                            int(rec["x1"]), int(rec["y1"]),
+                            int(rec["x2"]), int(rec["y2"]),
+                        ) if letters is not None else None
+                    if letters is None or letters_rect is None:
+                        continue
+                    if not geometry_in_preserve_regions(
+                        {"preserve_regions": [region]},
+                        {"x1": letters_rect[0], "y1": letters_rect[1],
+                         "x2": letters_rect[2], "y2": letters_rect[3]},
+                    ) and not geometry_in_preserve_regions(
+                        {"preserve_regions": [region]}, rec
+                    ):
+                        continue
+                    if attach_preserve_ink(region, letters, letters_rect, claimed):
+                        break
 
         auto_inpaint_started_at = time.perf_counter()
         deferred_ai_items: list[dict] | None = [] if defer_chapter_ai else None
@@ -1044,7 +1087,8 @@ class PageProcessingMixin:
             "tmp_clean": tmp_clean_path.as_posix(),
             "boxes": [
                 {
-                    **{k: v for k, v in record.items() if k not in ("_mask_array", "_letters_array", "_core")},
+                    **{k: v for k, v in record.items() if k not in ("_mask_array", "_letters_array", "_core",
+                                              "_preserve_letters", "_preserve_letters_rect")},
                     "mask": encode_mask(record.get("_mask_array")),
                     "letters_mask": encode_mask(record.get("_letters_array")),
                 }

@@ -127,13 +127,59 @@ def _valid_region(region: object) -> bool:
         return False
 
 
-def _protected_boxes(regions, width, height):
+def _protected_boxes(regions, width, height, legacy_only=False):
+    """Tight ink bbox per preserve region (rect only for legacy regions).
+
+    The rect is the detector proposal, not the protected surface: seeding
+    collision/reserved geometry with it made correct candidates collide
+    with empty space inside the rect (ch2 p15).
+    """
+    from app.preserve_ink import preserve_ink_mask
+
     for region in regions:
         if _valid_region(region):
             x1, y1, x2, y2 = (int(region[key]) for key in ("x1", "y1", "x2", "y2"))
+            ink = preserve_ink_mask(region)
+            if legacy_only and ink is not None:
+                continue
+            if ink is not None:
+                ys, xs = np.nonzero(ink)
+                x1, y1 = x1 + int(xs.min()), y1 + int(ys.min())
+                x2, y2 = x1 + int(xs.max()) - int(xs.min()) + 1, y1 + int(ys.max()) - int(ys.min()) + 1
             box = (max(0, x1), max(0, y1), min(width, x2), min(height, y2))
             if box[0] < box[2] and box[1] < box[3]:
                 yield box
+
+
+def _seed_protected_mask(shape, regions):
+    """Seed collision masks with preserve ink, not solid rects.
+
+    Returns ``(ink_mask, rect_mask)``: regions carrying a real ink mask
+    seed the first; legacy regions without one seed the second, where
+    the caller applies a looser overlap tolerance because most of the
+    rect is empty space, not glyph.
+    """
+    from app.preserve_ink import preserve_ink_mask, region_rect
+
+    height, width = shape[:2]
+    ink_mask = np.zeros((height, width), dtype=bool)
+    rect_mask = np.zeros((height, width), dtype=bool)
+    for region in regions or ():
+        rect = region_rect(region)
+        if rect is None:
+            continue
+        x1, y1 = max(0, rect[0]), max(0, rect[1])
+        x2, y2 = min(width, rect[2]), min(height, rect[3])
+        if x2 <= x1 or y2 <= y1:
+            continue
+        ink = preserve_ink_mask(region)
+        if ink is None:
+            rect_mask[y1:y2, x1:x2] = True
+        else:
+            ink_mask[y1:y2, x1:x2] |= ink[
+                y1 - rect[1]:y2 - rect[1], x1 - rect[0]:x2 - rect[0]
+            ]
+    return ink_mask, rect_mask
 
 
 def _rank_renders(rendered: list) -> list:
@@ -475,9 +521,19 @@ def _rerender_non_colliding(
         sub_mask = clip_bubble_mask(style["bubble_mask"], sbox)
         if style["bubble_mask"].get("kind") == "bubble" and sub_mask is None:
             return None
+    # Keep the anchor when the retry box still contains it: stripping it
+    # let the retry reflow anywhere in the strip, off the source lettering.
+    anchor_center = style.get("anchor_center")
+    keep_anchor = (
+        isinstance(anchor_center, (tuple, list)) and len(anchor_center) == 2
+        and sbox[0] <= anchor_center[0] <= sbox[2]
+        and sbox[1] <= anchor_center[1] <= sbox[3]
+    )
     sub_style = {**style, "bubble_mask": sub_mask, "letters": None,
-                 "letters_box": None, "source_letter_box": None,
-                 "anchor_center": None, "letter_block": None}
+                 "letters_box": None,
+                 "source_letter_box": style.get("source_letter_box") if keep_anchor else None,
+                 "anchor_center": anchor_center if keep_anchor else None,
+                 "letter_block": None}
     try:
         scandidate = _render_in_region(image.copy(), text, sbox, stats=sstats, **sub_style)
     except ValueError:

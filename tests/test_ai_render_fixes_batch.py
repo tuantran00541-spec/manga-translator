@@ -286,7 +286,9 @@ def test_page_renderer_shifted_rerenders_cleanly_over_bgcolor_and_skips_unresolv
         # Above shifted b's bg_color backdrop (y=102..105 is the gap), original stripe texture remains untouched.
         assert np.array_equal(band, band_base)
 
-    # Lateral stacked fallback: blocker spans vertical middle inside cand_frame, forcing left_of/right_of.
+    # No lateral stacked fallback: squeezing text into the strip beside a
+    # blocker paints it off-anchor (ch2 p15 white-on-white strip), so an
+    # unresolvable lateral collision skips with review instead.
     wide_mask = _mask_from_widths([280] * MASK_ROWS, (20, 170, 300, 220), kind="rect")
     blk = {
         "id": "blk",
@@ -308,7 +310,8 @@ def test_page_renderer_shifted_rerenders_cleanly_over_bgcolor_and_skips_unresolv
     render_text_objects(out_lat, RenderRequest(chapter_id="cl", page_index=0, translations={"blk": "GIỮA\nGIỮA\nGIỮA\nGIỮA", "lat": "Trái"}),
                         [blk, lat], *({} for _ in range(10)), verdicts=v_lat)
     lat_verdict = next(item for item in v_lat if item["id"] == "lat")
-    assert lat_verdict["guard"] == "stacked"
+    assert lat_verdict["guard"] == "skipped_collision"
+    assert lat_verdict["review"] is True
     # For unresolvable tight box collision inside a constrained bubble frame, second object
     # must be skipped with review=True (never pasting colliding ink).
     small_mask = _mask_from_widths([60] * MASK_ROWS, (250, 50, 320, 86), kind="bubble")

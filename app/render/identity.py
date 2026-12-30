@@ -194,7 +194,14 @@ def render_input_signature(
         "stitch_core": {key: core.get(key) for key in ("source_y1", "source_y2", "core_y1", "core_y2", "core_source_y1", "core_source_y2", "source_height")}
         if isinstance(core, dict) else None,
         "preserve_regions": [
-            {k: int(region.get(k, 0)) for k in ("x1", "y1", "x2", "y2")}
+            {
+                **{k: int(region.get(k, 0)) for k in ("x1", "y1", "x2", "y2")},
+                # Ink mask changes what render may paint over; attaching
+                # one must invalidate a cached render.
+                "ink": hashlib.sha256(
+                    str(region.get("ink_mask") or "").encode()
+                ).hexdigest()[:16] if region.get("ink_mask") else None,
+            }
             for region in page_preserve_regions(page) if isinstance(region, dict)
         ],
         "fonts_revision": precomputed_fonts_rev if precomputed_fonts_rev is not None else _font_files_revision(),

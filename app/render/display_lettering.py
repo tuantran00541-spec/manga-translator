@@ -43,16 +43,54 @@ def _stem_slope(ink: np.ndarray, height: float) -> float:
     return middle if np.mean(np.abs(slopes - middle) <= .14) >= .65 else 0.0
 
 
-def _source_frame(letters: np.ndarray) -> _SourceFrame | None:
+def _polarity_frame(letters: np.ndarray, raw_rgb: np.ndarray | None) -> _SourceFrame | None:
+    """Frame from one contaminated blob, split by colour polarity.
+
+    CTD letters for a white SFX glyph over dark art can be a single blob
+    of glyph + hair/art (ch4 p49 파: 85k px, one component), so the
+    multi-component band estimate never runs.  The glyph polarity
+    (bright on dark or dark on bright) still separates cleanly.
+    """
+    if raw_rgb is None or raw_rgb.shape[:2] != letters.shape:
+        return None
+    gray = cv2.cvtColor(raw_rgb, cv2.COLOR_RGB2GRAY)
+    mask = letters > 0
+    total = int(np.count_nonzero(mask))
+    if total < 400:
+        return None
+    best = None
+    for ink in (mask & (gray >= 200), mask & (gray <= 80)):
+        area = int(np.count_nonzero(ink))
+        if not (0.05 * total <= area <= 0.70 * total):
+            continue
+        ys, xs = np.nonzero(ink)
+        x1, x2 = int(xs.min()), int(xs.max()) + 1
+        y1, y2 = int(ys.min()), int(ys.max()) + 1
+        width, height = x2 - x1, y2 - y1
+        if width < 40 or height < 24:
+            continue
+        if not (0.08 <= area / max(1, width * height) <= 0.85):
+            continue
+        # Prefer the polarity whose ink is the minority foreground.
+        score = abs(area / total - 0.35)
+        if best is None or score < best[0]:
+            quad = np.array(
+                [[x1, y1], [x2, y1], [x2, y2], [x1, y2]], dtype=np.float32
+            )
+            best = (score, _SourceFrame(quad, (width, height), ink, 0.0, False))
+    return best[1] if best else None
+
+
+def _source_frame(letters: np.ndarray, raw_rgb: np.ndarray | None = None) -> _SourceFrame | None:
     """Estimate a single lettering band from connected source glyphs."""
     h, w = letters.shape
     _, labels, stats, centres = cv2.connectedComponentsWithStats((letters > 0).astype(np.uint8))
     areas = stats[1:, cv2.CC_STAT_AREA]
     if areas.size < 3:
-        return None
+        return _polarity_frame(letters, raw_rgb)
     ids = np.flatnonzero(areas >= max(24, .08 * areas.max())) + 1
     if len(ids) < 3:
-        return None
+        return _polarity_frame(letters, raw_rgb)
     xs, ys = centres[ids].T
     glyph_bounds = stats[ids]
     glyph_lefts = glyph_bounds[:, cv2.CC_STAT_LEFT]
@@ -203,10 +241,10 @@ def render_source_sfx(raw: Image.Image, clean: Image.Image, letters: np.ndarray,
     fill, gradient, _, outline, glow, _ = _parse_color_profile(color_profile)
     if gradient or glow is not None:
         return None
-    frame = _source_frame(letters)
+    original, background = np.asarray(raw.convert("RGB")), np.asarray(clean.convert("RGB"))
+    frame = _source_frame(letters, original)
     if frame is None:
         return None
-    original, background = np.asarray(raw.convert("RGB")), np.asarray(clean.convert("RGB"))
     cleared = cv2.absdiff(original, background).max(axis=2) >= 30
     if np.mean(cleared[frame.ink]) < .85:
         return None

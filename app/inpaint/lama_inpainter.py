@@ -870,22 +870,11 @@ class Inpainter(LamaSessionRecoveryMixin):
     ) -> np.ndarray:
         if local_mask is None or not protected_regions:
             return local_mask
-        cx1, cy1, cx2, cy2 = (int(value) for value in crop_box)
-        clipped = local_mask.copy()
-        for region in protected_regions:
-            if not isinstance(region, dict):
-                continue
-            try:
-                rx1, rx2 = sorted((int(region.get("x1", 0)), int(region.get("x2", 0))))
-                ry1, ry2 = sorted((int(region.get("y1", 0)), int(region.get("y2", 0))))
-            except (TypeError, ValueError):
-                continue
-            ix1, iy1 = max(cx1, rx1), max(cy1, ry1)
-            ix2, iy2 = min(cx2, rx2), min(cy2, ry2)
-            if ix2 <= ix1 or iy2 <= iy1:
-                continue
-            clipped[iy1 - cy1:iy2 - cy1, ix1 - cx1:ix2 - cx1] = 0
-        return clipped
+        from app.preserve_ink import clear_preserve_from_mask
+
+        return clear_preserve_from_mask(
+            local_mask.copy(), int(crop_box[0]), int(crop_box[1]), protected_regions
+        )
 
     @staticmethod
     def _restore_protected_regions(
@@ -893,22 +882,13 @@ class Inpainter(LamaSessionRecoveryMixin):
         source: np.ndarray,
         protected_regions: list[dict] | None,
     ) -> np.ndarray:
-        """Restore exact source pixels for protected regions after any feathered/AI composite."""
+        """Restore exact source pixels over preserve ink after any feathered/AI composite."""
         if not protected_regions:
             return result
-        h, w = source.shape[:2]
+        from app.preserve_ink import restore_preserve_region
+
         for region in protected_regions:
-            if not isinstance(region, dict):
-                continue
-            try:
-                rx1, rx2 = sorted((int(region.get("x1", 0)), int(region.get("x2", 0))))
-                ry1, ry2 = sorted((int(region.get("y1", 0)), int(region.get("y2", 0))))
-            except (TypeError, ValueError):
-                continue
-            ix1, iy1 = max(0, rx1), max(0, ry1)
-            ix2, iy2 = min(w, rx2), min(h, ry2)
-            if ix2 > ix1 and iy2 > iy1:
-                result[iy1:iy2, ix1:ix2] = source[iy1:iy2, ix1:ix2]
+            restore_preserve_region(result, source, region)
         return result
 
     def inpaint(

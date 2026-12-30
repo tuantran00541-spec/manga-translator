@@ -28,21 +28,10 @@ ANNULUS_BG_PERCENTILE = 90.0  # fill-side percentile of the annulus itself
 
 def _clear_preserve_regions(mask: np.ndarray, origin_x: int, origin_y: int,
                             preserve_regions) -> np.ndarray:
-    """Clear ``mask`` pixels covered by preserve regions (page coords)."""
-    height, width = mask.shape[:2]
-    for region in preserve_regions or []:
-        if not isinstance(region, dict):
-            continue
-        try:
-            a = max(origin_x, int(region["x1"])) - origin_x
-            b = max(origin_y, int(region["y1"])) - origin_y
-            c = min(origin_x + width, int(region["x2"])) - origin_x
-            d = min(origin_y + height, int(region["y2"])) - origin_y
-        except (KeyError, TypeError, ValueError):
-            continue
-        if c > a and d > b:
-            mask[b:d, a:c] = False
-    return mask
+    """Clear ``mask`` pixels covered by preserve ink (page coords)."""
+    from app.preserve_ink import clear_preserve_from_mask
+
+    return clear_preserve_from_mask(mask, origin_x, origin_y, preserve_regions)
 
 
 def _retained_deviation_mask(raw_dev: np.ndarray, clean_dev: np.ndarray) -> np.ndarray:

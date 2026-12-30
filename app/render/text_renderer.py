@@ -1221,7 +1221,18 @@ def render_text_in_box(
                     vpad = max(2, min(padding, int(min(fw, fh) * RENDER_PADDING_RATIO_MAX)))
                     iw, ih = fw - 2 * vpad, fh - 2 * vpad
                     if iw >= 4 and ih >= 4:
-                        vmax = min(MAX_RASTER_FONT_PX, SOURCE_MATCH_MAX_FONT_SIZE, int(MAX_FONT_SIZE * scale))
+                        if str(typography_role or "").lower() == "sfx":
+                            # Display SFX is not dialogue: the dialogue
+                            # MAX_FONT_SIZE ceiling made vertical SFX ant
+                            # text (ch4 p49 ưaaa size48 in a 528px column)
+                            # while horizontal SFX may reach the
+                            # source-match ceiling.  Bound by the measured
+                            # source cap when there is one.
+                            vmax = min(MAX_RASTER_FONT_PX, SOURCE_MATCH_MAX_FONT_SIZE)
+                            if source_cap_px:
+                                vmax = min(vmax, int(float(source_cap_px) / 0.7) + 8)
+                        else:
+                            vmax = min(MAX_RASTER_FONT_PX, SOURCE_MATCH_MAX_FONT_SIZE, int(MAX_FONT_SIZE * scale))
                         probe_size, _probe_lines, probe_ok = _fit_text(
                             draw, text, ih, iw, font_path_str, stroke_w=stroke_w,
                             minimum_size=readable_floor, maximum_size=vmax, curved=False, bands=None,
@@ -1711,6 +1722,12 @@ def auto_fit(draw, text: str, box, image_size, font_path_str: str, *, padding: i
     scale = max(1.0, image_size[0] / REFERENCE_PAGE_WIDTH)
     readable = int(RENDER_MIN_READABLE_FONT_SIZE * scale)
     maximum_size = min(MAX_RASTER_FONT_PX, SOURCE_MATCH_MAX_FONT_SIZE, int(MAX_FONT_SIZE * scale))
+    if str(typography_role or "").lower() == "sfx":
+        # Display SFX is not dialogue: MAX_FONT_SIZE is the dialogue
+        # ceiling.  The source-match ceiling below still bounds SFX by
+        # the measured source cap; without this, generic/vertical SFX
+        # was capped at 48 while compose-path SFX reached 200.
+        maximum_size = min(MAX_RASTER_FONT_PX, SOURCE_MATCH_MAX_FONT_SIZE)
     enlarged_min = int(ENLARGED_MIN_FONT_SIZE * scale)
 
     source_match = None

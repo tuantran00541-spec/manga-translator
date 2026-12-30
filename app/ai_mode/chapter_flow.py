@@ -288,7 +288,23 @@ def _collect_pass1_skip_and_preserve(items, objs_by_page, pending_set):
             for ref in (obj.get("source_boxes") or []):
                 skip_ids_by_page.setdefault(it.page_index, set()).add(str(ref))
         if preserve and isinstance(obj.get("region"), dict):
-            preserve_by_page.setdefault(it.page_index, []).append(dict(obj["region"]))
+            region = dict(obj["region"])
+            # Preserve the glyph ink, not the rect: a rect restore revives
+            # neighbouring dialogue inside it (ch2 p15).  Objects without
+            # letters yet get their ink attached during clean, when the
+            # deferred CTD segmentation runs on the preserved box.
+            if obj.get("letters_mask"):
+                from app.mask_store import decode_mask_value
+                from app.preserve_ink import attach_preserve_ink
+
+                letters = decode_mask_value(obj["letters_mask"])
+                if letters is not None:
+                    attach_preserve_ink(
+                        region, letters,
+                        (int(region["x1"]), int(region["y1"]),
+                         int(region["x2"]), int(region["y2"])),
+                    )
+            preserve_by_page.setdefault(it.page_index, []).append(region)
     return skip_ids_by_page, preserve_by_page
 
 
@@ -311,14 +327,21 @@ def _fast_paste_preserve_page(chapter_id: str, pi: int, regions: list[dict]) -> 
             return
         h_im, w_im = clean_im.shape[:2]
         preserves = page.setdefault("preserve_regions", [])
+        from app.preserve_ink import restore_preserve_region
+
         for reg in regions:
             x1 = max(0, min(w_im, int(reg["x1"])))
             y1 = max(0, min(h_im, int(reg["y1"])))
             x2 = max(0, min(w_im, int(reg["x2"])))
             y2 = max(0, min(h_im, int(reg["y2"])))
             if x2 > x1 and y2 > y1:
-                clean_im[y1:y2, x1:x2] = orig_im[y1:y2, x1:x2]
-                preserves.append({"x1": x1, "y1": y1, "x2": x2, "y2": y2})
+                kept = {"x1": x1, "y1": y1, "x2": x2, "y2": y2}
+                if reg.get("ink_mask") and (x1, y1, x2, y2) == (
+                    int(reg["x1"]), int(reg["y1"]), int(reg["x2"]), int(reg["y2"])
+                ):
+                    kept["ink_mask"] = reg["ink_mask"]
+                restore_preserve_region(clean_im, orig_im, kept)
+                preserves.append(kept)
         write_image(clean_p, clean_im)
         invalidate_page_render(cur, pi)
         save_manifest_raw(chapter_id, cur)

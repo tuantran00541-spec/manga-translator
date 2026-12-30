@@ -33,6 +33,7 @@ from app.render._page_renderer_helpers import (
     _resolve_ocr_style,
     _valid_region,
     _protected_boxes,
+    _seed_protected_mask,
     _rank_renders,
     _ink_mask,
     _mask_bbox,
@@ -119,10 +120,18 @@ def render_text_objects(
     img_w, img_h = image.size
     seen_keys = set()
     placed_mask = np.zeros((img_h, img_w), dtype=bool)
-    protected_boxes = tuple(_protected_boxes(protected_regions, img_w, img_h))
-    placed_boxes = list(protected_boxes)
-    for x1, y1, x2, y2 in protected_boxes:
-        placed_mask[y1:y2, x1:x2] = True
+    # Preserve ink guards paint through the exact seed mask only.  Putting
+    # its bbox in placed/reserved geometry re-created the rect collision
+    # the ink mask was meant to remove (bbox overlap -> stacked strip).
+    placed_boxes = []
+    # Legacy rect regions still reserve their rect in layout (no ink mask
+    # to route around); ink regions route by exact pixels only.
+    legacy_reserved = tuple(
+        _protected_boxes(protected_regions, img_w, img_h, legacy_only=True)
+    )
+    protected_mask, protected_rect_mask = _seed_protected_mask(
+        (img_h, img_w), protected_regions
+    )
     placed_frames: list[tuple] = []
     def _order_key(obj):
         region = _render_region_for_text_object(obj)
@@ -369,6 +378,54 @@ def render_text_objects(
             manifest_cap = None
         band_cap_applied = False
         role_key = str(obj.get("typography_role") or "").lower()
+        if role_key == "sfx" and not container and not verified_balloon:
+            # SFX lettering on art is free by definition; container=None
+            # (vision never assigned one) killed the display-SFX path and
+            # the colour resample, leaving generic black-on-art renders
+            # (ch4 p49 xèo).
+            container = "free"
+        if (auto_text and role_key in ("dialogue", "shout", "thought", "narration")
+                and not verified_balloon
+                and container not in ("bubble", "spiky", "box", "screen")
+                and obj.get("letters_mask") and _valid_region(obj.get("letter_bounds"))):
+            # Merged source box: the letters hold the anchor cluster plus a
+            # far secondary cluster of glyph-sized components (another
+            # object's lettering, e.g. ch4 p49 SFX blob + PLEASE bubble).
+            # The translation belongs to one of them and the anchor picked
+            # the wrong surface; painting either way is a guess, so defer
+            # to review instead of painting on the blob.
+            from app.mask_store import decode_mask_value
+            import cv2 as _cv2
+
+            _letters = decode_mask_value(obj.get("letters_mask"))
+            _lb = obj["letter_bounds"]
+            if (_letters is not None
+                    and _letters.shape == (coords_raw[3] - coords_raw[1],
+                                           coords_raw[2] - coords_raw[0])):
+                _n, _lab, _stats, _cent = _cv2.connectedComponentsWithStats(
+                    (_letters > 0).astype(np.uint8), connectivity=8
+                )
+                _secondary = 0
+                _secondary_area = 0
+                for _s in _stats[1:]:
+                    if _s[4] < 400:
+                        continue
+                    _bx1, _by1 = coords_raw[0] + int(_s[0]), coords_raw[1] + int(_s[1])
+                    _bx2, _by2 = _bx1 + int(_s[2]), _by1 + int(_s[3])
+                    # Far, not just outside: other dialogue lines of the
+                    # same bubble sit within a line gap of the anchor
+                    # cluster; a merged second object is separated by a
+                    # wide empty band (p49 PLEASE gap 233px).
+                    if (_bx2 < int(_lb["x1"]) - 96 or _bx1 > int(_lb["x2"]) + 96
+                            or _by2 < int(_lb["y1"]) - 96 or _by1 > int(_lb["y2"]) + 96):
+                        _secondary += 1
+                        _secondary_area += int(_s[4])
+                if _secondary >= 3 and _secondary_area >= 2000:
+                    if verdicts is not None:
+                        verdicts.append({
+                            "id": oid, "guard": "merged_source_box", "review": True,
+                        })
+                    continue
         requested_size = style_get(font_sizes_dict, oid, obj_style.get("fontSize", "auto"))
         # Crossing a core boundary must not use a chapter preference on only the owner.
         crosses_core = bool(obj.get("seam_owner") or coords[1] < core[0] or coords[3] > core[1])
@@ -488,7 +545,7 @@ def render_text_objects(
             horizontal_align=h_align,
             vertical_align=v_align,
             source_cap_px=effective_source_cap,
-            container=obj.get("container"),
+            container=container or obj.get("container"),
             typography_role=role_key if auto_text and _uses_auto_geometry(original) else None,
             enlarge=bool(obj.get("enlarge")),
             bubble_mask=obj.get("bubble_mask"),
@@ -499,7 +556,7 @@ def render_text_objects(
             keep_compounds=(auto_text or pair is not None) and container in ("bubble", "spiky"),
             optical_size_hint=ocr_size_default,
             verified_balloon=verified_balloon,
-            reserved_boxes=protected_boxes,
+            reserved_boxes=legacy_reserved,
             # letter_block is explicit: true letter_bounds below, else
             # the detector region. The placement anchor union written
             # into source_letter_box later must never size text.
@@ -513,9 +570,10 @@ def render_text_objects(
             if _boxes_overlap(anchor, coords_raw):
                 style["source_letter_box"] = anchor
                 style["letter_block"] = anchor
-        if (user_color_auto and not saved_palette and _is_auto_style(lettering_c) and auto_text
+        if (user_color_auto and _is_auto_style(lettering_c) and auto_text
                 and _uses_auto_geometry(original) and source_image_loader is not None
-                and not (active_color_profile or {}).get("gradient")):
+                and not (active_color_profile or {}).get("gradient")
+                and (not saved_palette or (container == "free" and role_key == "sfx"))):
             colour = parse_color(box_color, default=None)
             neutral_hint = colour is not None and max(colour) - min(colour) <= 12 and 35 <= max(colour) <= 175
             if ((neutral_hint and container in ("bubble", "spiky", "box"))
@@ -526,7 +584,30 @@ def render_text_objects(
                     crop = np.asarray(source.crop((ax1, ay1, ax2, ay2)).convert("RGB"))
                     ink = source_ink_hex(crop[:, :, ::-1], (0, 0, crop.shape[1], crop.shape[0]))
                     if ink:
-                        style["fill"] = ink
+                        if saved_palette:
+                            # A saved palette sampled from a contaminated
+                            # letters blob (art + glyph) can invert the
+                            # polarity: white SFX saved as near-black
+                            # (ch4 p49 xèo #020204 vs measured #f0f7fd).
+                            # Trust the resample only on a polarity flip;
+                            # same-polarity saved palettes stay authoritative.
+                            saved_fill = parse_color(
+                                (active_color_profile or {}).get("fill") or box_color,
+                                default=None,
+                            )
+                            ink_rgb = parse_color(ink, default=None)
+                            def _lum(rgb):
+                                return None if rgb is None else (
+                                    0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2]
+                                )
+                            saved_lum, ink_lum = _lum(saved_fill), _lum(ink_rgb)
+                            if (saved_lum is not None and ink_lum is not None
+                                    and (saved_lum < 80) != (ink_lum < 80)
+                                    and abs(saved_lum - ink_lum) >= 100):
+                                style["fill"] = ink
+                                style["color_profile"] = None
+                        else:
+                            style["fill"] = ink
         if obj.get("letters_mask"):
             from app.mask_store import decode_mask_value
 
@@ -774,7 +855,7 @@ def render_text_objects(
                 used_scratch = False
                 try:
                     candidate = (_render_source_display(render_base, source_image_loader(), render_text, box,
-                                                        obj, effective_style, placed_mask, attempt_stats) if source_display else None)
+                                                        obj, effective_style, placed_mask | protected_mask, attempt_stats) if source_display else None)
                     if candidate is None:
                         used_scratch = True
                         scratch = _borrow_scratch(render_base)
@@ -946,6 +1027,28 @@ def render_text_objects(
                             overlap += (max(0, min(box[2], px2) - max(box[0], px1))
                                         * max(0, min(box[3], py2) - max(box[1], py1)))
                     collision = int((mask & placed_mask[box[1]:box[3], box[0]:box[2]]).sum()) if box is not None else 0
+                    protected_collision = int(
+                        (mask & protected_mask[box[1]:box[3], box[0]:box[2]]).sum()
+                    ) if box is not None else 0
+                    # A few px of overlap with preserved glyph strokes is
+                    # not a collision: source dialogue already overlapped
+                    # them (ch2 p15 candidate overlaps 16px).  Substantial
+                    # overlap still blocks and falls back / reviews.
+                    if collision == 0 and protected_collision <= max(
+                        24, int(0.005 * max(1, int(mask.sum())))
+                    ):
+                        protected_collision = 0
+                    rect_collision = int(
+                        (mask & protected_rect_mask[box[1]:box[3], box[0]:box[2]]).sum()
+                    ) if box is not None else 0
+                    # Legacy rect seed: most of the rect is empty space.
+                    # Only a candidate substantially inside it (painting
+                    # over the preserved lettering) is blocked.
+                    if collision == 0 and rect_collision <= max(
+                        24, int(0.10 * max(1, int(mask.sum())))
+                    ):
+                        rect_collision = 0
+                    collision += protected_collision + rect_collision
                     cand_frame = item_stats.get("frame")
                     dedup_frame = False
                     shared_frame = False
@@ -975,7 +1078,7 @@ def render_text_objects(
                     guard = "clear"
                     if item_stats.get("layout_score") is not None and overlap:
                         reflow = _fit_around_ink(render_base, render_text, attempts[item[1]],
-                                                 effective_style, placed_boxes, placed_mask)
+                                                 effective_style, placed_boxes, placed_mask | protected_mask)
                         if reflow is not None and (style.get("anchor_center") is not None or authorized is None or _ink_inside_placement(
                                 reflow[1], reflow[2], authorized, effective_style["bubble_mask"])):
                             candidate, mask, box, item_stats = reflow
@@ -1039,7 +1142,7 @@ def render_text_objects(
                         shift_box = (base_box[0], base_box[1] + dy,
                                      base_box[2], base_box[3] + dy)
                         shifted_res = _rerender_non_colliding(
-                            image, render_text, shift_box, effective_style, placed_mask,
+                            image, render_text, shift_box, effective_style, placed_mask | protected_mask,
                             frame_bound=cand_frame)
                         if shifted_res is not None:
                             scandidate, smask, sbox_ink, sstats = shifted_res
@@ -1064,7 +1167,7 @@ def render_text_objects(
                     if not painted:
                         stacked = None
                         if cand_frame is not None and cand_fit is not None:
-                            blockers = [b for b in placed_boxes
+                            blockers = [b for b in (*placed_boxes, *legacy_reserved)
                                         if b[0] < cand_fit[2] and cand_fit[0] < b[2]
                                         and b[1] < cand_fit[3] and cand_fit[1] < b[3]]
                             if blockers:
@@ -1082,18 +1185,15 @@ def render_text_objects(
                                              + max(b[3] for b in blockers)) // 2
                                 if frame_mid < block_mid:
                                     tries.reverse()
-                                left_end = min(b[0] for b in blockers) - INK_GAP
-                                right_start = max(b[2] for b in blockers) + INK_GAP
-                                if cand_frame[0] < left_end:
-                                    tries.append((cand_frame[0], cand_frame[1],
-                                                  left_end, cand_frame[3]))
-                                if right_start < cand_frame[2]:
-                                    tries.append((right_start, cand_frame[1],
-                                                  cand_frame[2], cand_frame[3]))
+                                # No left/right strip tries: squeezing the
+                                # text into the strip beside a blocker
+                                # paints it off-anchor, often white on
+                                # white (ch2 p15).  Above/below inside the
+                                # frame, else skipped_collision + review.
                                 for sbox in tries:
                                     res = _rerender_non_colliding(
                                         image, render_text, sbox, effective_style,
-                                        placed_mask, frame_bound=cand_frame)
+                                        placed_mask | protected_mask, frame_bound=cand_frame)
                                     if res is not None:
                                         b_outline = style.get("bubble_mask")
                                         if b_outline is None or _ink_inside_placement(

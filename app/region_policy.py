@@ -192,18 +192,7 @@ def seam_preserve_plan(manifest: dict, page_index: int, regions: list[dict]) -> 
 def subtract_regions_from_mask(mask: np.ndarray | None, regions) -> np.ndarray | None:
     if mask is None:
         return None
+    from app.preserve_ink import clear_preserve_from_mask
+
     result = np.ascontiguousarray(mask.copy())
-    h, w = result.shape[:2]
-    for region in regions or []:
-        if not isinstance(region, dict):
-            continue
-        try:
-            x1 = max(0, min(w, int(region["x1"])))
-            y1 = max(0, min(h, int(region["y1"])))
-            x2 = max(0, min(w, int(region["x2"])))
-            y2 = max(0, min(h, int(region["y2"])))
-        except (KeyError, TypeError, ValueError):
-            continue
-        if x2 > x1 and y2 > y1:
-            result[y1:y2, x1:x2] = 0
-    return result
+    return clear_preserve_from_mask(result, 0, 0, regions)
