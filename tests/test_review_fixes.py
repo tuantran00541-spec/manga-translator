@@ -144,7 +144,10 @@ def _session_checkpoint(monkeypatch, total: int = 6):
     return ckpt
 
 
-def test_f3_vision_lane_change_clears_stale_session_turns(monkeypatch):
+def test_f3_vision_lane_change_same_content_keeps_pass1(monkeypatch):
+    # Semantics changed 2026-12-30 (Grand Duke replay): identical content
+    # + vision-lane swap keeps Pass1 rows/turns, no image re-read.  Mid-job
+    # fallback already mixes models per row; wiping here replayed chapters.
     ckpt = _session_checkpoint(monkeypatch, total=6)
     l1_calls: list[list[dict]] = []
     saved: list[dict] = []
@@ -166,13 +169,11 @@ def test_f3_vision_lane_change_clears_stale_session_turns(monkeypatch):
         _items(6, per_page=1), image_loader=lambda _pi: _img(), checkpoint_state=ckpt,
     )
     assert not res.errors
-    assert len(l1_calls) == 2
-    for messages in l1_calls:
-        assert "OLD" not in json.dumps(messages)
+    assert l1_calls == []  # Pass 1 fully resumed, zero re-reads
     assert saved
     turns = saved[-1]["pass1_session_turns"]
     assert len(turns) == 2
-    assert all("OLD" not in json.dumps(t) for t in turns)
+    assert all("OLD" in json.dumps(t) for t in turns)
 
 
 def test_f11_partial_turn_resume_replaces_stale_transcript(monkeypatch):
