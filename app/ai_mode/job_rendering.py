@@ -1063,6 +1063,18 @@ class AIModeRenderingMixin:
             # after the tenth sample. Never auto-approve an unresolved region.
             self.report["editorial_blocker_details"] = blockers
             self.report["render_layout_details"] = layout_reviews
+            # One ledger over every gate view: counters above overlap
+            # (fit subset of finish/layout, editorial residue = finish
+            # retained ink, coverage = zero-box). Unique counts are the
+            # only numbers safe to sum or print as a chapter total.
+            from app.blocker_ledger import build_blocker_ledger
+
+            ledger = build_blocker_ledger(self.report)
+            self.report["blocker_ledger"] = ledger["entries"]
+            self.report["unique_blocker_count"] = ledger["unique_blocker_count"]
+            self.report["policy_pending_count"] = ledger["policy_pending_count"]
+            self.report["qc_queue_count"] = ledger["queue_count"]
+            self.report["blockers_by_root_kind"] = ledger["by_root_kind"]
             self.job.request_ledger.close_chapter()
             self.report["request_ledger"] = self.job.request_ledger.snapshot()
             # Final cache measurement: recompute from the closed ledger so

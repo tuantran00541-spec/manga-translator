@@ -387,7 +387,7 @@ def save_job_checkpoint(job: Any) -> Path | None:
         # translate, or render failures recorded before the crash.
         "report_errors": {
             key: list((getattr(job, "report", None) or {}).get(key) or [])
-            for key in ("qc_errors", "chapter_local_qc_pending", "translate_errors", "render_errors", "clean_errors")
+            for key in ("qc_errors", "chapter_local_qc_pending", "translate_errors", "waterfall_blockers", "render_errors", "clean_errors")
         },
         "auto_resume_attempts": int(getattr(job, "auto_resume_attempts", 0) or 0),
         "auto_resume_blocked": getattr(job, "auto_resume_blocked", None),

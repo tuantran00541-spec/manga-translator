@@ -1399,8 +1399,17 @@ def page_finish_blockers(
     # silent blank (night dig 2A P8; BB1 p146 witness).
     from app.region_policy import geometry_in_preserve_regions, is_active_speech_object
 
+    from app.bubble_evidence import has_bubble_evidence as _has_bubble
+
     for obj in page.get("text_objects") or []:
         if not isinstance(obj, dict) or not obj.get("id"):
+            continue
+        # Preserved credit fragments are the intended preserve outcome,
+        # not swallowed speech (Academy ch1 p96 staff credits).
+        if (str(obj.get("vision_kind") or "").strip().lower() == "fragment"
+                and not _has_bubble(obj)
+                and not obj.get("i_t3_skipped_bubble")
+                and not str(obj.get("translation") or "").strip()):
             continue
         if is_active_speech_object(obj) and geometry_in_preserve_regions(page, obj.get("region")):
             blockers.append({
@@ -1418,8 +1427,15 @@ def page_finish_blockers(
     # human-reviewed disposition exempts a bubble-evidence object.
     from app.bubble_evidence import has_bubble_evidence, has_source_ink
 
+    from app.region_policy import object_non_story_credit_text
+
     for obj in page.get("text_objects") or []:
         if not isinstance(obj, dict) or _is_inactive_object(obj):
+            continue
+        # Strict watermark/credit read (ASURASCANS.COM, TL | NAME): never
+        # dialogue, even inside bubble geometry (Academy ch1: 17 fake
+        # untranslated). A bubble with no such read still blocks below.
+        if object_non_story_credit_text(obj):
             continue
         bubble_evidence = has_bubble_evidence(obj)
         disposition = str(obj.get("editorial_disposition") or "").strip().lower()
@@ -1430,12 +1446,22 @@ def page_finish_blockers(
             continue
         is_bubble = bubble_evidence
         cur_vk = str(obj.get("vision_kind") or "").strip().lower()
-        is_dialogue_or_fragment = cur_vk in {"speech", "dialogue", "thought", "shout", "narration", "system", "ui", "fragment"}
-        # B3a: a readable chapter title flagged title_untranslated is
-        # I-T3-visible even though it is neither bubble nor dialogue;
-        # a reviewed preserve disposition above remains the human exit.
+        # Fragment stays dialogue-visible: a misclassified fragment with
+        # source ink must block (I-T3+). Only preserved fragment lettering
+        # (staff credits inside a preserve region, pixels visible) and
+        # strict credit reads (above) are exempt.
+        is_dialogue = cur_vk in {"speech", "dialogue", "thought", "shout", "narration", "system", "ui", "fragment"}
+        if (cur_vk == "fragment" and not is_bubble
+                and not obj.get("i_t3_skipped_bubble")
+                and str(obj.get("review_reason") or "") != "missing_translation"
+                and geometry_in_preserve_regions(page, obj.get("region"))):
+            continue
+        # B3a: a readable chapter title flagged title_untranslated stays
+        # visible until a human dispositions it, but it is a lettering
+        # POLICY decision, not missing dialogue (Academy ch1 title logos
+        # counted as dialogue loss). Ledger severity: policy_pending.
         is_title_untranslated = bool(obj.get("title_untranslated"))
-        if not is_bubble and not is_dialogue_or_fragment and not is_title_untranslated:
+        if not is_bubble and not is_dialogue and not is_title_untranslated:
             continue
         has_source = bool(
             obj.get("verified_balloon")
@@ -1446,11 +1472,13 @@ def page_finish_blockers(
         )
         if has_source and not str(obj.get("translation") or "").strip():
             blockers.append({
-                "kind": "dialogue_missing_translation",
+                "kind": ("title_policy_pending" if is_title_untranslated
+                         else "dialogue_missing_translation"),
                 "page_index": int(page_index),
                 "object_id": str(obj.get("id") or ""),
                 "reason": (
-                    "readable chapter title has source text but empty translation (I-T3, B3a)"
+                    "readable chapter title kept as source art pending a "
+                    "lettering policy decision (B3a)"
                     if is_title_untranslated
                     else "bubble dialogue has source text/ink but empty translation (I-T3)"
                 ),
@@ -1506,6 +1534,10 @@ def page_finish_blockers(
             oid = str(obj["id"])
             objects_by_suffix[oid] = obj
             objects_by_suffix[oid.removeprefix("text_")] = obj
+    # One blocker per object: the in-box entry and the annulus
+    # (outside-box) entry of the same box are one retained-ink problem,
+    # not two (Academy ch1: 82 entries for 65 objects, 17 exact dupes).
+    retained_by_object: dict[str, dict] = {}
     for entry in page.get("residue_regions") or []:
         if not isinstance(entry, dict):
             continue
@@ -1521,12 +1553,23 @@ def page_finish_blockers(
             continue
         if obj.get("human_reviewed"):
             continue
-        blockers.append({
-            "kind": "retained_source_ink",
-            "page_index": int(page_index),
-            "object_id": str(obj.get("id") or ""),
-            "reason": "retained source ink under rendered translation",
-        })
+        oid = str(obj.get("id") or "")
+        blocker = retained_by_object.get(oid)
+        if blocker is None:
+            blocker = {
+                "kind": "retained_source_ink",
+                "page_index": int(page_index),
+                "object_id": oid,
+                "reason": "retained source ink under rendered translation",
+                "residue_entries": 0,
+                "residue_reasons": [],
+            }
+            retained_by_object[oid] = blocker
+            blockers.append(blocker)
+        blocker["residue_entries"] += 1
+        reason = str(entry.get("reason") or "")
+        if reason not in blocker["residue_reasons"]:
+            blocker["residue_reasons"].append(reason)
     return blockers
 
 

@@ -566,8 +566,9 @@ def test_readable_title_flagged_glyph_logo_and_sfx_preserved(tmp_path, monkeypat
         assert not objs[oid].get("title_untranslated"), oid
 
     blockers = manifests.page_finish_blockers(saved["pages"][0], 0)
+    # Title is policy-pending, not missing dialogue (Academy ch1 trace).
     blocked = {b.get("object_id") for b in blockers
-               if b.get("kind") == "dialogue_missing_translation"}
+               if b.get("kind") == "title_policy_pending"}
     assert blocked == {"t_readable"}
 
 
@@ -660,8 +661,9 @@ def test_title_sfx_branch_records_l1_source_read(tmp_path, monkeypatch):
 
 
 def test_i_t3_title_untranslated_marker_blocks_until_dispositioned():
-    """I-T3 sees the B3a marker; a reviewed preserve disposition (human
-    call) or an actual translation clears it."""
+    """Finish gate sees the B3a marker as title_policy_pending (not
+    missing dialogue); a reviewed preserve disposition (human call) or
+    an actual translation clears it."""
     from app.manifest_utils import page_finish_blockers
 
     base = {
@@ -676,18 +678,18 @@ def test_i_t3_title_untranslated_marker_blocks_until_dispositioned():
     }
     page = {"text_objects": [dict(base)], "preserve_regions": [], "boxes": []}
     kinds = [b["kind"] for b in page_finish_blockers(page, 0)]
-    assert "dialogue_missing_translation" in kinds
+    assert "title_policy_pending" in kinds
 
     human_preserve = dict(base, editorial_disposition="preserve",
                           editorial_reviewed=True)
     page = {"text_objects": [human_preserve], "preserve_regions": [], "boxes": []}
     kinds = [b["kind"] for b in page_finish_blockers(page, 0)]
-    assert "dialogue_missing_translation" not in kinds
+    assert "title_policy_pending" not in kinds
 
     translated = dict(base, translation="Tập 1")
     page = {"text_objects": [translated], "preserve_regions": [], "boxes": []}
     kinds = [b["kind"] for b in page_finish_blockers(page, 0)]
-    assert "dialogue_missing_translation" not in kinds
+    assert "title_policy_pending" not in kinds
 
 
 def test_bubble_sfx_with_translation_is_lettered_not_blocked(tmp_path, monkeypatch):

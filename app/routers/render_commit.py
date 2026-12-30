@@ -57,6 +57,8 @@ _LAYOUT_REASONS = {
 def layout_conflict_reviews(manifest: dict) -> list[dict]:
     return [
         {"page": index + 1, "id": str(oid),
+         "issue_type": (page.get("render_layout_issue_types") or {}).get(str(oid))
+                       or "skipped_collision",
          "reason": _LAYOUT_REASONS.get((page.get("render_layout_issue_types") or {}).get(str(oid)),
                                        _LAYOUT_REASONS["skipped_collision"])}
         for index, page in enumerate(manifest.get("pages", []))

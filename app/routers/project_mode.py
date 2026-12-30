@@ -177,6 +177,20 @@ _DONE_STATUSES = {"done", "completed", "success", "completed_with_blockers"}
 
 def _blockers_text(final: dict) -> str:
     report = final.get("report") or {}
+    # Ledger counts are deduplicated across gates; the raw counters
+    # below overlap (fit inside finish/layout, residue counted by two
+    # gates) and must not be summed or printed as a total.
+    if isinstance(report.get("unique_blocker_count"), int):
+        parts = [f"unique_blockers={report['unique_blocker_count']}"]
+        by_root = report.get("blockers_by_root_kind") or {}
+        if by_root:
+            parts.append("by_kind=" + ",".join(
+                f"{kind}:{count}" for kind, count in sorted(by_root.items())))
+        if report.get("policy_pending_count"):
+            parts.append(f"policy_pending={report['policy_pending_count']}")
+        if report.get("qc_queue_count"):
+            parts.append(f"qc_queue={report['qc_queue_count']}")
+        return ", ".join(parts)
     parts = []
     for key in (
         "editorial_blockers", "finish_blockers", "render_fit_blockers",

@@ -149,7 +149,7 @@ class AIModeRunner(ChapterFlowMixin, AIModeSeamsMixin, AIModeRenderingMixin):
         # stages append to them instead of restarting from empty.
         _carried_errors = {
             key: list(self.report.get(key) or [])
-            for key in ("qc_errors", "chapter_local_qc_pending", "translate_errors", "render_errors", "clean_errors")
+            for key in ("qc_errors", "chapter_local_qc_pending", "translate_errors", "waterfall_blockers", "render_errors", "clean_errors")
         }
         self.report.update({
             "page_numbering": "1-based",
@@ -803,7 +803,7 @@ class AIModeJobManager:
         job = AIModeJob(job_id=uuid.uuid4().hex, settings=settings)
         job.auto_resume_attempts = int(auto_resume_attempts or 0)
         if isinstance(report_carry, dict):
-            for key in ("qc_errors", "chapter_local_qc_pending", "translate_errors", "render_errors", "clean_errors"):
+            for key in ("qc_errors", "chapter_local_qc_pending", "translate_errors", "waterfall_blockers", "render_errors", "clean_errors"):
                 carried = report_carry.get(key)
                 if isinstance(carried, list) and carried:
                     job.report[key] = list(carried)

@@ -5,6 +5,7 @@ import hashlib
 from app.parameters import EDITORIAL_STORY_CANDIDATE_CONFIDENCE
 from app.region_policy import (
     geometry_in_preserve_regions,
+    object_non_story_credit_text,
     overlap_share,
     text_object_in_preserve_region,
 )
@@ -594,17 +595,23 @@ def editorial_preflight(
             for box_id in source_box_ids(obj):
                 refs_by_box.setdefault(box_id, []).append(obj)
 
-        if _zero_box_issue_unresolved(page, objects):
+        # One coverage blocker per page: a zero-box page is unchecked
+        # BECAUSE it has zero boxes (record_chapter_coverage folds it
+        # into chapter_coverage_checked=False), so emitting both kinds
+        # double-counts one page (Academy ch1: 5 pages counted twice).
+        zero_box_unresolved = _zero_box_issue_unresolved(page, objects)
+        if zero_box_unresolved:
             _append_blocker(
                 blockers,
                 blocker_keys,
                 _blocker(
                     "content_heavy_zero_box",
                     page_index,
-                    reason="content-heavy page detected zero text boxes and requires review",
+                    reason="content-heavy page detected zero text boxes; "
+                           "coverage unchecked, requires review for missed source text",
                 ),
             )
-        if page.get("chapter_coverage_checked") is False and not (
+        elif page.get("chapter_coverage_checked") is False and not (
                 page.get("rendered") and page.get("render_revision")
                 and page.get("chapter_coverage_approved_render_revision") == page["render_revision"]):
             _append_blocker(blockers, blocker_keys, _blocker(
@@ -730,6 +737,11 @@ def editorial_preflight(
                 text_object_in_preserve_region(page, obj)
                 and not _object_is_story_like(obj, candidate_ids)
             ):
+                continue
+            # Strict watermark/credit read: non-story even in bubble
+            # geometry; never an untranslated dialogue (Academy ch1).
+            if object_non_story_credit_text(obj) and not str(
+                    obj.get("translation") or "").strip():
                 continue
             if obj.get("joined_into"):
                 # The target existing proves nothing about the joined content:
@@ -902,52 +914,113 @@ def editorial_preflight(
                     ),
                 )
 
+        # Residue joins its detector box by box_id first: annulus
+        # (outside-box) regions sit NEXT TO their box, so an overlap join
+        # can never match them -- that is how 49/53 Academy ch1 residue
+        # blockers shipped confidence=0.0/semantic=null under a
+        # "high-confidence" reason, collapsed to one per page. Aggregate
+        # in-box + annulus entries of one box into one blocker carrying
+        # the box's real confidence/semantic and the owning object.
+        boxes_by_id = {
+            str(box.get("id")): box
+            for box in (page.get("boxes") or [])
+            if isinstance(box, dict) and box.get("id")
+        }
+        residue_by_box: dict[str, dict] = {}
+        residue_unboxed: list[dict] = []
         for region in page.get("residue_regions") or []:
             if not isinstance(region, dict) or (not is_story_candidate(region) and not region.get("reason")):
                 continue
             if geometry_in_preserve_regions(page, region):
                 continue
-            match = max(
-                candidates,
-                key=lambda box: overlap_share(region, box),
-                default=None,
+            match = boxes_by_id.get(str(region.get("box_id") or ""))
+            if match is None:
+                overlap_match = max(
+                    candidates,
+                    key=lambda box: overlap_share(region, box),
+                    default=None,
+                )
+                if overlap_match is not None and overlap_share(region, overlap_match) >= 0.25:
+                    match = overlap_match
+            if match is None or not match.get("id"):
+                residue_unboxed.append(region)
+                continue
+            bucket = residue_by_box.setdefault(
+                str(match["id"]), {"box": match, "regions": []})
+            bucket["regions"].append(region)
+        for match_id, bucket in residue_by_box.items():
+            match = bucket["box"]
+            regions = bucket["regions"]
+            refs = refs_by_box.get(match_id, [])
+            cleanup = _cleanup_disposition(match, refs)
+            resolved = bool(
+                cleanup_resolved.get(match_id)
+                or cleanup in CLEANUP_DISPOSITIONS
+                # Preserved art (SFX/logo kept on purpose) is not residue;
+                # a non_story watermark's residue is an erasure smear and
+                # stays visible.
+                or _reviewed_disposition(match, refs) == "preserve"
+                or geometry_in_preserve_regions(page, match)
             )
-            match_fraction = overlap_share(region, match) if match else 0.0
-            match_id = (
-                str(match.get("id") or "")
-                if match and match_fraction >= 0.25
-                else ""
+            owner = next(
+                (obj for obj in refs
+                 if not obj.get("source_missing") and not obj.get("seam_owner")),
+                refs[0] if refs else None,
             )
-            resolved = bool(match_id and cleanup_resolved.get(match_id))
             high_risk_regions.append(
                 {
                     "page_index": page_index,
-                    "box_id": match_id or None,
+                    "box_id": match_id,
                     "region": {
-                        key: region.get(key) for key in ("x1", "y1", "x2", "y2")
+                        key: regions[0].get(key) for key in ("x1", "y1", "x2", "y2")
                     },
-                    "confidence": _confidence(region.get("confidence")),
-                    "semantic_type": region.get("semantic_type"),
+                    "confidence": _confidence(match.get("confidence")),
+                    "semantic_type": match.get("semantic_type"),
                     "deferred_reason": "post_inpaint_text_residue",
                     "cleanup_resolved": resolved,
-                    "cleanup_disposition": (
-                        _cleanup_disposition(match, refs_by_box.get(match_id, []))
-                        if match_id and match
-                        else None
-                    ),
+                    "cleanup_disposition": cleanup,
                 }
             )
             if not resolved:
-                _append_blocker(
-                    blockers,
-                    blocker_keys,
-                    _blocker(
-                        "post_inpaint_text_residue",
-                        page_index,
-                        box=match or region,
-                        reason="high-confidence story-like text residue remains unresolved",
-                    ),
+                item = _blocker(
+                    "post_inpaint_text_residue",
+                    page_index,
+                    box=match,
+                    obj=owner,
+                    reason="retained source ink remains unresolved after clean",
                 )
+                item["region"] = {
+                    key: regions[0].get(key) for key in ("x1", "y1", "x2", "y2")
+                }
+                item["residue_entries"] = len(regions)
+                item["residue_reasons"] = sorted(
+                    {str(r.get("reason") or "") for r in regions if r.get("reason")})
+                _append_blocker(blockers, blocker_keys, item)
+        for region in residue_unboxed:
+            high_risk_regions.append(
+                {
+                    "page_index": page_index,
+                    "box_id": None,
+                    "region": {
+                        key: region.get(key) for key in ("x1", "y1", "x2", "y2")
+                    },
+                    "confidence": None,
+                    "semantic_type": region.get("semantic_type"),
+                    "deferred_reason": "post_inpaint_text_residue",
+                    "cleanup_resolved": False,
+                    "cleanup_disposition": None,
+                }
+            )
+            item = _blocker(
+                "post_inpaint_text_residue",
+                page_index,
+                box=region,
+                reason="post-clean residue remains unresolved (no detector box)",
+            )
+            # Unknown confidence is None, never a fabricated 0.0.
+            item["confidence"] = None
+            item.pop("box_id", None)
+            _append_blocker(blockers, blocker_keys, item)
 
     return {
         "status": "PASS" if not blockers else "BLOCKED",

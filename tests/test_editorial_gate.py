@@ -440,8 +440,9 @@ def test_content_heavy_zero_box_page_cannot_self_clear_or_pass_preflight():
     record_chapter_coverage(manifest, {"chapter_unchecked_slices": []})
     assert page["chapter_coverage_checked"] is False
     kinds = _kinds(editorial_preflight(manifest))
-    assert "content_heavy_zero_box" in kinds
-    assert "chapter_coverage_unchecked" in kinds
+    # One coverage blocker per page: zero-box implies unchecked, emitting
+    # both kinds double-counted the page (Academy ch1 trace).
+    assert kinds == {"content_heavy_zero_box"}
 
     # Resolving via final approval clears both gates at current render_revision.
     assert apply_final_review(page, approved=True)

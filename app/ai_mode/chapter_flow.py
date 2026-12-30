@@ -64,6 +64,15 @@ def _hallucination_or_watermark_reason(
     vi_text: str,
     raw_cache: dict[int, object],
 ) -> str | None:
+    # Strict watermark/credit read wins over bubble geometry: detector
+    # outlines at slice bottoms gave ASURASCANS.COM verified_balloon
+    # evidence and it shipped as untranslated dialogue (Academy ch1).
+    # The loose regex below still requires no bubble evidence, because
+    # it matches ordinary story words ("zero", "night", "void").
+    from app.region_policy import is_non_story_credit_text
+
+    if is_non_story_credit_text(raw_src) or is_non_story_credit_text(vi_text):
+        return "watermark"
     if has_bubble_evidence(obj):
         return None
     if _is_scanlator_watermark(raw_src) or _is_scanlator_watermark(vi_text):
@@ -572,6 +581,9 @@ def _review_page_digest(page: dict) -> str:
 
 class ChapterFlowMixin:
     async def chapter_local_review(self):
+        # Seam-mirror ink erase was queued during translate (clean did
+        # not exist yet); apply it now, before QC verifies residue.
+        await self._apply_pending_seam_repaints()
         indices = self._active_pages()
         self.report["review_strategy"] = "local_mask_and_ctd"
         self.report["review_sheets"] = 0
@@ -1004,9 +1016,11 @@ class ChapterFlowMixin:
                 ocr_fn=_rf_ocr_fn,
             )
 
-        for err_msg in wf_res.errors:
-            append_capped(self.report["translate_errors"], err_msg)
-        self.report["waterfall_blockers"] = list(wf_res.blockers)
+        # Waterfall errors live in ONE key. They used to be copied into
+        # translate_errors + waterfall_blockers + waterfall.blockers and
+        # counted three times (Academy ch1 seq-189 error). translate_
+        # errors keeps non-waterfall stage errors only.
+        self.report["waterfall_blockers"] = list(dict.fromkeys(wf_res.blockers))
 
         spk_map = (wf_res.director.get("speaker_map") or {}) if isinstance(wf_res.director, dict) else {}
         art_preserve_by_page: dict[int, list[dict]] = {}
@@ -1093,10 +1107,13 @@ class ChapterFlowMixin:
                         # policy call (B3b), not done here. Pixels stay
                         # (preserve region) so the source title remains
                         # visible, but no preserve disposition/reviewed
-                        # stamp: needs_review + title_untranslated make
-                        # I-T3 block the finish until a human dispositions
-                        # it. Stale auto-preserve from a pre-B3a run is
-                        # cleared so I-T3 cannot skip it.
+                        # stamp: needs_review + title_untranslated surface
+                        # as title_policy_pending at finish until a human
+                        # dispositions it -- a policy decision, not missing
+                        # dialogue, and not an unchecked-coverage slice
+                        # (that double-counted title pages). Stale
+                        # auto-preserve from a pre-B3a run is cleared so
+                        # the finish gate cannot skip it.
                         obj["translation"] = ""
                         obj["translation_attempted"] = True
                         obj["needs_review"] = True
@@ -1109,7 +1126,6 @@ class ChapterFlowMixin:
                             it.raw_text or obj.get("ocr_text") or "").strip()
                         obj.pop("editorial_disposition", None)
                         obj.pop("editorial_reviewed", None)
-                        unchecked_pages.add(pi + 1)
                         continue
                     if not is_bubble and not _looks_like_art_text(it.raw_text, it.kind):
                         # L1 called it sfx/title but the text reads as
@@ -1386,7 +1402,8 @@ class ChapterFlowMixin:
             self.lane_router.snapshot() if getattr(self, "lane_router", None) is not None else {}
         )
         self.report["waterfall"] = {
-            "blockers": list(wf_res.blockers),
+            # Blockers live in report["waterfall_blockers"] only.
+            "blocker_count": len(self.report.get("waterfall_blockers") or []),
             "peek_pages": [p + 1 for p in wf_res.peek_pages],
             "l5_fixes": len(wf_res.applied_fixes),
             "l5_fix_samples": list(wf_res.applied_fixes.items())[:10],

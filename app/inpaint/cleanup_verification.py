@@ -476,7 +476,9 @@ def verify_cleanup(page: dict, raw: np.ndarray, clean: np.ndarray, preserve_regi
         retain_threshold = 0.55 if (raw_std >= 12.0 and sel_count >= 16) else 0.75
         if seed_retained >= SEED_RETAINED_SHARE_MIN or np.count_nonzero(retained) / sel_count >= retain_threshold:
             issues.append({"x1": x1, "y1": y1, "x2": x2, "y2": y2,
-                           "box_id": box.get("id"), "reason": "retained_source_ink"})
+                           "box_id": box.get("id"), "reason": "retained_source_ink",
+                           "confidence": box.get("confidence"),
+                           "semantic_type": box.get("semantic_type")})
         # Worst-12 trace (murim3 p29, manga p5): the detector box cut
         # through glyphs; ink outside the box was structurally invisible
         # to this verify, which only crops the box rect, so
@@ -592,6 +594,8 @@ def verify_cleanup(page: dict, raw: np.ndarray, clean: np.ndarray, preserve_regi
                     "reason": "retained_source_ink_outside_box",
                     "retained_pixels": _retained_out,
                     "edge": _side,
+                    "confidence": box.get("confidence"),
+                    "semantic_type": box.get("semantic_type"),
                 })
     page["residue_regions"] = issues
     page["residue_checked"] = True
