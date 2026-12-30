@@ -26,16 +26,12 @@ def test_kept_pass1_no_warning():
     ) is None
 
 
-def test_lane_swap_discard_reports_flags_and_rows():
-    reason = checkpoint_discard_reason(
+def test_lane_swap_same_content_keeps_rows_no_discard():
+    # Vision lane changed, content identical: rows kept, no re-read.
+    assert checkpoint_discard_reason(
         _state(39), state_fresh=True, pass1_ok=False, full_fp_match=False,
         pass2_route_ok=True, base_ok=True, setting_ok=True,
-    )
-    assert reason is not None
-    assert reason["pass1_rows_discarded"] == 39
-    assert reason["state_fresh"] is True
-    assert reason["pass1_ok"] is False
-    assert reason["base_ok"] is True
+    ) is None
 
 
 def test_stale_state_discard_reports_flags():

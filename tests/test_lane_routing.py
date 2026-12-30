@@ -283,7 +283,7 @@ def test_text_lane_change_resume_keeps_pass1_and_finished_chunks(monkeypatch) ->
     assert all(it.vi_text == f"V{it.seq}" for it in res.items)
 
 
-def test_vision_lane_change_resume_rereads_but_keeps_matching_translations(monkeypatch) -> None:
+def test_vision_lane_change_resume_keeps_pass1_and_matching_translations(monkeypatch) -> None:
     total = PASS2_CHUNK_SIZE + 5
     ckpt = _run_until_chunk2_death(
         monkeypatch, LaneRouter(_route("vision-model"), _route("text-a")), total
@@ -301,13 +301,14 @@ def test_vision_lane_change_resume_rereads_but_keeps_matching_translations(monke
     )
 
     assert not res.errors
-    image_calls = [c for c in calls if c["has_image"]]
-    assert image_calls and all(c["model"] == "vision-model-2" for c in image_calls)
-    # Script lines unchanged after re-read: chunk 1 translations survive by
-    # script hash, only the unfinished chunk is translated.
+    # Same content, only vision lane changed: Pass 1 rows are kept
+    # (mid-job fallback already mixes models per row), no image re-read.
+    assert [c for c in calls if c["has_image"]] == []
+    # Chunk 1 translations survive by script hash, only the unfinished
+    # chunk is translated.
     text_calls = [c for c in calls if not c["has_image"]]
     assert len(text_calls) == 1
-    assert res.route_provenance["1"]["vision"]["model"] == "vision-model-2"
+    assert res.route_provenance["1"]["vision"]["model"] == "vision-model"
     assert res.route_provenance["1"]["text"]["model"] == "text-a"
 
 

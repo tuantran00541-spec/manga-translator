@@ -532,6 +532,8 @@ def setting_drift_acceptable(state: dict[str, Any], existing_setting: str | None
     itself (emitted/L3/Pass-2 setting, later written to the manifest).
     An explicitly different user setting still invalidates.
     """
+    if not isinstance(state, dict):
+        return True
     cur = str(existing_setting or "").strip().lower()
     prior_input = str(state.get("input_setting") or "").strip().lower()
     emitted = str(

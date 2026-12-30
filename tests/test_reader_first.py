@@ -554,8 +554,9 @@ def test_reader_first_archived_image_session_reads_3_per_turn_and_translates_in_
     assert isinstance(l1_calls[1][1]["content"], str) and "archived" in l1_calls[1][1]["content"]
     assert l1_calls[1][2]["role"] == "assistant"
     assert sum(1 for p in l1_calls[1][3]["content"] if p.get("type") == "image_url") == 3
-    # Pass 2 runs INSIDE the same conversation with BOTH archived reading turns + full rulebook
-    assert len(l4_calls) == 1 and len(l4_calls[0]) == 6
+    # Pass 2 is NOT seeded with the archived Pass-1 transcript (script
+    # lines already carry src/kind/spk/to): system + chunk + full rulebook
+    assert len(l4_calls) == 1 and len(l4_calls[0]) == 2
     assert "<rulebook>" in l4_calls[0][-1]["content"]
     assert "data:image" not in str(l4_calls[0])
     # Checkpoint persisted archived turns without base64

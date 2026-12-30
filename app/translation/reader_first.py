@@ -75,6 +75,17 @@ SESSION_PAGES_PER_TURN = 3
 # Generous cap: covers 120-slice chapters without sliding-window prefix churn,
 # while bounding context length on 200+ slice mega-chapters.
 SESSION_MAX_ARCHIVED_TURNS = 40
+# Pass1 history is carried in epoch blocks, not whole-chapter: prompt
+# tokens grow O(T^2) when every archived transcript turn is resent
+# (Grand Duke ch2-4: 255-299k prompt/chapter, history almost fully
+# cache-hit but still prefilled).  Within an epoch the prefix stays
+# append-only so KV-cache hits; at an epoch boundary history resets to
+# the last seed turns plus a compact cast registry, so label continuity
+# survives without resending the whole transcript.  A sliding window
+# was rejected: it breaks the cached prefix every turn and raises
+# uncached tokens (measured ~3.7k/turn, image-dominated, Grand Duke).
+SESSION_EPOCH_TURNS = 12
+SESSION_EPOCH_SEED_TURNS = 2
 SESSION_MODE_ENV = "MANGA_READER_FIRST_SESSION"
 RESCUE_STRIP_MAX_H = 8192  # bug6: cap rescue strip height (provider-safe)
 
@@ -100,7 +111,12 @@ def checkpoint_discard_reason(
         if isinstance(checkpoint_state, dict) else None
     )
     rows = len(saved) if isinstance(saved, dict) else 0
-    if rows == 0 or (state_fresh and pass1_ok):
+    # Same content (base fingerprint matches) keeps rows even when only
+    # the vision lane changed: mid-job fallback already accepts
+    # mixed-model rows without re-reading earlier turns, so a lane swap
+    # at a resume boundary must not force a full chapter re-read
+    # (Grand Duke ch1 replay: provider store change discarded 39 turns).
+    if rows == 0 or (state_fresh and (pass1_ok or base_ok)):
         return None
     return {
         "pass1_rows_discarded": rows,
@@ -119,6 +135,55 @@ def checkpoint_discard_reason(
             and checkpoint_state.get("version") == WATERFALL_CHECKPOINT_VERSION
         ),
     }
+
+
+def _pass1_history_window(
+    archived_turns: list[dict[str, Any]], turn_idx: int,
+) -> list[dict[str, Any]]:
+    """Archived turns to carry into Pass1 turn ``turn_idx`` (1-based).
+
+    Epoch blocks of SESSION_EPOCH_TURNS: inside an epoch, carry the
+    seed pair from the previous epoch plus this epoch's turns so far;
+    older transcript is dropped (cast labels ride the registry line
+    injected at the epoch's first turn).
+    """
+    epoch_start = ((turn_idx - 1) // SESSION_EPOCH_TURNS) * SESSION_EPOCH_TURNS + 1
+    seed = [
+        rec for rec in archived_turns
+        if isinstance(rec.get("turn"), int)
+        and epoch_start - SESSION_EPOCH_SEED_TURNS <= rec["turn"] < epoch_start
+    ]
+    current = [
+        rec for rec in archived_turns
+        if isinstance(rec.get("turn"), int) and epoch_start <= rec["turn"] < turn_idx
+    ]
+    # Legacy records without a turn number: keep only inside first epoch.
+    if epoch_start == 1 and not current:
+        current = [rec for rec in archived_turns if not isinstance(rec.get("turn"), int)]
+    return seed + current
+
+
+def _cast_registry_line(pass1_by_seq: dict[int, dict[str, Any]]) -> str:
+    """Compact stable-label registry from rows read so far.
+
+    Injected once at each Pass1 epoch boundary so speaker labels stay
+    stable across the history reset without resending the transcript.
+    """
+    labels: list[str] = []
+    seen: set[str] = set()
+    for seq in sorted(pass1_by_seq):
+        row = pass1_by_seq.get(seq) or {}
+        for key in ("spk", "to"):
+            label = str(row.get(key) or "").strip()
+            if label and label not in {"Reader", "All", "?"} and label not in seen:
+                seen.add(label)
+                labels.append(label)
+    if not labels:
+        return ""
+    return (
+        "Cast labels established so far (reuse exactly, one label per "
+        f"character): {', '.join(labels[:80])}."
+    )
 
 
 def _encode_png_b64(img: np.ndarray) -> str:
@@ -596,6 +661,7 @@ class ReaderFirstClient(WaterfallSessionClient):
         turn_idx: int,
         total_turns: int,
         session_history: list[dict[str, Any]],
+        cast_registry: str = "",
     ) -> tuple[list[dict[str, Any]], str, str, dict[str, Any], dict[str, Any] | None]:
         """Read one 3-page batch, splitting the turn when the provider caps images."""
         self._check_cancel()
@@ -609,6 +675,7 @@ class ReaderFirstClient(WaterfallSessionClient):
             user_text = (
                 f"Reading turn {turn_idx}/{total_turns}. Expected box IDs: {ids}."
                 + self._detector_hints_suffix(batch_items)
+                + (f" {cast_registry}" if cast_registry else "")
             )
             content: list[dict[str, Any]] = [{"type": "text", "text": user_text}]
             for b64, _items in units:
@@ -627,7 +694,9 @@ class ReaderFirstClient(WaterfallSessionClient):
             raw_items = data.get("items") if isinstance(data, dict) else None
             if not isinstance(raw_items, list):
                 raw_items = []
-            assistant_text = str(raw_text or "").strip() or json.dumps({"items": raw_items}, ensure_ascii=False)
+            # Archive canonical JSON only: raw prose / [code 1] in the
+            # transcript is resent every later turn and poisons context.
+            assistant_text = json.dumps({"items": raw_items}, ensure_ascii=False)
             return raw_items, user_text, assistant_text, usage, self._last_route_info()
 
         known_cap = getattr(self, "_session_image_cap", None)
@@ -665,6 +734,7 @@ class ReaderFirstClient(WaterfallSessionClient):
         full_user_text = (
             f"Reading turn {turn_idx}/{total_turns}. Expected box IDs: {ids}."
             + self._detector_hints_suffix(all_items)
+            + (f" {cast_registry}" if cast_registry else "")
         )
         combined_text = json.dumps({"items": all_rows}, ensure_ascii=False)
         return all_rows, full_user_text, combined_text, self._merge_usages(usages), last_route
@@ -1397,13 +1467,17 @@ class ReaderFirstClient(WaterfallSessionClient):
             "mode": "reader_first",
         }
         if state_fresh and not pass1_ok:
-            # Vision lane changed: Pass 1 reads were produced by another
-            # model and must be re-read.  Pass 2 translations survive only
-            # where their script-line hash still matches (filtered below).
-            state["pass1_by_seq"] = {}
-            state["pass1_done"] = False
-            state["pass1_route_by_seq"] = {}
-            state["pass1_session_turns"] = []
+            # Vision lane changed but content is identical (base
+            # fingerprint matched): keep Pass 1 rows/turns and read only
+            # what is missing.  Mid-job fallback already mixes models
+            # per row (route_by_seq keeps provenance); wiping here forced
+            # a full chapter re-read on a provider-store change
+            # (Grand Duke ch1: 39 turns replayed).
+            logger.info(
+                "Reader-First vision lane changed on resume; keeping {} "
+                "Pass 1 rows (same content), reading only missing turns",
+                len(state.get("pass1_by_seq") or {}),
+            )
         state["fingerprint"] = fp
         state["content_fingerprint"] = content_fp
         state["base_content_fingerprint"] = base_fp
@@ -1518,7 +1592,12 @@ class ReaderFirstClient(WaterfallSessionClient):
                         if rec.get("turn") != t_idx
                         and not str(rec.get("user") or "").startswith(f"Reading turn {t_idx}/")
                     ]
-                    window = archived_session_turns[-SESSION_MAX_ARCHIVED_TURNS:]
+                    window = _pass1_history_window(archived_session_turns, t_idx)
+                    cast_registry = (
+                        _cast_registry_line(pass1_by_seq)
+                        if t_idx > 1 and (t_idx - 1) % SESSION_EPOCH_TURNS == 0
+                        else ""
+                    )
                     session_history: list[dict[str, Any]] = [{"role": "system", "content": sys_session}]
                     for turn_rec in window:
                         session_history.append({"role": "user", "content": turn_rec["user"]})
@@ -1529,6 +1608,7 @@ class ReaderFirstClient(WaterfallSessionClient):
                             turn_idx=t_idx,
                             total_turns=total_turns,
                             session_history=session_history,
+                            cast_registry=cast_registry,
                         )
                         if usage:
                             pass1_usage_records.append(usage)
@@ -1791,7 +1871,7 @@ class ReaderFirstClient(WaterfallSessionClient):
                 seq: text for seq, text in trans_by_id.items()
                 if str(saved_hashes.get(str(seq)) or "") == script_hashes.get(seq)
             }
-        elif not (pass1_ok and pass2_route_ok):
+        elif not ((pass1_ok or state_fresh) and pass2_route_ok):
             trans_by_id = {}
         pass2_route_by_id: dict[int, dict[str, Any]] = {}
         saved_p2_routes = state.get("pass2_route_by_id")
@@ -1806,7 +1886,7 @@ class ReaderFirstClient(WaterfallSessionClient):
         # Pass 2 context (setting/cast/glossary) is script-derived: keep it
         # across a text-lane swap, drop it when the vision lane re-read the
         # chapter and no translation survived the hash filter.
-        keep_pass2_context = pass1_ok or bool(trans_by_id)
+        keep_pass2_context = pass1_ok or state_fresh or bool(trans_by_id)
         if keep_pass2_context and str(state.get("pass2_setting") or "").strip():
             setting_out = str(state["pass2_setting"]).strip()
         if keep_pass2_context:
@@ -1971,13 +2051,15 @@ class ReaderFirstClient(WaterfallSessionClient):
                     f"Reader-First Pass 2: đang dịch {len(script_lines)} câu...",
                 )
             pass2_history: list[dict[str, Any]] = []
-            if self.session_mode and archived_session_turns:
-                # Seed Pass 2 with a translation-specific system prompt (F1)
-                # followed by the archived Pass-1 reading transcript.
-                pass2_history.append({"role": "system", "content": self._build_pass2_system_prompt(session=True)})
-                for turn_rec in archived_session_turns[-SESSION_MAX_ARCHIVED_TURNS:]:
-                    pass2_history.append({"role": "user", "content": turn_rec["user"]})
-                    pass2_history.append({"role": "assistant", "content": turn_rec["assistant"]})
+            if self.session_mode:
+                # Do NOT seed Pass 2 with the archived Pass-1 transcript:
+                # script_lines already carry src/kind/spk/to per line and
+                # the stable context carries setting/cast/address/
+                # glossary, so the transcript was pure duplication resent
+                # on every chunk (Grand Duke: ~10k uncached tokens on
+                # chunk 1 + ~70k prompt/chapter).  Chunk appends below
+                # still give append-only prefix-cache continuity.
+                pass2_history.append({"role": "system", "content": self._build_pass2_system_prompt(session=False)})
             for start in range(0, len(script_lines), PASS2_CHUNK_SIZE):
                 range_lines = script_lines[start : start + PASS2_CHUNK_SIZE]
                 chunk = [line for line in range_lines if line["id"] not in trans_by_id]
