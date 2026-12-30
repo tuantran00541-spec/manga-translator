@@ -291,11 +291,15 @@ def render_text_objects(
         if auto_text:
             translation = collapse_repeated_lines(translation)
         if not (translation or "").strip() or str(translation).strip().lower() in PLACEHOLDER_TRANSLATIONS:
-            # Half-erased non-story credit (Academy ch5 p000/p086 logo:
+            # Half-erased strict non-story credit (Academy ch5 p000/p086 logo:
             # seed retained share 0.16/0.43 vs <=0.06 cleanly erased)
-            # ships as an unreadable smear. Preserve the raw credit
-            # intact instead, unless dialogue already painted there.
+            # ships as an unreadable smear. Restore the raw credit onto the
+            # output canvas only (never mutate `clean` in-memory, which would
+            # poison priority retries), and only for verified credit text.
+            from app.region_policy import object_non_story_credit_text
+
             if (str(obj.get("editorial_disposition") or "").lower() == "non_story"
+                    and object_non_story_credit_text(obj)
                     and source_image_loader is not None
                     and _valid_region(obj.get("region"))):
                 _reg = obj["region"]
@@ -304,23 +308,26 @@ def render_text_objects(
                 _rx2 = max(0, min(img_w, int(_reg["x2"])))
                 _ry2 = max(0, min(img_h, int(_reg["y2"])))
                 _orig_rect = (_rx1, _ry1, _rx2, _ry2)
-                # Overlapping non-story fragments are one credit block
-                # (ch5 p086 "Read at / ASURASCANS.COM / for the fastest
-                # releases"): repaint their union or the fragment above
-                # the smeared logo stays half-erased.
-                for _other in objects:
-                    if _other is obj or not _valid_region(_other.get("region")):
-                        continue
-                    if str(_other.get("editorial_disposition") or "").lower() != "non_story":
-                        continue
-                    if str(_object_translation(req, _other) or "").strip():
-                        continue
-                    _or = _other["region"]
-                    _ox1, _oy1 = int(_or["x1"]), int(_or["y1"])
-                    _ox2, _oy2 = int(_or["x2"]), int(_or["y2"])
-                    if _rx1 < _ox2 and _ox1 < _rx2 and _ry1 < _oy2 and _oy1 < _ry2:
-                        _rx1, _ry1 = min(_rx1, _ox1), min(_ry1, _oy1)
-                        _rx2, _ry2 = max(_rx2, _ox2), max(_ry2, _oy2)
+                # Transitive union over overlapping non-story credit fragments.
+                _merged_ids: set[int] = {id(obj)}
+                _changed = True
+                while _changed:
+                    _changed = False
+                    for _other in objects:
+                        if id(_other) in _merged_ids or not _valid_region(_other.get("region")):
+                            continue
+                        if str(_other.get("editorial_disposition") or "").lower() != "non_story":
+                            continue
+                        if str(_object_translation(req, _other) or "").strip():
+                            continue
+                        _or = _other["region"]
+                        _ox1, _oy1 = int(_or["x1"]), int(_or["y1"])
+                        _ox2, _oy2 = int(_or["x2"]), int(_or["y2"])
+                        if _rx1 < _ox2 and _ox1 < _rx2 and _ry1 < _oy2 and _oy1 < _ry2:
+                            _rx1, _ry1 = min(_rx1, _ox1), min(_ry1, _oy1)
+                            _rx2, _ry2 = max(_rx2, _ox2), max(_ry2, _oy2)
+                            _merged_ids.add(id(_other))
+                            _changed = True
                 _rx1 = max(0, min(img_w, _rx1))
                 _ry1 = max(0, min(img_h, _ry1))
                 _rx2 = max(0, min(img_w, _rx2))
@@ -348,13 +355,6 @@ def render_text_objects(
                                 else _raw_src.convert(image.mode))
                             _patch = _raw_rgb.crop((_rx1, _ry1, _rx2, _ry2))
                             image.paste(_patch, (_rx1, _ry1))
-                            if clean is not image:
-                                clean.paste(
-                                    _patch if clean.mode == image.mode
-                                    else _patch.convert(clean.mode),
-                                    (_rx1, _ry1))
-                            _clean_bgr_cache[0] = None
-                            _scratch_clean[0] = None
                             _scratch_img[0] = None
                             if verdicts is not None:
                                 verdicts.append({
@@ -363,11 +363,21 @@ def render_text_objects(
                                     "seed_retained_share": round(_share, 3),
                                 })
             continue
-        # Tiny skip/fragment sliver split off title art (Academy ch5
-        # p000 "Học viện" 46x34): below readable floor by construction,
-        # painting it is ant text over the emblem plus a render_fit
-        # blocker. It is not dialogue; leave the art alone.
-        if str(obj.get("vision_kind") or "").lower() in ("skip", "fragment") \
+        # Tiny auto-generated non-dialogue skip/fragment sliver split off
+        # title art (Academy ch5 p000 "Học viện" 46x34). Never drop manual
+        # boxes, verified balloons, or dialogue/narration/UI roles.
+        _vk_low = str(obj.get("vision_kind") or "").lower()
+        _role_low = str(obj.get("typography_role") or "").lower()
+        _is_protected_dialogue = (
+            bool(obj.get("manual"))
+            or obj.get("origin") == "manual"
+            or bool(obj.get("verified_balloon"))
+            or str(obj.get("container") or "").strip().lower() in ("bubble", "spiky")
+            or bool(obj.get("i_t3_skipped_bubble"))
+            or bool(obj.get("i_t3_skipped_ink"))
+            or _role_low in ("dialogue", "speech", "thought", "shout", "narration", "system_ui")
+        )
+        if _vk_low in ("skip", "fragment") and not _is_protected_dialogue \
                 and _valid_region(obj.get("region")):
             _reg = obj["region"]
             if (int(_reg["x2"]) - int(_reg["x1"]) <= 72
@@ -946,14 +956,20 @@ def render_text_objects(
                             bubble_mask=None if is_sfx_role else obj.get("bubble_mask"),
                         )
                         if ink_stats is not None:
-                            _, _, ink_cnt, ret_cnt, mean_diff = ink_stats
+                            clamped_rect, fg_mask, ink_cnt, ret_cnt, mean_diff = ink_stats
+                            if is_sfx_role and fg_mask is not None and ink_cnt > 0:
+                                _cx1, _cy1, _cx2, _cy2 = clamped_rect
+                                _ink_diff = float(np.mean(np.abs(
+                                    raw_bgr[_cy1:_cy2, _cx1:_cx2][fg_mask].astype(np.float32)
+                                    - clean_bgr[_cy1:_cy2, _cx1:_cx2][fg_mask].astype(np.float32)
+                                )))
+                            else:
+                                _ink_diff = mean_diff
                             mean_limit = 10.0 if is_sfx_role else 2.5
-                            if ink_cnt >= 24 and ret_cnt / ink_cnt >= 0.75 and mean_diff < mean_limit:
+                            if ink_cnt >= 24 and ret_cnt / ink_cnt >= 0.75 and _ink_diff < mean_limit:
                                 if is_sfx_role:
-                                    # Preserve the source SFX: undo any
-                                    # partial clean smear inside the box
-                                    # unless earlier dialogue already
-                                    # painted there.
+                                    # Restore raw SFX onto the output canvas only;
+                                    # never mutate `clean` in-memory (breaks retries).
                                     rx1 = max(0, min(img_w, int(coords[0])))
                                     ry1 = max(0, min(img_h, int(coords[1])))
                                     rx2 = max(0, min(img_w, int(coords[2])))
@@ -967,13 +983,6 @@ def render_text_objects(
                                         raw_rgb = raw_src if raw_src.mode == image.mode else raw_src.convert(image.mode)
                                         patch = raw_rgb.crop((rx1, ry1, rx2, ry2))
                                         image.paste(patch, (rx1, ry1))
-                                        if clean is not image:
-                                            clean.paste(
-                                                patch if clean.mode == image.mode
-                                                else patch.convert(clean.mode),
-                                                (rx1, ry1))
-                                        _clean_bgr_cache[0] = None
-                                        _scratch_clean[0] = None
                                         _scratch_img[0] = None
                                 if verdicts is not None:
                                     verdicts.append({"id": oid, "guard": "uncleaned_source_box", "review": True})

@@ -99,11 +99,11 @@ def test_l1_sanitizer_and_script_escaping():
     assert "/" not in esc
     assert unescape_ui_text("TỘI PHẠM - KOKI\\nSẼ BỊ XÓA", "ui") == "TỘI PHẠM - KOKI\nSẼ BỊ XÓA"
 
-    # Watermarks & short katakana/hangul SFX outside balloons -> skip
+    # Watermarks -> skip; short katakana/hangul SFX outside balloons -> sfx (reader content)
     assert sanitize_l1_item("ASURASCANS.COM", "title", False) == ("", "skip")
-    assert sanitize_l1_item("ブルル", "speech", False) == ("", "skip")
-    assert sanitize_l1_item("휘이잉", "speech", False) == ("", "skip")
-    # Inside verified balloon -> kept!
+    assert sanitize_l1_item("ブルル", "speech", False) == ("ブルル", "sfx")
+    assert sanitize_l1_item("휘이잉", "speech", False) == ("휘이잉", "sfx")
+    # Inside verified balloon -> kept as speech!
     assert sanitize_l1_item("ハッ?", "speech", True) == ("ハッ?", "speech")
 
 
@@ -231,6 +231,7 @@ def test_waterfall_client_e2e_peek_compaction_guardrails_and_checkpoint_resume(m
                 "1": "Cô không biết sao?!",  # deliberately wrong pronoun so L5 fixes it
                 "2": "Vâng, thưa cô.",
                 "3": "KOKI\\nSẼ BỊ XÓA BỎ",
+                "4": "Rung rẩy",
             }
             return data, json.dumps(data, ensure_ascii=False), usage, 0.0004
 
@@ -262,10 +263,10 @@ def test_waterfall_client_e2e_peek_compaction_guardrails_and_checkpoint_resume(m
 
     res = client.run_chapter(items, image_loader=lambda _pi: img)
 
-    # 1. Verify L1 retry recovered balloon #2 and skipped SFX #4
+    # 1. Verify L1 retry recovered balloon #2 and classified SFX #4 as sfx
     by_id = {it.obj_id: it for it in res.items}
     assert by_id["b"].raw_text == "YES, SIR."
-    assert by_id["d"].kind == "skip"
+    assert by_id["d"].kind == "sfx"
 
     # 2. Verify peek_page ran & updated address_matrix
     assert res.peek_pages == [0]

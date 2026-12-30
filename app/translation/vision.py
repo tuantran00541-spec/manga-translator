@@ -34,6 +34,37 @@ _ENGLISH_CONTENT_WORDS = frozenset(
     "everyone somebody nobody where when why how which whose about after before because could "
     "should would there here then".split()
 )
+# Words that are common Titlecase comic/UI/action phrases (not personal names),
+# checked only inside the proper-name-only echo exemption in is_untranslated_leak.
+_COMMON_TITLECASE_NON_NAMES = frozenset(
+    "attack now skill activated level up down mission failed complete completed clear cleared "
+    "quest system error warning danger power magic sword shield battle fight kill die dead death "
+    "win lose game over start end open close next back chapter episode part page stage floor "
+    "rank class status window alert notice target locked unlocked acquired obtained gained lost "
+    "hit miss critical damage heal defend guard retreat charge fire ice wind dark light shadow "
+    "blood king queen lord master knight guild dungeon tower gate portal dragon demon monster "
+    "room hall academy records ruins northern southern eastern western european".split()
+)
+_NAME_PARTICLES = frozenset({"de", "del", "della", "la", "le", "van", "von", "da", "di", "du", "el", "al", "st"})
+
+
+def _is_proper_name_shape(raw_words: list[str]) -> bool:
+    """True for Titlecase/initial/Mc-prefixed/particle personal names (1-4 tokens)."""
+    if not raw_words or len(raw_words) > 4:
+        return False
+    has_substantive_name = False
+    for idx, w in enumerate(raw_words):
+        if w.lower() in _NAME_PARTICLES and 0 < idx < len(raw_words) - 1 or (
+            w.lower() in _NAME_PARTICLES and idx == 0 and len(raw_words) >= 2
+        ):
+            continue
+        if len(w) == 1 and w.isupper():
+            continue
+        if w[:1].isupper() and any(c.islower() for c in w[1:]) and not w.isupper():
+            has_substantive_name = True
+            continue
+        return False
+    return has_substantive_name
 _CONFUSABLES = str.maketrans({
     "\u2018": "'", "\u2019": "'", "\u201a": "'", "\u201c": '"', "\u201d": '"', "\u201e": '"',
     "\u00a0": " ", "\u2026": "...", "\u2014": "-", "\u2013": "-",
@@ -190,12 +221,11 @@ def is_untranslated_leak(
                 # All-caps echoes (untranslated signs/sentences) and any
                 # known English word stay leaks.
                 raw_words = _letter_words(norm)
-                if (raw_words
-                        and all(w[:1].isupper() and w[1:].islower()
-                                for w in raw_words)
+                if (_is_proper_name_shape(raw_words)
                         and not any(w in _SINGLE_WORD_EN_LEAKS
                                     or w in _ENGLISH_WORDS
                                     or w in _ENGLISH_CONTENT_WORDS
+                                    or w in _COMMON_TITLECASE_NON_NAMES
                                     for w in words)):
                     return False
                 if len(words) >= 2 or words[0] in _SINGLE_WORD_EN_LEAKS or words[0] in _ENGLISH_WORDS or words[0] in _ENGLISH_CONTENT_WORDS:

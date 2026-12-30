@@ -1201,6 +1201,7 @@ RENDER_FIT_FAILURE_GUARDS = frozenset({
     "low_render_contrast",
     "placement_unverified",
     "invalid_geometry",
+    "uncleaned_source_box",
 })
 
 
@@ -1551,12 +1552,17 @@ def page_finish_blockers(
     # source glyphs). Blank SFX residue also blocks (SFX is reader
     # content since the Academy ch5 flip) unless a human reviewed the
     # preserve; other blank objects' residue stays artwork.
+    from app.text_objects import source_box_ids
+
     objects_by_suffix = {}
     for obj in page.get("text_objects") or []:
         if isinstance(obj, dict) and obj.get("id"):
             oid = str(obj["id"])
             objects_by_suffix[oid] = obj
             objects_by_suffix[oid.removeprefix("text_")] = obj
+            for sbid in source_box_ids(obj):
+                objects_by_suffix[sbid] = obj
+                objects_by_suffix[sbid.removeprefix("box_")] = obj
     # One blocker per object: the in-box entry and the annulus
     # (outside-box) entry of the same box are one retained-ink problem,
     # not two (Academy ch1: 82 entries for 65 objects, 17 exact dupes).

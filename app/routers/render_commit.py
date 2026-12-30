@@ -626,27 +626,17 @@ def _commit_render(
             _sync_render_fit_blockers(
                 page, req.page_index, skipped_objects, layout_issue_types
             )
-            save_manifest_raw(req.chapter_id, manifest)
-            try:
-                reloaded = load_manifest_raw(req.chapter_id)
-            except Exception:
-                reloaded = None
-            if (
-                isinstance(reloaded, dict)
-                and 0 <= req.page_index < len(reloaded.get("pages") or [])
-                and reloaded["pages"][req.page_index].get("render_revision") == target_render_revision
-            ):
-                target_manifest = reloaded
-            else:
-                normalize_manifest_schema(manifest)
-                target_manifest = manifest
-            final_signature = render_input_signature(target_manifest, req.page_index)
+            # Single atomic manifest save inside publish_then_commit so a
+            # failed commit rolls back cleanly without leaving half-written
+            # manifest state on disk.
+            normalize_manifest_schema(manifest)
+            final_signature = render_input_signature(manifest, req.page_index)
             stamp_render_artifact(
-                target_manifest["pages"][req.page_index],
+                manifest["pages"][req.page_index],
                 input_signature=final_signature,
                 output_path=final_path,
             )
-            save_manifest_raw(req.chapter_id, target_manifest, dirty_page_indices=())
+            save_manifest_raw(req.chapter_id, manifest, dirty_page_indices=())
         publish_then_commit(tmp_path, final_path, commit_manifest)
         return True, target_render_revision
 
@@ -725,38 +715,22 @@ def _commit_global_render(req, raster, metadata, group, snapshot_signature, snap
                     expected_revs[index] = stamp_render_revision(page)
                     _, skipped, _conflicts, issue_types = _global_page_result(raster, index)
                     _sync_render_fit_blockers(page, index, skipped, issue_types)
-                save_manifest_raw(req.chapter_id, manifest)
-                try:
-                    reloaded = load_manifest_raw(req.chapter_id)
-                except Exception:
-                    reloaded = None
-                if (
-                    isinstance(reloaded, dict)
-                    and len(reloaded.get("pages") or []) == len(pages)
-                    and all(
-                        (reloaded["pages"][idx] or {}).get("render_revision") == expected_revs[idx]
-                        and (reloaded["pages"][idx] or {}).get("render_global_generation") == generation
-                        for idx in indices
-                    )
-                ):
-                    target_manifest = reloaded
-                else:
-                    normalize_manifest_schema(manifest)
-                    target_manifest = manifest
-                target_pages = target_manifest.get("pages") or []
+                # Single atomic manifest save inside publish_group_then_commit.
+                normalize_manifest_schema(manifest)
+                target_pages = manifest.get("pages") or []
                 bands = chapter_size_bands(target_pages)
                 shared_gkey = group_key([(index, target_pages[index]) for index in group_indices], bands)
                 shared_frev = _font_files_revision()
                 for index, (_, final_path) in zip(indices, pairs):
                     sig = render_input_signature(
-                        target_manifest,
+                        manifest,
                         index,
                         size_bands=bands,
                         precomputed_group_key=shared_gkey,
                         precomputed_fonts_rev=shared_frev,
                     )
                     stamp_render_artifact(target_pages[index], input_signature=sig, output_path=final_path)
-                save_manifest_raw(req.chapter_id, target_manifest, dirty_page_indices=())
+                save_manifest_raw(req.chapter_id, manifest, dirty_page_indices=())
                 cache_global_raster(shared_gkey, raster)
 
             publish_group_then_commit(pairs, commit_manifest)

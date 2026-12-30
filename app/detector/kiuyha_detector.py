@@ -2951,11 +2951,16 @@ class KiuyhaTextDetector:
             for b in raw
             if float(b[4]) >= self.conf_threshold
         ]
-        # Rescue proposals: low candidates (0.10..conf) the full-detect
-        # _rescue_boxes would CTD-gate. CTD is blind on drawn SFX
-        # (ch5 p065 peak 0.25), so gate on geometry only and let
-        # Pass 1 read/skip them. Cap keeps FP token cost bounded.
+        # page_boxes() routes [RESCUE_MIN_SCORE, PAGE_CONFIDENCE=0.45) to
+        # _low_cache. Keep the [conf_threshold, PAGE_CONFIDENCE) band in full
+        # (never drop it into a black hole), then cap < conf_threshold rescue
+        # proposals at 4/slice.
         low = getattr(self._low_cache, "value", None) or []
+        for bx1, by1, bx2, by2, score in sorted(low, key=lambda b: -b[4]):
+            if score >= self.conf_threshold:
+                if bx2 - bx1 < 15 or by2 - by1 < 10:
+                    continue
+                groups.append([int(bx1), int(by1), int(bx2), int(by2), float(score)])
         added = 0
         for bx1, by1, bx2, by2, score in sorted(low, key=lambda b: -b[4]):
             if added >= 4 or not (RESCUE_MIN_SCORE <= score < self.conf_threshold):
@@ -2972,6 +2977,19 @@ class KiuyhaTextDetector:
                 continue
             groups.append([int(bx1), int(by1), int(bx2), int(by2), float(score)])
             added += 1
+        # Colored UI panel Braille pass: fast mode must not miss colored UI
+        # panels that raw Kiuyha skips.
+        if image is not None and image.ndim == 3:
+            try:
+                braille_raw, _ = self._braille_ui_boxes(
+                    image,
+                    [(g[0], g[1], g[2], g[3], g[4]) for g in groups],
+                )
+                for bx1, by1, bx2, by2, score in braille_raw:
+                    if bx2 > bx1 and by2 > by1:
+                        groups.append([int(bx1), int(by1), int(bx2), int(by2), float(score)])
+            except Exception:
+                pass
         if not groups:
             self._metrics.value = {
                 "text_model_ms": (time.perf_counter() - started) * 1000.0,
@@ -2989,6 +3007,25 @@ class KiuyhaTextDetector:
             ba = max(1, (b[2] - b[0]) * (b[3] - b[1]))
             return inter / float(min(aa, ba))
 
+        def _separated_by_wall(a: list, b: list) -> bool:
+            if image is None:
+                return False
+            acx, acy = (a[0] + a[2]) // 2, (a[1] + a[3]) // 2
+            bcx, bcy = (b[0] + b[2]) // 2, (b[1] + b[3]) // 2
+            if abs(acx - bcx) >= abs(acy - bcy):
+                wx1, wx2 = min(acx, bcx), max(acx, bcx)
+                wy1, wy2 = max(a[1], b[1]), min(a[3], b[3])
+                if wx2 - wx1 >= 8 and wy2 - wy1 >= 12:
+                    mid = (wx1 + wx2) // 2
+                    return _has_border_wall(image, wy1, wy2, mid - 6, mid + 6, vertical=True)
+            else:
+                wy1, wy2 = min(acy, bcy), max(acy, bcy)
+                wx1, wx2 = max(a[0], b[0]), min(a[2], b[2])
+                if wy2 - wy1 >= 8 and wx2 - wx1 >= 12:
+                    mid = (wy1 + wy2) // 2
+                    return _has_border_wall(image, mid - 6, mid + 6, wx1, wx2, vertical=False)
+            return False
+
         changed = True
         while changed:
             changed = False
@@ -2997,7 +3034,7 @@ class KiuyhaTextDetector:
                     a, b = groups[i], groups[j]
                     if _overlaps(a, b) and (
                         _same_detection(a, b) or _min_area_overlap(a, b) >= 0.55
-                    ):
+                    ) and not _separated_by_wall(a, b):
                         groups[i] = [
                             min(a[0], b[0]),
                             min(a[1], b[1]),
@@ -3161,37 +3198,62 @@ class KiuyhaTextDetector:
             (x1, y1, x2, y2), mask, letters = self._ctd_segment_core(
                 image, core, score, gate_confidence=False,
             )
+            chosen_mask_source = "text_segmenter"
             coverage = (
                 float(np.count_nonzero(mask)) / mask.size
                 if mask is not None and mask.size else 0.0
             )
-            if coverage < 0.02:
-                # Fragment/empty CTD mask (Academy ch5 p064/p086
-                # coverage 0.007): same enhanced + local-ink fallback
-                # text_boxes has. Ink mask from raw glyphs, never a
-                # rect fill; keep whichever mask covers more ink.
+            if coverage < 0.02 or (mask is not None and mask.size and fills_rectangle(mask)):
+                # Fragment/empty/rect-fill CTD mask: try enhanced letter mask,
+                # then ALWAYS fall through to flat_background_ink if coverage is
+                # still weak or mask fills the full rectangle.
                 enhanced = _enhanced_letter_mask(image, core)
-                if enhanced is not None and np.any(enhanced[2]):
-                    if float(np.count_nonzero(enhanced[1])) / max(1, enhanced[1].size) > coverage:
+                if (
+                    enhanced is not None
+                    and enhanced[1] is not None and enhanced[1].size
+                    and enhanced[2] is not None and np.any(enhanced[2])
+                    and not fills_rectangle(enhanced[1])
+                ):
+                    enh_cov = float(np.count_nonzero(enhanced[1])) / max(1, enhanced[1].size)
+                    if enh_cov > coverage or (mask is not None and mask.size and fills_rectangle(mask)):
                         (x1, y1, x2, y2), mask, letters = enhanced
-                else:
+                        coverage = enh_cov
+                        chosen_mask_source = "text_segmenter"
+                if coverage < 0.02 or (mask is not None and mask.size and fills_rectangle(mask)):
                     crop = image[core[1]:core[3], core[0]:core[2]]
                     ink = flat_background_ink(crop)
                     local = expand_local_ink(ink) if ink is not None else None
                     if (
                         local is not None and not fills_rectangle(local)
                         and ink is not None and np.any(ink)
-                        and float(np.count_nonzero(local)) / max(1, local.size) > coverage
+                        and (
+                            float(np.count_nonzero(local)) / max(1, local.size) > coverage
+                            or (mask is not None and mask.size and fills_rectangle(mask))
+                        )
                     ):
                         (x1, y1, x2, y2), mask, letters = core, local, ink
-            if mask is not None and mask.size and letters is not None and letters.any():
+                        chosen_mask_source = LOCAL_INK_MASK
+            if (
+                mask is not None and mask.size
+                and letters is not None and letters.any()
+                and fills_rectangle(mask)
+                and not fills_rectangle(letters)
+            ):
+                cand = expand_local_ink(letters)
+                mask = cand if not fills_rectangle(cand) else (letters.astype(np.uint8) * 255)
+                chosen_mask_source = LOCAL_INK_MASK
+            if (
+                mask is not None and mask.size
+                and letters is not None and letters.any()
+                and not fills_rectangle(mask)
+            ):
                 seg = _text_box(
                     x1, y1, x2, y2, score,
                     (mask > 0).astype(np.uint8) * 255,
                     self.source_model,
                     (letters > 0),
                     core=core,
-                    mask_source="text_segmenter",
+                    mask_source=chosen_mask_source,
                 )
                 seg = _clamp_to_core(seg, core)
                 results.append([seg])

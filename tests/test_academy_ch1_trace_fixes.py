@@ -202,16 +202,16 @@ def test_blocker_ledger_dedups_across_systems():
         "chapter_local_qc_pending": [1, 2, 3],
     }
     ledger = build_blocker_ledger(report)
-    # unique blockers: missing a, retained b, fit c, coverage p2, process p3,
-    # translate stage error, waterfall error = 7. Title is policy-pending,
-    # qc pending is a queue, neither inflates the blocker count.
-    assert ledger["unique_blocker_count"] == 7
+    # unique blockers: missing a, retained b, fit c, uncleaned d (render_fit),
+    # coverage p2, process p3, translate stage error, waterfall error = 8.
+    # Title is policy-pending, qc pending is a queue, neither inflates count.
+    assert ledger["unique_blocker_count"] == 8
     assert ledger["policy_pending_count"] == 1
     assert ledger["queue_count"] == 3
     by_root = ledger["by_root_kind"]
     assert by_root["missing_translation"] == 1
     assert by_root["retained_ink"] == 1
-    assert by_root["render_fit"] == 1
+    assert by_root["render_fit"] == 2
     assert by_root["coverage_unchecked"] == 1
     assert by_root["page_not_processed"] == 1
     entry = next(e for e in ledger["entries"] if e["root_kind"] == "missing_translation")

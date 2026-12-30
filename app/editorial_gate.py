@@ -32,6 +32,7 @@ STORY_SEMANTIC_TYPES = frozenset(
         "system",
         "system_text",
         "title",
+        "sfx",
     }
 )
 STORY_CLASS_NAMES = frozenset(
@@ -159,6 +160,8 @@ def _cleanup_disposition(box: dict, refs: list[dict]) -> str | None:
 
 def _object_is_story_like(obj: dict, candidate_ids: set[str]) -> bool:
     if obj.get("verified_balloon") or _norm(obj.get("container")) in ("bubble", "spiky"):
+        return True
+    if _norm(obj.get("vision_kind")) == "sfx" and not object_non_story_credit_text(obj):
         return True
     semantic = _norm(obj.get("semantic_type"))
     if semantic in STORY_SEMANTIC_TYPES:
@@ -798,7 +801,16 @@ def editorial_preflight(
                 continue
             # A non-empty string is not proof that the requested language was produced.
             disposition = _reviewed_disposition({}, [obj])
-            if disposition in EDITORIAL_DROP_DISPOSITIONS:
+            # Drawn SFX is reader content: a stale auto-preserve stamp without
+            # human_reviewed must not exempt blank SFX here while finish_blockers blocks it.
+            is_unreviewed_sfx_preserve = (
+                disposition == "preserve"
+                and _norm(obj.get("vision_kind")) == "sfx"
+                and not obj.get("human_reviewed")
+                and not object_non_story_credit_text(obj)
+                and not str(obj.get("translation") or "").strip()
+            )
+            if disposition in EDITORIAL_DROP_DISPOSITIONS and not is_unreviewed_sfx_preserve:
                 continue
             if obj.get("translation_language_issue") and not script_review_is_current(obj):
                 from app.translation.vision import _filter_foreign_lines

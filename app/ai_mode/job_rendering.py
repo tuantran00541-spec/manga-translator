@@ -633,6 +633,12 @@ class AIModeRenderingMixin:
                     if any(_page_needs_render(chapter_id, m, manifest,
                                                size_bands=_b, precomputed_fonts_rev=_f)
                            for m in members):
+                        # Pre-render rescue must cover every slice in a
+                        # global_seam group, not only rep_index (members[0]).
+                        for m in members:
+                            if m != rep_index:
+                                await asyncio.to_thread(self._ensure_objects, m)
+                                await asyncio.to_thread(self._recover_uncleaned_translated_regions, m)
                         await self._render_one(rep_index)
                         group_rendered = True
                     # Catch any individual member that still needs rendering (e.g. skipped-object or overset restore).
@@ -771,20 +777,29 @@ class AIModeRenderingMixin:
             sub = rescue_mask[ry1:ry2, rx1:rx2]
             grown = cv2.dilate((fg_mask.astype(np.uint8) * 255), dilate_k)
             bm = obj.get("bubble_mask")
-            bm_bbox = bm.get("bbox") if isinstance(bm, dict) and bm.get("kind") == "bubble" else None
-            if isinstance(bm_bbox, (list, tuple)) and len(bm_bbox) == 4:
-                try:
-                    bx1, by1, bx2, by2 = (int(v) for v in bm_bbox)
-                    pad = 4
-                    local_y, local_x = np.ogrid[ry1:ry2, rx1:rx2]
-                    inside_bubble = (
-                        (local_x >= bx1 + pad) & (local_x < bx2 - pad)
-                        & (local_y >= by1 + pad) & (local_y < by2 - pad)
-                    )
-                    if np.any(inside_bubble):
-                        grown = np.where(inside_bubble, grown, 0)
-                except (TypeError, ValueError):
-                    pass
+            if isinstance(bm, dict) and bm.get("kind") == "bubble":
+                from app.detector.mask_builder import _bubble_interior_masks
+
+                pair = _bubble_interior_masks((h, w), bm)
+                if pair is not None:
+                    safe_sub = pair[0][ry1:ry2, rx1:rx2]
+                    if np.any(safe_sub):
+                        grown = np.where(safe_sub, grown, 0)
+                else:
+                    bm_bbox = bm.get("bbox")
+                    if isinstance(bm_bbox, (list, tuple)) and len(bm_bbox) == 4:
+                        try:
+                            bx1, by1, bx2, by2 = (int(v) for v in bm_bbox)
+                            pad = 4
+                            local_y, local_x = np.ogrid[ry1:ry2, rx1:rx2]
+                            inside_bubble = (
+                                (local_x >= bx1 + pad) & (local_x < bx2 - pad)
+                                & (local_y >= by1 + pad) & (local_y < by2 - pad)
+                            )
+                            if np.any(inside_bubble):
+                                grown = np.where(inside_bubble, grown, 0)
+                        except (TypeError, ValueError):
+                            pass
             rescue_mask[ry1:ry2, rx1:rx2] = np.maximum(sub, grown)
 
         if int(np.count_nonzero(rescue_mask > 0)) < 24:
@@ -837,11 +852,12 @@ class AIModeRenderingMixin:
         page["rescue_clean_digest"] = after_digest
         try:
             import app.manifest_utils as _mu
+            from app.locks import get_page_lock
 
             lock_fn = _mu.get_manifest_lock if _mu.get_manifest_lock is not get_manifest_lock else _j("get_manifest_lock", get_manifest_lock)
             load_fn = _mu.load_manifest_raw if _mu.load_manifest_raw is not load_manifest_raw else _j("load_manifest_raw", load_manifest_raw)
             save_fn = _mu.save_manifest_raw if _mu.save_manifest_raw is not save_manifest_raw else _j("save_manifest_raw", save_manifest_raw)
-            with lock_fn(chapter_id):
+            with get_page_lock(chapter_id, page_index), lock_fn(chapter_id):
                 cur = load_fn(chapter_id)
                 cur_page = (cur.get("pages") or [])[page_index]
                 cur_clean = read_image(clean_path)
@@ -850,8 +866,9 @@ class AIModeRenderingMixin:
                 cur_page["rescue_attempted"] = True
                 cur_page["rescue_clean_digest"] = after_digest
                 save_fn(chapter_id, cur)
-        except Exception:
-            pass
+        except Exception as exc:
+            from app.logging_config import logger
+            logger.warning("Pre-render rescue manifest update failed on p{}: {}", page_index + 1, exc)
 
     async def _render_one(self, page_index: int) -> None:
         from app.routers.export import _render_request_from_page
@@ -1041,6 +1058,8 @@ class AIModeRenderingMixin:
                 latest_manifest = _j("load_manifest_raw", load_manifest_raw)(chapter_id)
                 if blockers:
                     latest_manifest["finish_blockers"] = blockers
+                else:
+                    latest_manifest.pop("finish_blockers", None)
                 latest_manifest["workflow"] = {"stage": "review", "page_index": 0}
                 record_chapter_coverage(latest_manifest, self.report)
                 _j("save_manifest_raw", save_manifest_raw)(chapter_id, latest_manifest)

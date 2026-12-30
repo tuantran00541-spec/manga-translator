@@ -412,18 +412,28 @@ def _border_ink_components(gray: np.ndarray, region: np.ndarray, letters: np.nda
     protected = np.zeros(gray.shape[:2], dtype=bool)
     if not np.any(region):
         return protected
-    ys, xs = np.nonzero(region)
     margin = 16
-    cy1 = max(0, int(ys.min()) - margin)
-    cy2 = min(gray.shape[0], int(ys.max()) + margin + 1)
-    cx1 = max(0, int(xs.min()) - margin)
-    cx2 = min(gray.shape[1], int(xs.max()) + margin + 1)
-    gray = gray[cy1:cy2, cx1:cx2]
-    region = region[cy1:cy2, cx1:cx2]
-    if letters is not None:
-        letters = letters[cy1:cy2, cx1:cx2]
-    protected_c = _border_ink_components_cropped(gray, region, letters)
-    protected[cy1:cy2, cx1:cx2] = protected_c
+    # Process each connected component of rect_region independently so
+    # disjoint boxes (e.g. a white dialogue bubble and a dark SFX box on
+    # the same page) each compute their own local background median/polarity.
+    n_cc, cc_labels, cc_stats, _ = cv2.connectedComponentsWithStats(
+        region.astype(np.uint8), connectivity=8
+    )
+    h_img, w_img = gray.shape[:2]
+    for cid in range(1, n_cc):
+        bx, by, bw, bh, area = (int(v) for v in cc_stats[cid])
+        if area < 64:
+            continue
+        cy1 = max(0, by - margin)
+        cy2 = min(h_img, by + bh + margin)
+        cx1 = max(0, bx - margin)
+        cx2 = min(w_img, bx + bw + margin)
+        sub_region = cc_labels[cy1:cy2, cx1:cx2] == cid
+        sub_letters = letters[cy1:cy2, cx1:cx2] if letters is not None else None
+        protected_c = _border_ink_components_cropped(
+            gray[cy1:cy2, cx1:cx2], sub_region, sub_letters
+        )
+        protected[cy1:cy2, cx1:cx2] |= protected_c
     return protected
 
 

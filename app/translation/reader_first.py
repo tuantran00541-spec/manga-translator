@@ -404,7 +404,12 @@ def enforce_glossary_diacritics(text: str, source: str, glossary: dict[str, str]
     return out
 
 
-def _translation_needs_repair(text: str, source: str, target_lang: str = "vi") -> bool:
+def _translation_needs_repair(
+    text: str,
+    source: str,
+    target_lang: str = "vi",
+    allowed_terms: set[str] | frozenset[str] | None = None,
+) -> bool:
     """Leak/truncation guard Reader-First lacked (waterfall has L5 QA).
 
     Asura ch4 p60: source 27 words, translation 10 words mixing
@@ -416,7 +421,7 @@ def _translation_needs_repair(text: str, source: str, target_lang: str = "vi") -
         return False
     from app.translation.vision import is_untranslated_leak
 
-    if is_untranslated_leak(value, src, target_lang=target_lang):
+    if is_untranslated_leak(value, src, target_lang=target_lang, allowed_terms=allowed_terms):
         return True
     src_words = re.findall(r"[^\W_]+", src, flags=re.UNICODE)
     out_words = re.findall(r"[^\W_]+", value, flags=re.UNICODE)
@@ -1219,11 +1224,23 @@ class ReaderFirstClient(WaterfallSessionClient):
         # mixed-language or truncated line used to render as-is
         # (Asura ch4 p60, ch2 p102). One bounded retry for bad ids only.
         _parsed_now = _parse_translations(out_dict)
+        _allowed_terms: set[str] = set()
+        for _d in (known_glossary, known_characters):
+            if isinstance(_d, dict):
+                for _k, _v in _d.items():
+                    if str(_k or "").strip():
+                        _allowed_terms.add(str(_k).strip())
+                    if str(_v or "").strip():
+                        _allowed_terms.add(str(_v).strip())
         _bad_lines = [
             line for line in chunk
             if line.get("id") in _parsed_now
             and _translation_needs_repair(
-                _parsed_now[line["id"]], str(line.get("src") or ""), self.target_lang)
+                _parsed_now[line["id"]],
+                str(line.get("src") or ""),
+                self.target_lang,
+                allowed_terms=_allowed_terms or None,
+            )
         ]
         if _bad_lines:
             _bad_ids = [line["id"] for line in _bad_lines]
@@ -1251,7 +1268,9 @@ class ReaderFirstClient(WaterfallSessionClient):
                     if seq in _bad_ids and not _translation_needs_repair(
                         text,
                         str(next((l.get("src") for l in _bad_lines if l["id"] == seq), "")),
-                        self.target_lang)
+                        self.target_lang,
+                        allowed_terms=_allowed_terms or None,
+                    )
                 }
                 if usage3:
                     _usages.append(usage3)
@@ -1804,8 +1823,9 @@ class ReaderFirstClient(WaterfallSessionClient):
                 getattr(it, "verified_balloon", False)
                 or getattr(it, "container_hint", "") in ("bubble", "spiky")
             )
-            _compact_src = re.sub(r"\s+", "", str(it.raw_text or "").strip())
-            _is_wm = bool(_compact_src and len(_compact_src) <= 64 and _WATERMARK_RE.search(_compact_src))
+            from app.region_policy import is_non_story_credit_text
+
+            _is_wm = is_non_story_credit_text(str(it.raw_text or ""))
             # A readable sentence tagged skip is dialogue until proven
             # otherwise, bubble evidence or not: gating on _is_bubble made
             # skip terminal and the clean step erased the line into a
@@ -2029,13 +2049,24 @@ class ReaderFirstClient(WaterfallSessionClient):
 
             if _tcache is not None:
                 try:
+                    _cache_allowed: set[str] = set()
+                    for _d in (known_glossary, known_characters):
+                        if isinstance(_d, dict):
+                            for _k, _v in _d.items():
+                                if str(_k or "").strip():
+                                    _cache_allowed.add(str(_k).strip())
+                                if str(_v or "").strip():
+                                    _cache_allowed.add(str(_v).strip())
                     for line in script_lines:
                         seq = line["id"]
                         if seq in trans_by_id:
                             continue
                         hit = _tcache.get(_p2_line_keys[seq])
                         if hit is not None and not _translation_needs_repair(
-                                hit["translation"], str(line.get("src") or ""), self.target_lang):
+                                hit["translation"],
+                                str(line.get("src") or ""),
+                                self.target_lang,
+                                allowed_terms=_cache_allowed or None):
                             trans_by_id[seq] = hit["translation"]
                             route = hit.get("route")
                             if isinstance(route, dict) and route.get("model"):

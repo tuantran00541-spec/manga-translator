@@ -20,9 +20,10 @@ _ROOT_KIND = {
     "content_heavy_zero_box": "coverage_unchecked",
     "chapter_coverage_unchecked": "coverage_unchecked",
     "process_required": "page_not_processed",
-    "uncleaned_source_box": "page_not_processed",
+    "translation_language_unreviewed": "translation_language",
     # Render-layout issue types that finish records as render_fit
     # (manifest_utils.RENDER_FIT_FAILURE_GUARDS): same root, two views.
+    "uncleaned_source_box": "render_fit",
     "balloon_overset": "render_fit",
     "placement_overset": "render_fit",
     "below_readable_floor": "render_fit",

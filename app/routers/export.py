@@ -396,9 +396,15 @@ def _snapshot_export_inputs(chapter_id: str, force: bool = False) -> list[dict]:
         if conflicts and not force:
             raise HTTPException(409, {"code": "render_incomplete", "blocker_count": len(conflicts), "reviews": conflicts[:20]})
         # I-J1/I-R3: stale renders and recorded fit blockers forbid export.
+        # Policy-only items (title_policy_pending) stay visible in reports
+        # without blocking export (aligned with blocker_ledger).
+        from app.blocker_ledger import _POLICY_KINDS
         from app.manifest_utils import finish_blockers as _finish_blockers
 
-        gate_blockers = _finish_blockers(manifest)
+        gate_blockers = [
+            b for b in _finish_blockers(manifest)
+            if not (isinstance(b, dict) and str(b.get("kind") or "") in _POLICY_KINDS)
+        ]
         if gate_blockers and not force:
             raise HTTPException(409, {
                 "code": "finish_blocked",

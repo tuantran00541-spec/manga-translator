@@ -46,32 +46,37 @@ class AIModeSeamsMixin:
                             continue
                         if obj.get("seam_repaint_done") or obj.get("seam_repaint_pending"):
                             continue
-                        # Queue the overlap box rect (where the duplicated
-                        # ink sits), not the mirror region: sync may have
-                        # expanded the region to the owner's full bubble.
-                        region = obj.get("region")
+                        # Queue EVERY overlap source box rect (where duplicated
+                        # ink sits), falling back to the mirror region only when
+                        # no matching source_box exists.
+                        boxes_by_id = {
+                            str(b.get("id")): b for b in page.get("boxes") or []
+                            if isinstance(b, dict) and b.get("id")
+                        }
                         source_boxes = obj.get("source_boxes") or []
-                        if source_boxes:
-                            box = next(
-                                (b for b in page.get("boxes") or []
-                                 if isinstance(b, dict)
-                                 and str(b.get("id")) == str(source_boxes[0])),
-                                None,
-                            )
-                            if box is not None:
-                                region = box
-                        if not isinstance(region, dict):
-                            continue
-                        try:
-                            rect = [int(region[k]) for k in ("x1", "y1", "x2", "y2")]
-                        except (KeyError, TypeError, ValueError):
-                            continue
-                        if rect[2] <= rect[0] or rect[3] <= rect[1]:
-                            continue
-                        obj["seam_repaint_pending"] = True
-                        if rect not in pending:
-                            pending.append(rect)
-                        changed = True
+                        targets = [
+                            boxes_by_id[str(sb)]
+                            for sb in source_boxes
+                            if str(sb) in boxes_by_id
+                        ]
+                        if not targets and isinstance(obj.get("region"), dict):
+                            targets = [obj["region"]]
+                        queued_any = False
+                        for region in targets:
+                            if not isinstance(region, dict):
+                                continue
+                            try:
+                                rect = [int(region[k]) for k in ("x1", "y1", "x2", "y2")]
+                            except (KeyError, TypeError, ValueError):
+                                continue
+                            if rect[2] <= rect[0] or rect[3] <= rect[1]:
+                                continue
+                            if rect not in pending:
+                                pending.append(rect)
+                            queued_any = True
+                        if queued_any:
+                            obj["seam_repaint_pending"] = True
+                            changed = True
                     if not pending:
                         page.pop("seam_mirror_repaint_pending", None)
                 if changed:

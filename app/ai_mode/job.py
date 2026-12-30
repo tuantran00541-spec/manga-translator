@@ -699,12 +699,25 @@ class AIModeRunner(ChapterFlowMixin, AIModeSeamsMixin, AIModeRenderingMixin):
                         **dict(zip(coord_keys, map(int, rect))),
                         "reason": "post_repaint_residue",
                     }
+                compared_box_ids = {
+                    str(b.get("id"))
+                    for b in page.get("boxes") or []
+                    if isinstance(b, dict) and b.get("id")
+                    and tuple(int(b.get(k, -1)) for k in coord_keys) in compared
+                }
                 for region in page.get("residue_regions") or []:
                     coords = tuple(region.get(k) for k in coord_keys)
+                    reason = str(region.get("reason") or "")
+                    if reason == "retained_source_ink_outside_box" and evidence["residue_checked"]:
+                        # verify_cleanup already re-evaluated the annulus for
+                        # every compared box; do not lock stale outside_box
+                        # entries forever once repainted clean.
+                        if coords in checked or str(region.get("box_id") or "") in compared_box_ids:
+                            continue
                     if (
                         coords not in checked
                         or not evidence["residue_checked"]
-                        or (region.get("reason") == "retained_source_ink" and coords not in compared)
+                        or (reason == "retained_source_ink" and coords not in compared)
                     ):
                         remaining[coords] = region
                 for region in evidence["residue_regions"]:
@@ -736,11 +749,20 @@ def report_has_blockers(report: dict) -> bool:
     so translate_out_of_budget / chapter_budget_exceeded alone must not
     flip a clean chapter to completed_with_blockers -- real damage from
     running out of budget already surfaces as editorial/translate errors.
+    Policy-pending items (title_policy_pending) and local-QC queues
+    (chapter_local_qc_pending) are tracked separately in blocker_ledger
+    and never inflate hard blocker status.
     """
+    from app.blocker_ledger import _POLICY_KINDS
+
     waterfall = report.get("waterfall") if isinstance(report.get("waterfall"), dict) else {}
+    hard_finish = [
+        b for b in (report.get("finish_blockers") or [])
+        if not (isinstance(b, dict) and str(b.get("kind") or "") in _POLICY_KINDS)
+    ]
     return bool(
         report.get("editorial_blockers")
-        or report.get("finish_blockers")
+        or hard_finish
         or report.get("render_fit_blockers")
         or report.get("render_layout_blockers")
         or report.get("translate_errors")
@@ -752,7 +774,6 @@ def report_has_blockers(report: dict) -> bool:
         or report.get("chapter_billing_blocker")
         or report.get("chapter_unchecked_slices")
         or report.get("chapter_recovery_pending")
-        or report.get("chapter_local_qc_pending")
     )
 
 

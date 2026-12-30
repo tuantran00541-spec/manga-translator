@@ -462,38 +462,16 @@ def verify_cleanup(page: dict, raw: np.ndarray, clean: np.ndarray, preserve_regi
         if seed is None or seed.shape != (y2-y1, x2-x1):
             continue
         before, after = raw[y1:y2, x1:x2], clean[y1:y2, x1:x2]
-        selected = seed > 0
-        raw_gray = cv2.cvtColor(before, cv2.COLOR_BGR2GRAY)
-        raw_std = float(raw_gray.std())
+        raw_gray_box = cv2.cvtColor(before, cv2.COLOR_BGR2GRAY)
+        raw_std = float(raw_gray_box.std())
         if raw_std < 8.0:
             continue
-        # Letters masks can miss large strokes (8-37% coverage in D4 audits); expand slightly onto nearby foreground ink.
-        if raw_std >= 12.0:
-            from app.render.source_size import _foreground_ink
-
-            fg_ink = _foreground_ink(raw_gray) > 0
-            halo = cv2.dilate(selected.astype(np.uint8) * 255, np.ones((7, 7), np.uint8)) > 0
-            fg_near_seed = fg_ink & halo
-            fg_count = int(np.count_nonzero(fg_near_seed))
-            seed_count = int(np.count_nonzero(selected))
-            if fg_count >= 16 and seed_count < 0.45 * fg_count:
-                selected = selected | fg_near_seed
-        _clear_preserve_regions(selected, x1, y1, preserve_regions)
-        sel_count = int(np.count_nonzero(selected))
-        if sel_count < 8:
+        seed_only = _clear_preserve_regions(seed > 0, x1, y1, preserve_regions)
+        if int(np.count_nonzero(seed_only)) < 8:
             continue
         checked.add((x1, y1, x2, y2))
         delta = np.max(np.abs(before.astype(np.int16) - after.astype(np.int16)), axis=2)
-        # Ink persistence, not pixel identity: LaMa can repaint a stroke
-        # slightly differently while the glyph stays readable, and the
-        # fg-expanded selection dilutes the retained fraction with halo
-        # pixels that did change. Judge the letters seed itself: seed
-        # pixels that were dark ink in raw and are still dark in clean.
-        # (Delta-based fractions score ~0.3-0.5 even for erased glyphs:
-        # letters masks carry light anti-aliased edge pixels.)
-        raw_gray_box = cv2.cvtColor(before, cv2.COLOR_BGR2GRAY)
         clean_gray_box = cv2.cvtColor(after, cv2.COLOR_BGR2GRAY)
-        seed_only = _clear_preserve_regions(seed > 0, x1, y1, preserve_regions)
         # Background tone from OUTSIDE the seed (bug13): the whole-crop
         # median is polluted by the letter ink itself when the seed covers
         # much of the box, shifting raw_bg toward ink and hiding retained
@@ -660,7 +638,11 @@ def verify_cleanup(page: dict, raw: np.ndarray, clean: np.ndarray, preserve_regi
             #     not this box's continuation (ch5 p072: keep inside the
             #     neighbour box above).
             for _other in page.get("boxes") or []:
-                if _other is box or _other.get("id") == box.get("id"):
+                if (
+                    _other is box
+                    or _other.get("id") == box.get("id")
+                    or _other.get("removed")
+                ):
                     continue
                 _ix1 = max(_sl[1].start, int(_other.get("x1", 0)))
                 _iy1 = max(_sl[0].start, int(_other.get("y1", 0)))
@@ -672,17 +654,17 @@ def verify_cleanup(page: dict, raw: np.ndarray, clean: np.ndarray, preserve_regi
             _retained_out = int(np.count_nonzero(_keep))
             _edge_px = int(np.count_nonzero(_keep & _edge))
             # (3) Continuity across the cut: most edge lines of the
-            #     outside ink must line up with seed-ink lines just
-            #     inside the edge. Art/rim crossing the annulus does
-            #     not (ch5 overlap 0.000-0.375 on the false entries).
+            #     outside ink must line up with seed-ink lines inside the
+            #     same _band_px (24px) strip that triggered the annulus
+            #     (murim3 letters stop 15px short of the cut).
             if _side in ("right", "left"):
-                _seed_edge = raw_ink[:, -8:] if _side == "right" else raw_ink[:, :8]
+                _seed_edge = raw_ink[:, -_band_px:] if _side == "right" else raw_ink[:, :_band_px]
                 _seed_lines = set(np.nonzero(_seed_edge.any(axis=1))[0].tolist())
                 _keep_lines = set(
                     (np.nonzero((_keep & _edge).any(axis=1))[0]
                      + _sl[0].start - y1).tolist())
             else:
-                _seed_edge = raw_ink[-8:, :] if _side == "bottom" else raw_ink[:8, :]
+                _seed_edge = raw_ink[-_band_px:, :] if _side == "bottom" else raw_ink[:_band_px, :]
                 _seed_lines = set(np.nonzero(_seed_edge.any(axis=0))[0].tolist())
                 _keep_lines = set(
                     (np.nonzero((_keep & _edge).any(axis=0))[0]

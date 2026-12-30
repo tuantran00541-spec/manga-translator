@@ -47,12 +47,9 @@ def chapter_request_limit(slice_count: int, planned_batches: int) -> int:
 
 
 def _is_scanlator_watermark(text: str) -> bool:
-    from app.translation.waterfall_session import _WATERMARK_RE
+    from app.region_policy import is_non_story_credit_text
 
-    compact = re.sub(r"\s+", "", str(text or "").strip())
-    if not compact or len(compact) > 64:
-        return False
-    return bool(_WATERMARK_RE.search(compact))
+    return is_non_story_credit_text(text)
 
 
 def _hallucination_or_watermark_reason(
@@ -290,8 +287,6 @@ def _collect_pass1_skip_and_preserve(items, objs_by_page, pending_set):
 
         if kind in ("skip", "sfx", "title") and is_non_story_credit_text(it.raw_text):
             preserve = skip = True
-        elif _is_scanlator_watermark(it.raw_text):
-            continue
         elif obj.get("i_t3_skipped_ink"):
             continue
         elif has_bubble_evidence(obj):
@@ -310,7 +305,7 @@ def _collect_pass1_skip_and_preserve(items, objs_by_page, pending_set):
             cur_vk = str(obj.get("vision_kind") or "").strip().lower()
             is_dialogue_kind = cur_vk in ("speech", "dialogue", "narration", "system", "ui")
             has_ink = has_source_ink(obj, it.raw_text)
-            if has_ink and not is_dialogue_kind:
+            if has_ink or is_dialogue_kind:
                 continue
             preserve = skip = True
         else:
