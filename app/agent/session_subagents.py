@@ -704,6 +704,9 @@ class AgentSubagentsMixin:
             self.emit("notice", text=f"Đã chặn {call['name']}: lặp {DOOM_LOOP} lần cùng tham số.")
             return (f"Blocked: you made this exact {call['name']} call {DOOM_LOOP} times in a row. "
                     "Change your approach or ask the user."), False
+        test_block = self._test_block_reason(call)
+        if test_block:
+            return test_block, False
         verdict = rules.check(self.rules, call["name"], call["args"], self._rel) if isinstance(call["args"], dict) else None
         if verdict == "deny":
             return f"Denied by a permission rule for {call['name']}. Do not retry it; use another way or ask the user.", False
@@ -851,6 +854,43 @@ class AgentSubagentsMixin:
             if notes:
                 output = f"{output}\n{notes}"
         return output, ok
+
+    def _test_block_reason(self, call: dict) -> str:
+        root = self._root()
+        allowed = getattr(root, "test_allowed", None)
+        blocked = list(getattr(root, "test_blocked", None) or [])
+        if allowed is None and not blocked:
+            return ""
+        tool_name = str(call.get("name") or "").strip().lower()
+        args = call.get("args") if isinstance(call.get("args"), dict) else {}
+        if allowed is not None and tool_name not in allowed:
+            allow_txt = ", ".join(allowed) if allowed else "none (text-only)"
+            return (f"Blocked by /test all [{', '.join(allowed)}]: {tool_name} is not allowed "
+                    f"(only allowed: {allow_txt}). Do not call it.")
+        if tool_name in blocked:
+            return (f"Blocked by /test (-{tool_name}): do not call {tool_name}. "
+                    "Complete the quick test directly without blocked tools.")
+        if tool_name == "run_command":
+            cmd = str(args.get("command") or "")
+            for item in blocked:
+                if re.search(rf"(?<![A-Za-z0-9_]){re.escape(item)}(?![A-Za-z0-9_])", cmd, re.I):
+                    return (f"Blocked by /test (-{item}): command {item!r} is disabled in /test mode. "
+                            "Do not run it; continue the direct test without it.")
+        elif tool_name in ("create", "branch"):
+            chunks = [str(args.get("code") or ""), str(args.get("check") or "")]
+            branches = args.get("branches")
+            if isinstance(branches, dict):
+                chunks.extend(str(v) for v in branches.values())
+            blob = "\n".join(chunks)
+            for item in blocked:
+                if re.search(rf"(?<![A-Za-z0-9_]){re.escape(item)}(?![A-Za-z0-9_])", blob, re.I):
+                    return (f"Blocked by /test (-{item}): {item!r} is disabled in /test mode. "
+                            "Do not invoke it from create/branch.")
+        elif tool_name == "read" and "web" in blocked:
+            q = str(args.get("q") or "").strip().lower()
+            if q.startswith(("web ", "http://", "https://")):
+                return "Blocked by /test (-web): web reading is disabled in /test mode."
+        return ""
 
     def _offload(self, call: dict, output: str) -> str:
         if len(output) <= OFFLOAD_AT:

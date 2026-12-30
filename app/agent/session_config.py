@@ -605,6 +605,7 @@ BUILTIN_COMMANDS = {
     "intent": "Xem bản agent hình dung yêu cầu hiện tại (intent.md), viết tự động khi chuỗi đầu tiên của yêu cầu chạy",
     "translator": "Bật/tắt chế độ chỉ điều khiển app Manga Translator: /translator [on|off]",
     "persistent": "Tự kiểm tra lại sau khi báo xong, sửa lỗi và chạy lại tới khi có bằng chứng đạt: /persistent on|off|toggle|status",
+    "test": "Giới hạn tool khi test nhanh: /test all [read, browser] (chỉ cho phép các tool trong ngoặc) | -pytest, git | off",
 }
 PERSISTENT_VERDICT = re.compile(r"^PERSISTENT_VERDICT:\s*(PASS|BLOCKED)\b[ \t]*(.*)$", re.M)
 PERSISTENT_VERIFY = """[Persistent mode — verify round {round}/{max_rounds}] Your previous reply claimed the request below is done. Do not trust that claim: re-check it against reality now.

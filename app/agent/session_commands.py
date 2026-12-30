@@ -225,7 +225,7 @@ class AgentCommandsMixin:
                     "text_tools": self.text_tools, "usage": dict(self.usage), "stats": self._stats(), "live": self._live_view(),
                     "pending": self.pending, "todos": self.todos, "key_prompt": self.key_prompt, "keys": len(self.api_keys),
                     "effort": self.effort, "access_mode": getattr(self, "access_mode", "workspace_write"), "goal": self.goal and self.goal["text"],
-                    "persistent_mode": bool(getattr(self, "persistent_mode", False)), "persistent": dict(getattr(self, "persistent_state", {}) or {}), "queued": len(self.queue),
+                    "persistent_mode": bool(getattr(self, "persistent_mode", False)), "persistent": dict(getattr(self, "persistent_state", {}) or {}), "test_allowed": list(self.test_allowed) if getattr(self, "test_allowed", None) is not None else None, "test_blocked": list(getattr(self, "test_blocked", []) or []), "queued": len(self.queue),
                     "rate_limited": dict(self.rate_limited), "info_rev": digest,
                     "session_md": self.session_md.status() if getattr(self, "session_md", None) is not None else None,
                     "events": [e for e in self.events if e["seq"] > after]}
@@ -285,6 +285,8 @@ class AgentCommandsMixin:
                 "text_tools": self.text_tools, "effort": self.effort, "access_mode": getattr(self, "access_mode", "workspace_write"), "goal": self.goal, "active_skills": self.active_skills, "schedules": self.schedules, "compact_at": self.compact_at,
                 "translator_mode": bool(getattr(self, "translator_mode", False)),
                 "persistent_mode": bool(getattr(self, "persistent_mode", False)), "persistent_state": dict(getattr(self, "persistent_state", {}) or {}),
+                "test_allowed": list(self.test_allowed) if getattr(self, "test_allowed", None) is not None else None,
+                "test_blocked": list(getattr(self, "test_blocked", []) or []),
                 "cache_requests": getattr(self, "cache_requests", []),
                 "session_md": self.session_md.status() if getattr(self, "session_md", None) is not None else None,
                 "history": [{k: v for k, v in h.items() if k != "images"} for h in self.history], "events": self.events,
@@ -341,6 +343,12 @@ class AgentCommandsMixin:
             # A resumed session is not mid-verify: the gate re-arms on the
             # next final instead of trusting a stale awaiting flag.
             self.persistent_state["status"] = "idle" if self.persistent_mode else "off"
+        if isinstance(data.get("test_allowed"), list):
+            self.test_allowed = [str(x).strip().lower() for x in data["test_allowed"] if isinstance(x, str) and x.strip()][:40]
+        else:
+            self.test_allowed = None
+        if isinstance(data.get("test_blocked"), list):
+            self.test_blocked = [str(x).strip().lower() for x in data["test_blocked"] if isinstance(x, str) and x.strip()][:40]
         if isinstance(data.get("active_skills"), list):
             self.active_skills = [n for n in data["active_skills"] if isinstance(n, str) and n in self.skills]
         goal = data.get("goal")
@@ -419,6 +427,93 @@ class AgentCommandsMixin:
                 + (f" — {state['reason']}" if state.get("reason") else "")
                 + ".\nDùng `/persistent on`, `/persistent off`, `/persistent toggle`, hoặc `/persistent status`.")
 
+    def _test_status_text(self) -> str:
+        allowed = getattr(self, "test_allowed", None)
+        blocked = list(getattr(self, "test_blocked", []) or [])
+        if allowed is None and not blocked:
+            return ("`/test` đang **tắt** (không giới hạn tool/lệnh nào).\n"
+                    "Dùng `/test all [read, browser]` để chặn hết chỉ giữ tool trong ngoặc, "
+                    "`/test -pytest, git` để chặn thêm lệnh, hoặc `/test off` để tắt.")
+        parts = []
+        if allowed is not None:
+            if allowed:
+                parts.append("chỉ cho phép: " + ", ".join(f"`{x}`" for x in allowed) + " (chặn toàn bộ tool khác)")
+            else:
+                parts.append("chặn **toàn bộ** tool (chỉ trả lời chữ)")
+        if blocked:
+            parts.append("chặn thêm: " + ", ".join(f"`{x}`" for x in blocked))
+        return ("`/test` đang **bật** — " + "; ".join(parts) + ".\n"
+                "Dùng `/test all [read, browser]` để đổi danh sách, hoặc `/test off` để tắt.")
+
+    def _apply_test_command(self, args: str) -> dict:
+        raw = args.strip()
+        low = raw.lower()
+        if low in ("", "status", "trang-thai", "trạng-thái"):
+            return {"message": self._test_status_text()}
+        if low in ("off", "clear", "reset", "0", "false", "tat", "tắt"):
+            self.test_allowed = None
+            self.test_blocked = []
+            self.save()
+            return {"message": "Đã tắt `/test` — mở lại toàn bộ lệnh và tool."}
+        aliases = {"plan": "todo_write", "todo": "todo_write", "todos": "todo_write",
+                   "shell": "run_command", "cmd": "run_command", "bash": "run_command"}
+        m_all = re.match(r"^(?:all\s*)?\[([^\]]*)\](?:\s+(.*))?$", raw, re.I | re.S)
+        if m_all:
+            inner = m_all.group(1).strip()
+            trailing = (m_all.group(2) or "").strip()
+            items: list[str] = []
+            for tok in [t.strip() for t in re.split(r"[\s,;]+", inner) if t.strip()]:
+                name = aliases.get(tok.lower(), tok.lower())
+                if not re.fullmatch(r"[a-z0-9_.:/-]{1,48}", name):
+                    raise RuntimeError(f"Tên tool không hợp lệ trong /test all [...]: {tok!r}")
+                if name not in items:
+                    items.append(name)
+            self.test_allowed = items[:40]
+            self.test_blocked = []
+            self.save()
+            if trailing:
+                self.send(trailing)
+                return {"sent": True}
+            return {"message": self._test_status_text()}
+        if low in ("on", "1", "true", "bat", "bật"):
+            cur = list(getattr(self, "test_blocked", []) or [])
+            for item in ("pytest", "git", "todo_write"):
+                if item not in cur:
+                    cur.append(item)
+            self.test_blocked = cur[:40]
+            self.save()
+            return {"message": self._test_status_text()}
+        tokens = [t.strip() for t in re.split(r"[\s,;]+", raw) if t.strip()]
+        cur = list(getattr(self, "test_blocked", []) or [])
+        mode = "-"
+        changed = False
+        for tok in tokens:
+            if tok in ("-", "+"):
+                mode = tok
+                continue
+            if tok[0] in ("-", "+"):
+                mode = tok[0]
+                name = tok[1:].strip().lower()
+            else:
+                name = tok.lower()
+            if not name:
+                continue
+            name = aliases.get(name, name)
+            if not re.fullmatch(r"[a-z0-9_.:/-]{1,48}", name):
+                raise RuntimeError(f"Tên mục không hợp lệ trong /test: {tok!r}")
+            if mode == "+":
+                if name in cur:
+                    cur.remove(name)
+                    changed = True
+            else:
+                if name not in cur:
+                    cur.append(name)
+                    changed = True
+        self.test_blocked = cur[:40]
+        if changed or self.test_blocked:
+            self.save()
+        return {"message": self._test_status_text()}
+
     def _builtin_commands(self) -> dict[str, str]:
         return {k: v for k, v in BUILTIN_COMMANDS.items() if registry.COMMAND_GROUPS.get(k) not in self.disabled}
 
@@ -479,7 +574,16 @@ class AgentCommandsMixin:
                 mode_note = "\n\n[Access mode: Workspace Write — use read, write (file writes restricted to workspace), and run_command (runs in workspace cwd); create/branch/adopt are disabled.]"
             elif cur_mode == "full_access":
                 mode_note = "\n\n[Access mode: Full access — read/write/run allowed including paths outside the workspace.]"
-        self.history.append({"role": "user", "content": payload + mode_note, "from_user": True})
+        allowed = getattr(self, "test_allowed", None)
+        blocked = list(getattr(self, "test_blocked", []) or [])
+        test_parts = []
+        if allowed is not None:
+            test_parts.append(f"ONLY allowed tools: {', '.join(allowed)}" if allowed else "ALL tools blocked (text-only reply)")
+        if blocked:
+            test_parts.append(f"blocked: {', '.join(blocked)}")
+        test_note = (f"\n\n[/test active — {'; '.join(test_parts)}. "
+                     "Do NOT call disallowed tools/commands or write plans; run only the direct test asked and report concisely.]") if test_parts else ""
+        self.history.append({"role": "user", "content": payload + mode_note + test_note, "from_user": True})
         if getattr(self, "session_md", None) is not None:
             self._sync_session_md()
         threading.Thread(target=self._loop, name=f"agent-{self.id}", daemon=True).start()
@@ -623,6 +727,8 @@ class AgentCommandsMixin:
             return {"message": (
                 "Đã bật Persistent mode — sau khi model báo xong, harness ép vòng kiểm tra lại bằng tool, sửa lỗi và chạy lại tới khi có bằng chứng đạt hoặc blocker thật. Gõ `/persistent off` để tắt."
                 if nxt else "Đã tắt Persistent mode — model kết thúc như bình thường khi báo xong.")}
+        if name == "test":
+            return self._apply_test_command(args)
         if name == "translator":
             arg = args.strip().lower()
             cur = bool(getattr(self, "translator_mode", False))
@@ -677,15 +783,25 @@ class AgentCommandsMixin:
                     raise RuntimeError(str(exc)) from exc
                 self.save()
                 return {"message": msg + "\n\n" + self.session_md.status_card()}
-            # 4. Scan & compact: /md_compact scan [focus] (or custom focus text)
-            focus = rest if sub == "scan" else raw_arg
+            # 4. Scan & compact: /md_compact scan [full] [focus] (or custom focus text)
+            full_scan = False
+            if sub == "scan":
+                scan_parts = rest.split(None, 1)
+                if scan_parts and scan_parts[0].lower() == "full":
+                    full_scan = True
+                    focus = scan_parts[1].strip() if len(scan_parts) > 1 else ""
+                else:
+                    focus = rest
+            else:
+                focus = raw_arg
             with self._lock:
                 if self.status != "idle":
                     raise RuntimeError("The agent is still working")
                 self.status = "running"
             listing = self.session_md.listing()
-            threading.Thread(target=self._md_compact_job, args=(focus,), daemon=True).start()
-            return {"message": "Đang quét và nén session Markdown; segment gốc giữ nguyên…\n\n" + listing}
+            threading.Thread(target=self._md_compact_job, args=(focus, full_scan), daemon=True).start()
+            mode_txt = "quét lại toàn bộ" if full_scan else "nén cuốn chiếu (giữ compact cũ + segment mới)"
+            return {"message": f"Đang {mode_txt} session Markdown; segment gốc giữ nguyên…\n\n" + listing}
         if name == "compact" and args.split()[:1] == ["auto"]:
             return {"message": self._compact_auto(args.split()[1:])}
         if name == "compact":

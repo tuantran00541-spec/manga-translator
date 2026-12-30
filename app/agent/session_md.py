@@ -522,6 +522,36 @@ class SessionMarkdown:
             self._write_index()
             return [(path, path.read_text(encoding="utf-8", errors="replace")) for path in self._segments()]
 
+    def uncovered_segment_texts(self) -> list[tuple[Path, str]]:
+        with self._lock:
+            self._ensure_active()
+            self._write_index()
+            active_name = f"segment-{self._active_no:04d}.md"
+            return [
+                (path, path.read_text(encoding="utf-8", errors="replace"))
+                for path in self._segments()
+                if path.name == active_name or path.name not in self._compact_sources
+            ]
+
+    def latest_compact_text(self) -> tuple[str, str] | None:
+        with self._lock:
+            if not self._compact_name:
+                return None
+            path = self.root / self._compact_name
+            if not path.is_file():
+                return None
+            try:
+                return self._compact_name, path.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                return None
+
+    def has_deleted_sources(self) -> bool:
+        with self._lock:
+            existing = {p.name for p in self._segments()}
+            if any(name not in existing for name in self._compact_sources):
+                return True
+            return bool(self._meta and min(self._meta) > 1)
+
     @staticmethod
     def exact_references(texts: list[str], limit: int = 160) -> list[str]:
         found: list[str] = []
@@ -539,9 +569,10 @@ class SessionMarkdown:
                     return found
         return found
 
-    def write_compact(self, body: str, *, model: str, focus: str = "") -> Path:
+    def write_compact(self, body: str, *, model: str, focus: str = "",
+                      sources: list[tuple[Path, str]] | None = None, parent_compact: str = "") -> Path:
         with self._lock:
-            segments = self.segment_texts()
+            segments = self.segment_texts() if sources is None else list(sources)
             stamp = time.strftime("%Y%m%d-%H%M%S")
             name = f"compact-{stamp}.md"
             path = self.root / name
@@ -550,15 +581,27 @@ class SessionMarkdown:
                 name = f"compact-{stamp}-{counter}.md"
                 path = self.root / name
                 counter += 1
-            provenance = "\n".join(
-                f"| {p.name} | {word_count(t)} | `{_sha(t)}` |" for p, t in segments)
-            refs = self.exact_references([t for _, t in segments])
+            prov_rows: list[str] = []
+            parent_text = ""
+            if parent_compact:
+                ppath = self.root / parent_compact
+                if ppath.is_file():
+                    try:
+                        parent_text = ppath.read_text(encoding="utf-8", errors="replace")
+                    except OSError:
+                        parent_text = ""
+                prov_rows.append(f"| {parent_compact} (prior compact) | {word_count(parent_text)} | `{_sha(parent_text)}` |")
+            prov_rows.extend(f"| {p.name} | {word_count(t)} | `{_sha(t)}` |" for p, t in segments)
+            provenance = "\n".join(prov_rows)
+            ref_inputs = [t for _, t in segments] + ([parent_text] if parent_text else [])
+            refs = self.exact_references(ref_inputs)
             ref_text = "\n".join(f"- {line}" for line in refs) or "- (none extracted)"
             text = (
                 f"# Session {self.session_id} — compact derivative\n\n"
                 f"- Generated: {time.strftime('%Y-%m-%d %H:%M:%S %z')}\n"
                 f"- Model: {model}\n- Focus: {focus or '(none)'}\n"
-                "- Originals: sealed/active segment Markdown files below, unchanged.\n\n"
+                + (f"- Rolled up from: {parent_compact}\n" if parent_compact else "")
+                + "- Originals: sealed/active segment Markdown files below, unchanged.\n\n"
                 "## Provenance\n\n| Source | Words | SHA-256 |\n|---|---:|---|\n"
                 f"{provenance}\n\n## Compacted session\n\n{body.strip()}\n\n"
                 "## Exact references extracted deterministically\n\n"
@@ -566,6 +609,9 @@ class SessionMarkdown:
             )
             self._write_private(path, text)
             self._compact_name = name
-            self._compact_sources = {p.name for p, _ in segments}
+            if parent_compact:
+                self._compact_sources |= {p.name for p, _ in segments}
+            else:
+                self._compact_sources = {p.name for p, _ in segments}
             self._write_index()
             return path

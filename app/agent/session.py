@@ -157,6 +157,8 @@ class AgentSession(
         self._persistent_fingerprints: list[str] = []
         self._persistent_started = 0.0
         self._persistent_spent_start = 0
+        self.test_allowed: list[str] | None = None
+        self.test_blocked: list[str] = []
         self.active_skills: list[str] = []
         self._recent: list[str] = []
         self._approval_lock = threading.RLock()

@@ -778,7 +778,12 @@
   .agent-scroll-bottom:active:not(:disabled) { transform: translateX(-50%) scale(0.96) !important; }
   .agent-scroll-bottom svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
   .agent-todos { display: grid; gap: var(--space-2); padding: var(--space-3) var(--space-4); border: 1px solid var(--border-subtle); border-radius: var(--radius-container); background: var(--surface-quiet); font-size: var(--fs-small); }
+  .agent-todos.is-collapsed { gap: 0; padding: var(--space-2) var(--space-4); }
+  .agent-todos.is-collapsed ol { display: none; }
   .agent-todos-bar { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
+  .agent-todos-actions { display: inline-flex; align-items: center; gap: var(--space-2); }
+  .agent-todos-btn { display: inline-grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 1px solid transparent; border-radius: var(--radius-pill); background: transparent; color: var(--text-secondary); font-size: 13px; line-height: 1; cursor: pointer; transition: background var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard), border-color var(--motion-fast) var(--ease-standard); }
+  .agent-todos-btn:hover { background: var(--surface-hover, var(--surface-raised)); border-color: var(--border-subtle); color: var(--text-primary); }
   .agent-todos-head { font-size: var(--fs-small); font-weight: var(--fw-semibold); color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.04em; }
   .agent-todos-progress { appearance: none; width: 120px; height: 8px; border: 0; border-radius: var(--radius-pill); overflow: hidden; background: var(--surface-raised); accent-color: var(--text-primary); }
   .agent-todos-progress::-webkit-progress-bar { background: var(--surface-raised); border-radius: var(--radius-pill); }

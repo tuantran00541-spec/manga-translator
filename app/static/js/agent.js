@@ -43,6 +43,7 @@
     { name: "intent", description: "Xem bản agent hình dung yêu cầu hiện tại (intent.md), viết tự động khi chuỗi đầu tiên của yêu cầu chạy" },
     { name: "translator", description: "Bật/tắt chế độ chỉ điều khiển app Manga Translator: /translator [on|off]" },
     { name: "persistent", description: "Tự kiểm tra lại sau khi báo xong, sửa lỗi và chạy lại tới khi có bằng chứng đạt: /persistent on|off|toggle|status" },
+    { name: "test", description: "Giới hạn tool khi test nhanh: /test all [read, browser] (chỉ cho phép tool trong ngoặc) | -pytest, git | off" },
   ];
   let allSessions = [];
   let infoRev = "";
@@ -629,10 +630,24 @@
     return null;
   }
 
+  let todosCollapsed = false;
+  let todosDismissedSig = "";
+  let todosLastSig = "";
+
   function showTodos(items) {
     const list = items || [];
     const done = list.filter((i) => i.status === "completed").length;
-    $("agent-todos").hidden = !list.length || done === list.length;
+    const sig = list.map((i) => `${i.status}:${i.content}`).join("\n");
+    todosLastSig = sig;
+    if (sig && sig !== todosDismissedSig && todosDismissedSig) {
+      todosDismissedSig = "";
+    }
+    const box = $("agent-todos");
+    const shouldHide = !list.length || done === list.length || (sig && sig === todosDismissedSig);
+    box.hidden = shouldHide;
+    box.classList.toggle("is-collapsed", todosCollapsed);
+    const toggleBtn = $("agent-todos-toggle");
+    if (toggleBtn) toggleBtn.textContent = todosCollapsed ? "▸" : "▾";
     const head = $("agent-todos-head");
     if (head) head.textContent = `Tiến độ kế hoạch · ${done}/${list.length} hoàn tất`;
     const progress = $("agent-todos-progress");
@@ -642,6 +657,19 @@
     }
     $("agent-todo-list").replaceChildren(...list.map((item) => el("li", `agent-todo agent-todo-${item.status}`, item.content)));
   }
+
+  $("agent-todos-toggle")?.addEventListener("click", () => {
+    todosCollapsed = !todosCollapsed;
+    const box = $("agent-todos");
+    if (box) box.classList.toggle("is-collapsed", todosCollapsed);
+    const btn = $("agent-todos-toggle");
+    if (btn) btn.textContent = todosCollapsed ? "▸" : "▾";
+  });
+  $("agent-todos-close")?.addEventListener("click", () => {
+    todosDismissedSig = todosLastSig;
+    const box = $("agent-todos");
+    if (box) box.hidden = true;
+  });
 
   async function trust(path) {
     const sid = session?.id;
@@ -996,10 +1024,19 @@
         : p.status === "cancelled" ? "Persistent: đã dừng" : "Persistent: bật";
       bar.append(el("span", "agent-badge agent-badge-mode", label));
     }
+    if (Array.isArray(snap.test_allowed)) {
+      const lbl = snap.test_allowed.length ? `Test: [${snap.test_allowed.join(", ")}]` : "Test: [chặn hết]";
+      bar.append(el("span", "agent-badge agent-badge-mode", lbl));
+    }
+    if (Array.isArray(snap.test_blocked) && snap.test_blocked.length) {
+      bar.append(el("span", "agent-badge agent-badge-mode", `Test: -${snap.test_blocked.join(", -")}`));
+    }
     if (snap.text_tools) bar.append(el("span", "agent-badge", "Công cụ văn bản"));
 
     const statusSig = [state || "", snap.title || "", statsData.cost ?? "", snap.goal || "", snap.text_tools ? 1 : 0,
-      snap.persistent_mode ? `p:${snap.persistent?.status || ""}:${snap.persistent?.round || 0}` : ""].join("|");
+      snap.persistent_mode ? `p:${snap.persistent?.status || ""}:${snap.persistent?.round || 0}` : "",
+      Array.isArray(snap.test_allowed) ? `ta:${snap.test_allowed.join(",")}` : "",
+      Array.isArray(snap.test_blocked) && snap.test_blocked.length ? `t:${snap.test_blocked.join(",")}` : ""].join("|");
     if ($("agent-status").dataset.sig !== statusSig) {
       $("agent-status").dataset.sig = statusSig;
       $("agent-status").replaceChildren(bar);
