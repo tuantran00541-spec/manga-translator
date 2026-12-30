@@ -182,6 +182,22 @@ def is_untranslated_leak(
         if src_words and not _has_non_ascii_letter(src_norm):
             joined = " ".join(words)
             if joined == " ".join(src_words) and sum(len(w) for w in words) >= 3:
+                # Proper-name-only line (Academy ch5 p020: source
+                # '"ESMERALDA RISNERGER."', model returned the name in
+                # Titlecase): the correct rendering IS the name verbatim.
+                # Flagging it as a leak dropped the id after repair
+                # returned the same name, blanking a cleaned bubble.
+                # All-caps echoes (untranslated signs/sentences) and any
+                # known English word stay leaks.
+                raw_words = _letter_words(norm)
+                if (raw_words
+                        and all(w[:1].isupper() and w[1:].islower()
+                                for w in raw_words)
+                        and not any(w in _SINGLE_WORD_EN_LEAKS
+                                    or w in _ENGLISH_WORDS
+                                    or w in _ENGLISH_CONTENT_WORDS
+                                    for w in words)):
+                    return False
                 if len(words) >= 2 or words[0] in _SINGLE_WORD_EN_LEAKS or words[0] in _ENGLISH_WORDS or words[0] in _ENGLISH_CONTENT_WORDS:
                     return True
     return False

@@ -806,12 +806,24 @@ def render_text_objects(
                     and (source_boxes[sid].get("deferred_reason") or source_boxes[sid].get("safe_to_inpaint") is False)
                     for sid in src_ids
                 )
-                if has_deferred_box:
+                # SFX on art (Academy ch5 p059/p048/p071): the CTD letters
+                # mask can cover only a fragment of the Kiuyha box, so
+                # clean leaves the source glyphs essentially untouched
+                # while the box stays safe_to_inpaint=True — the deferred
+                # gate never fired and Vietnamese was drawn over Korean.
+                # Judge SFX over the whole box (letter_bounds is the
+                # fragment) with a looser mean-diff bound: clean that
+                # actually erased glyphs moves the mean far more
+                # (ch5 cleaned SFX mean_diff 16.9-28.4 vs uncleaned
+                # 0.1-8.1 at retained ratio >= 0.75).
+                is_sfx_role = role_key == "sfx"
+                if has_deferred_box or is_sfx_role:
                     raw_src = source_image_loader()
                     if raw_src is not None and raw_src.size == clean.size:
                         from app.inpaint.cleanup_verification import retained_source_ink_stats
 
-                        check_rect = style.get("source_letter_box") or coords
+                        check_rect = coords if is_sfx_role else (
+                            style.get("source_letter_box") or coords)
                         raw_bgr = _get_raw_bgr()
                         clean_bgr = _get_clean_bgr()
                         ink_stats = retained_source_ink_stats(
@@ -819,11 +831,41 @@ def render_text_objects(
                             clean_bgr,
                             tuple(int(v) for v in check_rect),
                             preserve_regions=protected_regions,
-                            bubble_mask=obj.get("bubble_mask"),
+                            # A false bubble outline on SFX art (ch5 p071)
+                            # restricts ink to its interior and hides the
+                            # retained glyphs outside it.
+                            bubble_mask=None if is_sfx_role else obj.get("bubble_mask"),
                         )
                         if ink_stats is not None:
                             _, _, ink_cnt, ret_cnt, mean_diff = ink_stats
-                            if ink_cnt >= 24 and ret_cnt / ink_cnt >= 0.75 and mean_diff < 2.5:
+                            mean_limit = 10.0 if is_sfx_role else 2.5
+                            if ink_cnt >= 24 and ret_cnt / ink_cnt >= 0.75 and mean_diff < mean_limit:
+                                if is_sfx_role:
+                                    # Preserve the source SFX: undo any
+                                    # partial clean smear inside the box
+                                    # unless earlier dialogue already
+                                    # painted there.
+                                    rx1 = max(0, min(img_w, int(coords[0])))
+                                    ry1 = max(0, min(img_h, int(coords[1])))
+                                    rx2 = max(0, min(img_w, int(coords[2])))
+                                    ry2 = max(0, min(img_h, int(coords[3])))
+                                    overlaps_placed = any(
+                                        rx1 < px2 and px1 < rx2
+                                        and ry1 < py2 and py1 < ry2
+                                        for px1, py1, px2, py2 in placed_boxes
+                                    )
+                                    if rx1 < rx2 and ry1 < ry2 and not overlaps_placed:
+                                        raw_rgb = raw_src if raw_src.mode == image.mode else raw_src.convert(image.mode)
+                                        patch = raw_rgb.crop((rx1, ry1, rx2, ry2))
+                                        image.paste(patch, (rx1, ry1))
+                                        if clean is not image:
+                                            clean.paste(
+                                                patch if clean.mode == image.mode
+                                                else patch.convert(clean.mode),
+                                                (rx1, ry1))
+                                        _clean_bgr_cache[0] = None
+                                        _scratch_clean[0] = None
+                                        _scratch_img[0] = None
                                 if verdicts is not None:
                                     verdicts.append({"id": oid, "guard": "uncleaned_source_box", "review": True})
                                 continue
