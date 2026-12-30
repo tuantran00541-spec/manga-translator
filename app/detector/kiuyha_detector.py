@@ -21,6 +21,12 @@ from app.detector.bubble_mask import (
     split_bubble_mask,
 )
 from app.detector.ctd_mask import letter_mask, probability, still_reads
+from app.detector.display_split import (
+    DISPLAY_ENCLOSURE_MIN,
+    enclosure_share,
+    filled_silhouette,
+    split_display_letters,
+)
 from app.detector.ink_mask import (
     CLOSED_FLAT_MASK,
     LOCAL_INK_MASK,
@@ -267,6 +273,18 @@ def _attach_bubble_masks(image: np.ndarray, boxes: list[BubbleBox]) -> None:
             image, (box.x1, box.y1, box.x2, box.y2),
             letters=getattr(box, "letters", None), page_edges=page_edges)
         _trim_bubble_mask(box)
+        # An art piece split from a merged display box must not inherit a
+        # page-sized fake bubble outline derived from the panel art.
+        if getattr(box, "split_parent", None) and not getattr(box, "split_primary", False):
+            mask = box.bubble_mask
+            if isinstance(mask, dict) and mask.get("kind") == "bubble":
+                mx1, my1, mx2, my2 = (int(v) for v in mask["bbox"])
+                if (mx2 - mx1) * (my2 - my1) > 1.6 * max(
+                    1, (box.x2 - box.x1) * (box.y2 - box.y1)
+                ):
+                    from app.detector.bubble_mask import _rect_mask
+
+                    box.bubble_mask = _rect_mask((box.x1, box.y1, box.x2, box.y2))
     _split_shared_union_masks(boxes)
     _downgrade_ui_container_masks(boxes)
 
@@ -2493,6 +2511,154 @@ class KiuyhaTextDetector:
                 recovered.append((ix1, iy1, ix2, iy2, float(score)))
         return recovered, canvas
 
+    def _split_display_clusters(
+        self,
+        image: np.ndarray,
+        box: BubbleBox,
+        core: tuple[int, int, int, int],
+        score: float,
+    ) -> tuple[list[BubbleBox], list[BubbleBox]] | None:
+        """Split a merged border-protected display box into unlike clusters.
+
+        Returns (pieces, proposals) or None when the box is one cluster.
+        Enclosed pieces (white ring around the letters) keep the
+        border-protected mask; art pieces are re-segmented with CTD and
+        never paper-painted.  CTD letter evidence inside the core that no
+        piece covers becomes a needs-review proposal instead of vanishing.
+        """
+        letters = getattr(box, "letters", None)
+        if letters is None or box.mask is None:
+            return None
+        parts = split_display_letters(np.asarray(letters) > 0, np.asarray(box.mask) > 0)
+        if parts is None:
+            return None
+        pieces: list[BubbleBox] = []
+        proposals: list[BubbleBox] = []
+        enclosed: list[BubbleBox] = []
+        for part in parts:
+            rx1, ry1, rx2, ry2 = part["rect"]
+            rect = (box.x1 + rx1, box.y1 + ry1, box.x1 + rx2, box.y1 + ry2)
+            piece_letters = part["letters"]
+            share = enclosure_share(image, piece_letters, (rect[0], rect[1]))
+            if share >= DISPLAY_ENCLOSURE_MIN and part["mask"] is not None:
+                piece = _text_box(
+                    *rect, score, part["mask"].astype(np.uint8) * 255,
+                    self.source_model, piece_letters,
+                    core=rect, mask_source="border_protected_display",
+                )
+                enclosed.append(piece)
+                pieces.append(piece)
+                continue
+            (cx1, cy1, cx2, cy2), cmask, cletters = self._ctd_segment_core(
+                image, rect, score, gate_confidence=False,
+            )
+            if cmask is None or not cmask.size or cletters is None or not np.any(cletters):
+                proposals.append(BubbleBox(
+                    *rect, score, None, source_model=self.source_model,
+                    class_name="text", semantic_type="text",
+                    mask_source="display_cluster_unsegmented",
+                    safe_to_inpaint=False, ocr_eligible=True, needs_review=True,
+                    source_role="text_proposal",
+                    deferred_reason="display_cluster_unsegmented",
+                    letters=piece_letters, core=rect,
+                ))
+                continue
+            mask = np.zeros((rect[3] - rect[1], rect[2] - rect[0]), bool)
+            ix1, iy1 = max(rect[0], cx1), max(rect[1], cy1)
+            ix2, iy2 = min(rect[2], cx2), min(rect[3], cy2)
+            if ix2 > ix1 and iy2 > iy1:
+                mask[iy1 - rect[1]:iy2 - rect[1], ix1 - rect[0]:ix2 - rect[0]] = (
+                    np.asarray(cmask)[iy1 - cy1:iy2 - cy1, ix1 - cx1:ix2 - cx1] > 0
+                )
+            # White outline SFX: the glyph fill enclosed by the outline is
+            # part of the glyph, not art to keep.
+            silhouette = filled_silhouette(piece_letters)
+            mask |= cv2.dilate(
+                silhouette.astype(np.uint8),
+                cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7)),
+            ) > 0
+            pieces.append(_text_box(
+                *rect, score, mask.astype(np.uint8) * 255,
+                self.source_model, piece_letters,
+                core=rect, mask_source="text_segmenter",
+            ))
+        if not pieces:
+            return None
+        for piece in pieces + proposals:
+            piece.split_parent = core
+        if enclosed:
+            primary = max(enclosed, key=lambda p: int(np.count_nonzero(p.letters)))
+            primary.split_primary = True
+        proposals.extend(self._display_residual_proposals(image, box, core, score, pieces))
+        return pieces, proposals
+
+    def _display_residual_proposals(
+        self,
+        image: np.ndarray,
+        box: BubbleBox,
+        core: tuple[int, int, int, int],
+        score: float,
+        pieces: list[BubbleBox],
+    ) -> list[BubbleBox]:
+        """Needs-review proposals for CTD evidence no split piece covers."""
+        cx1, cy1 = max(0, core[0]), max(0, core[1])
+        cx2 = min(image.shape[1], core[2])
+        cy2 = min(image.shape[0], core[3])
+        if cx2 - cx1 < 64 or cy2 - cy1 < 64:
+            return []
+        try:
+            prob = probability(image[cy1:cy2, cx1:cx2])
+        except Exception:
+            return []
+        if prob.shape != (cy2 - cy1, cx2 - cx1):
+            return []
+        covered = np.zeros(prob.shape, bool)
+        letters = np.asarray(box.letters) > 0
+        lx1, ly1 = box.x1 - cx1, box.y1 - cy1
+        ix1, iy1 = max(0, lx1), max(0, ly1)
+        ix2 = min(prob.shape[1], lx1 + letters.shape[1])
+        iy2 = min(prob.shape[0], ly1 + letters.shape[0])
+        if ix2 > ix1 and iy2 > iy1:
+            covered[iy1:iy2, ix1:ix2] = letters[iy1 - ly1:iy2 - ly1, ix1 - lx1:ix2 - lx1]
+        covered = cv2.dilate(
+            covered.astype(np.uint8),
+            cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (31, 31)),
+        ) > 0
+        residual = (prob >= 0.30) & ~covered
+        if int(np.count_nonzero(residual)) < 800:
+            return []
+        grouped = cv2.dilate(
+            residual.astype(np.uint8),
+            cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (81, 81)),
+        )
+        count, labels, stats, _ = cv2.connectedComponentsWithStats(grouped, connectivity=8)
+        proposals = []
+        for cid in range(1, count):
+            group = residual & (labels == cid)
+            px = int(np.count_nonzero(group))
+            if px < 800:
+                continue
+            ys, xs = np.nonzero(group)
+            rect = (cx1 + int(xs.min()), cy1 + int(ys.min()),
+                    cx1 + int(xs.max()) + 1, cy1 + int(ys.max()) + 1)
+            if rect[2] - rect[0] < 50 or rect[3] - rect[1] < 50:
+                continue
+            centre = ((rect[0] + rect[2]) / 2, (rect[1] + rect[3]) / 2)
+            if any(p.x1 <= centre[0] <= p.x2 and p.y1 <= centre[1] <= p.y2
+                   for p in pieces):
+                continue
+            proposals.append((px, BubbleBox(
+                *rect, score, None, source_model=self.source_model,
+                class_name="text", semantic_type="text",
+                mask_source="display_cluster_residual",
+                safe_to_inpaint=False, ocr_eligible=True, needs_review=True,
+                source_role="text_proposal",
+                deferred_reason="uncovered_display_region",
+                core=rect,
+            )))
+        proposals.sort(key=lambda item: -item[0])
+        return [proposal for _, proposal in proposals[:4]]
+
     def text_boxes(self, image: np.ndarray) -> list[BubbleBox]:
         self._low_cache.value = None
         self._medium_aux_cache.value = set()
@@ -2542,10 +2708,18 @@ class KiuyhaTextDetector:
                 protected = _white_bubble_display_mask(image, core)
                 if protected is not None:
                     (px1, py1, px2, py2), pmask, pletters = protected
-                    add_box(_text_box(
+                    display_box = _text_box(
                         px1, py1, px2, py2, score, pmask, self.source_model, pletters,
                         core=core, mask_source="border_protected_display",
-                    ))
+                    )
+                    split = self._split_display_clusters(image, display_box, core, score)
+                    if split is None:
+                        add_box(display_box)
+                    else:
+                        pieces, split_proposals = split
+                        for piece in pieces:
+                            add_box(piece)
+                        proposals.extend(split_proposals)
                     continue
             from app.inpaint.smart_fill import closed_flat_island_fill
 
@@ -2902,22 +3076,23 @@ class KiuyhaTextDetector:
                             (x1, y1, x2, y2), mask, letters = erect, emask, eletters
         return (x1, y1, x2, y2), mask, letters
 
-    def segment_boxes(self, image: np.ndarray, boxes: list[BubbleBox]) -> list[BubbleBox | None]:
+    def segment_boxes(self, image: np.ndarray, boxes: list[BubbleBox]) -> list[list[BubbleBox]]:
         """Run flat-island fast-path or CTD segmentation ONLY on boxes kept after Pass 1.
 
-        Returns a list aligned 1-to-1 with `boxes` (None where segmentation found no mask).
+        Returns one list per input box (empty where segmentation found no
+        mask); a merged display box expands to several pieces.
         """
         from app.inpaint.smart_fill import closed_flat_island_fill
 
         started = time.perf_counter()
-        results: list[BubbleBox | None] = []
+        results: list[list[BubbleBox]] = []
         valid_out: list[BubbleBox] = []
         for src in boxes:
             core = (int(src.x1), int(src.y1), int(src.x2), int(src.y2))
             score = float(getattr(src, "confidence", 1.0) or 1.0)
             bw, bh = core[2] - core[0], core[3] - core[1]
             if bw <= 0 or bh <= 0:
-                results.append(None)
+                results.append([])
                 continue
 
             if (
@@ -2932,8 +3107,14 @@ class KiuyhaTextDetector:
                         px1, py1, px2, py2, score, pmask, self.source_model, pletters,
                         core=core, mask_source="border_protected_display",
                     )
-                    results.append(seg)
-                    valid_out.append(seg)
+                    split = self._split_display_clusters(image, seg, core, score)
+                    if split is None:
+                        results.append([seg])
+                        valid_out.append(seg)
+                    else:
+                        pieces, split_proposals = split
+                        results.append(pieces + split_proposals)
+                        valid_out.extend(pieces)
                     continue
 
             flat_hit = closed_flat_island_fill(image, core)
@@ -2948,7 +3129,7 @@ class KiuyhaTextDetector:
                         self.source_model, flat_letters,
                         core=core, mask_source=CLOSED_FLAT_MASK,
                     )
-                    results.append(seg)
+                    results.append([seg])
                     valid_out.append(seg)
                     continue
 
@@ -2965,10 +3146,10 @@ class KiuyhaTextDetector:
                     mask_source="text_segmenter",
                 )
                 seg = _clamp_to_core(seg, core)
-                results.append(seg)
+                results.append([seg])
                 valid_out.append(seg)
             else:
-                results.append(None)
+                results.append([])
 
         if valid_out:
             _attach_bubble_masks(image, valid_out)

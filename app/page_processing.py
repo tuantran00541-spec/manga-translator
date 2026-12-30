@@ -59,6 +59,7 @@ _CLEAN_PIPELINE_SOURCE_FILES = (
     "app/detector/ctd_mask.py",
     "app/detector/ctd_native.py",
     "app/detector/kiuyha_detector.py",
+    "app/detector/display_split.py",
     "app/detector/boxes.py",
     "app/detector/bubble_mask.py",
     "app/detector/ink_mask.py",
@@ -148,6 +149,56 @@ def _letters_u8(letters) -> np.ndarray | None:
     if array.dtype == bool:
         return array.astype(np.uint8) * 255
     return array.astype(np.uint8)
+
+
+def _is_merged_display_record(rec: dict) -> bool:
+    """Stored border-protected box whose letters merge unlike clusters.
+
+    Such a mask must not be reused on re-clean: force re-segmentation so
+    the detector splits it (ch4 p49 merged SFX + dialogue bubble).
+    """
+    if rec.get("mask_source") != "border_protected_display":
+        return False
+    letters = decode_mask_value(rec.get("letters_mask"))
+    if letters is None:
+        return False
+    from app.detector.display_split import has_display_cluster_split
+
+    return has_display_cluster_split(letters > 0)
+
+
+def _segment_pieces(entry) -> list:
+    """Normalize segment_boxes entries: list, single box, or None."""
+    if entry is None:
+        return []
+    if isinstance(entry, (list, tuple)):
+        return [box for box in entry if box is not None]
+    return [entry]
+
+
+def _apply_segment_piece(rec: dict, seg) -> None:
+    rec.update({
+        "x1": int(seg.x1), "y1": int(seg.y1), "x2": int(seg.x2), "y2": int(seg.y2),
+        "_mask_array": seg.mask,
+        "_letters_array": _letters_u8(getattr(seg, "letters", None)),
+        "bubble_mask": copy.deepcopy(getattr(seg, "bubble_mask", None)),
+        "_core": seg.core,
+        "mask_source": seg.mask_source,
+        "safe_to_inpaint": bool(seg.safe_to_inpaint),
+        "source_role": seg.source_role,
+        "deferred_reason": seg.deferred_reason,
+        "needs_review": bool(seg.needs_review),
+        "ocr_eligible": bool(seg.ocr_eligible),
+        "semantic_type": seg.semantic_type,
+        "class_name": seg.class_name,
+    })
+    if abs(float(getattr(seg, "angle_deg", 0.0) or 0.0)) > 1.0:
+        rec["angle_deg"] = round(float(seg.angle_deg), 2)
+        if getattr(seg, "obb", None) and len(seg.obb) == 4:
+            rec["obb"] = [[int(pt[0]), int(pt[1])] for pt in seg.obb]
+    else:
+        rec.pop("angle_deg", None)
+        rec.pop("obb", None)
 
 
 def _prepare_panel_fill(image: np.ndarray, box: BubbleBox, letters: np.ndarray | None) -> bool:
@@ -476,6 +527,9 @@ class PageProcessingMixin:
                 "source_role": b.source_role,
                 "deferred_reason": b.deferred_reason,
             }
+            if getattr(b, "split_primary", False) and getattr(b, "split_parent", None):
+                rec["_split_primary"] = True
+                rec["_split_parent"] = [int(v) for v in b.split_parent]
             if core_bounds is not None:
                 cy1, cy2 = core_bounds
                 if rec["y2"] <= cy1 or rec["y1"] >= cy2:
@@ -488,6 +542,9 @@ class PageProcessingMixin:
             detector_records.append(rec)
 
         assign_stable_detector_box_ids(detector_records, existing_boxes)
+        for rec in detector_records:
+            rec.pop("_split_primary", None)
+            rec.pop("_split_parent", None)
         manual_boxes = [b for b in existing_boxes if isinstance(b, dict) and b.get("manual")]
         return {
             "boxes": detector_records + manual_boxes,
@@ -593,6 +650,7 @@ class PageProcessingMixin:
                     rec.get("mask_source") != "kiuyha_fast"
                     and rec.get("safe_to_inpaint")
                     and rec.get("mask")
+                    and not _is_merged_display_record(rec)
                 ):
                     continue
                 to_seg_indices.append(idx_b)
@@ -635,10 +693,16 @@ class PageProcessingMixin:
                     or rec.get("pass1_skip_clean")
                     or geometry_in_preserve_regions(preserve_holder, rec)
                 )
+                extra_records: list[dict] = []
                 if idx_b in seg_by_idx:
-                    seg = seg_by_idx[idx_b]
+                    pieces = _segment_pieces(seg_by_idx[idx_b])
                     if idx_b in ink_only_indices:
-                        if seg is not None and getattr(seg, "letters", None) is not None:
+                        seg = next(
+                            (piece for piece in pieces
+                             if getattr(piece, "letters", None) is not None),
+                            None,
+                        )
+                        if seg is not None:
                             rec["_preserve_letters"] = _letters_u8(seg.letters)
                             rec["_preserve_letters_rect"] = (
                                 int(seg.x1), int(seg.y1), int(seg.x2), int(seg.y2)
@@ -646,23 +710,39 @@ class PageProcessingMixin:
                         rec["_mask_array"] = None
                         rec["_letters_array"] = None
                         rec["safe_to_inpaint"] = False
-                    elif seg is not None:
-                        rec.update({
-                            "x1": int(seg.x1), "y1": int(seg.y1), "x2": int(seg.x2), "y2": int(seg.y2),
-                            "_mask_array": seg.mask,
-                            "_letters_array": _letters_u8(getattr(seg, "letters", None)),
-                            "bubble_mask": copy.deepcopy(getattr(seg, "bubble_mask", None)),
-                            "_core": seg.core,
-                            "mask_source": seg.mask_source,
-                            "safe_to_inpaint": bool(seg.safe_to_inpaint),
-                            "source_role": seg.source_role,
-                            "deferred_reason": seg.deferred_reason,
-                            "needs_review": bool(seg.needs_review),
-                        })
-                        if abs(float(getattr(seg, "angle_deg", 0.0) or 0.0)) > 1.0:
-                            rec["angle_deg"] = round(float(seg.angle_deg), 2)
-                            if getattr(seg, "obb", None) and len(seg.obb) == 4:
-                                rec["obb"] = [[int(p[0]), int(p[1])] for p in seg.obb]
+                    elif pieces:
+                        # The enclosed dialogue piece inherits the stored
+                        # record (and its translation link); sibling pieces
+                        # become fresh records with no inherited identity.
+                        primary = next(
+                            (piece for piece in pieces
+                             if getattr(piece, "split_primary", False)),
+                            None,
+                        )
+                        if primary is None:
+                            primary = next(
+                                (piece for piece in pieces
+                                 if isinstance(getattr(piece, "bubble_mask", None), dict)
+                                 and piece.bubble_mask.get("kind") == "bubble"),
+                                pieces[0],
+                            )
+                        _apply_segment_piece(rec, primary)
+                        for piece in pieces:
+                            if piece is primary:
+                                continue
+                            extra = {
+                                key: copy.deepcopy(value)
+                                for key, value in rec.items()
+                                if key not in (
+                                    "id", "mask", "letters_mask", "bubble_mask",
+                                    "_mask_array", "_letters_array", "_core",
+                                    "angle_deg", "obb", "ocr_text",
+                                    "ocr_color_profile", "ocr_text_color",
+                                    "geometry_overridden", "detector_anchor",
+                                )
+                            }
+                            _apply_segment_piece(extra, piece)
+                            extra_records.append(extra)
                     else:
                         rec["_mask_array"] = None
                         rec["_letters_array"] = None
@@ -675,6 +755,7 @@ class PageProcessingMixin:
                     if is_skipped:
                         rec["safe_to_inpaint"] = False
                 detector_records.append(rec)
+                detector_records.extend(extra_records)
             detected = []
         else:
             if use_core_detector:
@@ -728,6 +809,10 @@ class PageProcessingMixin:
                 }
                 for b in detected
             ]
+            for rec, b in zip(detector_records, detected):
+                if getattr(b, "split_primary", False) and getattr(b, "split_parent", None):
+                    rec["_split_primary"] = True
+                    rec["_split_parent"] = [int(v) for v in b.split_parent]
             for index in art:
                 detector_records[index]["removed"] = True
                 detector_records[index]["screened_art"] = True
@@ -735,6 +820,9 @@ class PageProcessingMixin:
         from app.ocr.visual_metadata import sample_source_text_color_profile, set_source_color
 
         assign_stable_detector_box_ids(detector_records, existing_boxes)
+        for rec in detector_records:
+            rec.pop("_split_primary", None)
+            rec.pop("_split_parent", None)
         old_by_id = {str(b.get("id")): b for b in existing_boxes if isinstance(b, dict) and b.get("id")}
         recovered = {}
         for box_id, old in old_by_id.items():

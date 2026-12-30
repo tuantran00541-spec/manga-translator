@@ -1414,6 +1414,16 @@ class Inpainter(LamaSessionRecoveryMixin):
                     comp_mask = art_overlap & (comp_labels == cid)
                     if int(np.count_nonzero(comp_mask)) < 80:
                         continue
+                    # A mask component mostly over art must not be paper-
+                    # painted with only a rim strip LaMa-repaired: that
+                    # leaves a white blob.  Verified bubble components
+                    # measure art share <=0.06; the merged p49 component
+                    # measured 0.20.  LaMa the whole component instead.
+                    full_comp = mask_bool & (comp_labels == cid)
+                    if int(np.count_nonzero(comp_mask)) >= 0.12 * max(
+                        1, int(np.count_nonzero(full_comp))
+                    ):
+                        comp_mask = full_comp
                     bx, by, bw, bh, _ = (int(v) for v in comp_stats[cid])
                     ay1 = max(0, by - 48)
                     ay2 = min(crop.shape[0], by + bh + 48)

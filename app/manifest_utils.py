@@ -687,6 +687,12 @@ def assign_stable_detector_box_ids(
         if box.get("id"):
             used.add(str(box["id"]))
             continue
+        # A split display cluster's enclosed dialogue piece inherits the
+        # merged parent's identity (its own rect barely overlaps the parent).
+        split_parent = box.get("_split_parent") if box.get("_split_primary") else None
+        match_box = box
+        if isinstance(split_parent, (list, tuple)) and len(split_parent) == 4:
+            match_box = dict(zip(("x1", "y1", "x2", "y2"), split_parent))
         best = None
         best_iou = min_iou
         for old in candidates:
@@ -694,7 +700,7 @@ def assign_stable_detector_box_ids(
             if old_id in used:
                 continue
             match_geometry = old.get("detector_anchor") if isinstance(old.get("detector_anchor"), dict) else old
-            score = _box_iou(box, match_geometry)
+            score = _box_iou(match_box, match_geometry)
             if old.get("removed") and (old.get("screened_art") or score < 0.90):
                 continue
             if score >= best_iou:
