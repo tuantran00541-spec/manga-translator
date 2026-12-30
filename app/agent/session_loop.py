@@ -424,6 +424,20 @@ class AgentLoopMixin:
                     continue
                 if call["name"] == "read_file" and call["args"].get("path"):
                     read.add(str(call["args"]["path"]))
+                elif call["name"] == "read":
+                    q = str(call["args"].get("q") or "").strip()
+                    ql = q.lower()
+                    if q and not ql.startswith(("all", "search ", "web ", "http://", "https://")):
+                        body = q[8:].strip() if ql.startswith("outline ") else q
+                        for tok in body.split(","):
+                            p = re.sub(r"\s*\[[^\]]*\]\s*$", "", tok.strip())
+                            p = re.sub(r":(-?\d+(?::\d*)?|-?\d+-\d+)\s*$", "", p)
+                            if p and not p.startswith("-"):
+                                read.add(p)
+                    for item in call["args"].get("paths") or []:
+                        p = re.sub(r"\s*\[[^\]]*\]\s*$", "", str(item).strip())
+                        if p:
+                            read.add(p)
                 elif KIND.get(call["name"]) == "edit":
                     changed.update(self.workspace.rel(path) for path in self.workspace.targets(call["name"], call["args"]))
         read -= changed

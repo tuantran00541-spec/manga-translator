@@ -177,10 +177,19 @@ class AgentToolsMixin:
                 self.pending, self.status = previous_pending, previous_status
             return decision
 
+    def _user_home(self) -> Path:
+        return self.home if self.home is not None else Path.home()
+
     def _tools_folder(self, scope: str = "user") -> Path:
         if scope == "workspace":
             return self.workspace.root / ".agents" / "tools"
-        return (self.home if self.home is not None else Path.home()) / ".manga-agent" / "tools"
+        return self._user_home() / ".manga-agent" / "tools"
+
+    def _user_tool_trusted(self, path: Path, data: bytes) -> bool:
+        return self.trust.trusted(self._user_home(), f"tool-user:{path.name}", hashlib.sha256(data).hexdigest())
+
+    def _trust_user_tool(self, path: Path, data: bytes) -> None:
+        self.trust.allow(self._user_home(), f"tool-user:{path.name}", hashlib.sha256(data).hexdigest())
 
     def _workspace_tools_digest(self) -> str:
         h = hashlib.sha256()
@@ -198,12 +207,16 @@ class AgentToolsMixin:
         for scope in ("user", "workspace"):
             for path in sorted(self._tools_folder(scope).glob("*.json")):
                 try:
-                    tool = json.loads(path.read_text(encoding="utf-8"))
+                    raw_bytes = path.read_bytes()
+                    tool = json.loads(raw_bytes.decode("utf-8"))
                 except (OSError, ValueError):
                     continue
                 if not (isinstance(tool, dict) and CREATED_NAME.fullmatch(str(tool.get("name"))) and tool.get("name") not in BUILTIN_NAMES and isinstance(tool.get("code"), str)):
                     continue
                 if scope == "workspace" and not trusted:
+                    self.untrusted_tools.append(tool["name"])
+                    continue
+                if scope == "user" and not self._user_tool_trusted(path, raw_bytes):
                     self.untrusted_tools.append(tool["name"])
                     continue
                 tool["scope"], tool["kind"] = scope, "read" if tool.get("kind") == "read" else "exec"
@@ -217,6 +230,11 @@ class AgentToolsMixin:
 
     def trust_tools(self) -> None:
         self.trust.allow(self.workspace.root, "tools", self._workspace_tools_digest())
+        for path in sorted(self._tools_folder("user").glob("*.json")):
+            try:
+                self._trust_user_tool(path, path.read_bytes())
+            except OSError:
+                continue
         self._root().created.update(self._load_created())
 
     def trust_instructions(self) -> None:
@@ -286,11 +304,14 @@ class AgentToolsMixin:
             tool["returns"] = old["returns"]
         if path is not None:
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(json.dumps(tool, ensure_ascii=False, indent=1), encoding="utf-8")
+            payload_bytes = json.dumps(tool, ensure_ascii=False, indent=1).encode("utf-8")
+            path.write_bytes(payload_bytes)
         if old and old.get("scope", "user") not in (scope, "session"):
             (self._tools_folder(old.get("scope", "user")) / f"{name}.json").unlink(missing_ok=True)
         if "workspace" in (scope, (old or {}).get("scope")) and not self.tainted:
             self.trust.allow(self.workspace.root, "tools", self._workspace_tools_digest())
+        if scope == "user" and path is not None and not self.tainted:
+            self._trust_user_tool(path, payload_bytes)
         created[name] = {**tool, "scope": scope, "_mtime": time.time()}
         if scope != "session":
             self._evict_overflow_tools(keep_name=name)
@@ -369,7 +390,7 @@ class AgentToolsMixin:
             target = str(rpc / filename)
             if os.name == "nt":
                 env = (f'set "AGENT_STATE={where}" && set "AGENT_RPC={rpc}" && '
-                       f'set "PATH={state / "bin"};%PATH%" && ')
+                       f'set "PATH=%PATH%;{state / "bin"}" && ')
                 if language == "rust":
                     binary = str(rpc / (tool["name"] + ".exe"))
                     exe = create_contract.find_exe("rust") or "rustc"
@@ -383,7 +404,7 @@ class AgentToolsMixin:
                     command = env + subprocess.list2cmdline([exe, target])
             else:
                 env = (f"AGENT_STATE={shlex.quote(where)} AGENT_RPC={shlex.quote(str(rpc))} "
-                       f"PATH={shlex.quote(str(state / 'bin'))}:$PATH ")
+                       f"PATH=$PATH:{shlex.quote(str(state / 'bin'))} ")
                 if language == "rust":
                     binary = str(rpc / tool["name"])
                     command = (f"{env}rustc --edition=2021 -C opt-level=0 {shlex.quote(target)} "

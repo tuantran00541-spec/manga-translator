@@ -707,6 +707,12 @@ class AgentSubagentsMixin:
         verdict = rules.check(self.rules, call["name"], call["args"], self._rel) if isinstance(call["args"], dict) else None
         if verdict == "deny":
             return f"Denied by a permission rule for {call['name']}. Do not retry it; use another way or ask the user.", False
+        always_ask = bool(getattr(self.registry.tools.get(call["name"]), "always_ask", False))
+        if verdict == "ask" or (verdict != "allow" and always_ask):
+            decision = self._wait_for_decision(call)
+            if decision.get("decision") == "deny":
+                note = str(decision.get("note") or "").strip()
+                return f"Denied by the user for {call['name']}." + (f" Note: {note}" if note else ""), False
         access_mode = getattr(self, "access_mode", "workspace_write")
         if access_mode == "read_only":
             tool_name = call["name"]
@@ -753,7 +759,8 @@ class AgentSubagentsMixin:
                         ), False
         self.workspace.access_mode = access_mode
         call = copy.deepcopy(call)
-        if call["name"] not in SESSION_SPECS:
+        hookable = call["name"] not in SESSION_SPECS or call["name"] in ("create", "branch", "adopt")
+        if hookable:
             allowed, message = self._run_hooks("PreToolUse", call)
             if not allowed:
                 return message, False
@@ -837,7 +844,7 @@ class AgentSubagentsMixin:
             else:
                 self._failing.pop(command, None)
         output = self._offload(call, output)
-        if call["name"] not in SESSION_SPECS:
+        if hookable:
             _, notes = self._run_hooks("PostToolUse", call, output)
             for fn in self.registry.hooks["post_tool"]:
                 notes = "\n".join(n for n in (notes, self._hook_call(fn, call, output)) if n)

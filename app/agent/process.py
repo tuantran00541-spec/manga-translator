@@ -31,13 +31,16 @@ def _target(command: str) -> tuple[list[str] | str, bool]:
 def _env(env: dict | None) -> dict:
     base = clean_env()
     base.setdefault("DEBIAN_FRONTEND", "noninteractive")
-    return {
-        **base,
-        **{
-            k: os.pathsep.join(filter(None, [v, base.get(k)])) if k in ("PATH", "PYTHONPATH") else v
-            for k, v in (env or {}).items()
-        },
-    }
+    merged = {}
+    for k, v in (env or {}).items():
+        if k == "PATH":
+            # Append tool shim dirs so created tools can never shadow system commands (grep/cat/git)
+            merged[k] = os.pathsep.join(filter(None, [base.get(k), v]))
+        elif k == "PYTHONPATH":
+            merged[k] = os.pathsep.join(filter(None, [v, base.get(k)]))
+        else:
+            merged[k] = v
+    return {**base, **merged}
 
 
 class Job:

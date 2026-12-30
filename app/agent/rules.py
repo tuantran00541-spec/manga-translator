@@ -236,8 +236,12 @@ def subjects(name: str, args: dict, path_of) -> list[str]:
                     raw = item.get("path") if isinstance(item, dict) else item
                     if raw:
                         out.append(path_of(re.sub(r"\s*\[[^\]]*\]\s*$", "", str(raw).strip())))
+                    if isinstance(item, dict) and item.get("move"):
+                        out.append(path_of(str(item["move"]).strip()))
         if args.get("path"):
             out.append(path_of(args["path"]))
+        if args.get("move"):
+            out.append(path_of(str(args["move"]).strip()))
         return out or [path_of(".")]
     if name in ("web_fetch", "web_download"):
         subs = [str(args.get("url") or "")]
@@ -259,6 +263,18 @@ def check(rules: list[Rule], name: str, args: dict, path_of) -> str | None:
         return None
     subs = [name] if category == "mcp" else subjects(name, args, path_of)
     verdicts = [_verdict(rules, category, s) for s in subs]
+    if name == "read":
+        q_raw = str(args.get("q") or "").strip()
+        ql = q_raw.lower()
+        if ql.startswith(("http://", "https://")):
+            verdicts.append(_verdict(rules, "webfetch", q_raw.split()[0]))
+        elif ql.startswith("web "):
+            rest = q_raw[4:].strip()
+            first = (rest.split()[:1] or [""])[0]
+            if first.lower().startswith(("http://", "https://")):
+                verdicts.append(_verdict(rules, "webfetch", first))
+            elif rest:
+                verdicts.append(_verdict(rules, "websearch", rest))
     if name == "run_command" and _names_denied_path(rules, str(args.get("command") or "")):
         verdicts.append("deny")
     if "deny" in verdicts:

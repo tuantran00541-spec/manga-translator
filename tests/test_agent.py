@@ -3565,7 +3565,7 @@ def test_file_tools_reach_any_path_and_tinyfish_urls_can_be_relayed(tmp_path, mo
 def test_a_shell_tip_names_only_a_tool_the_model_has(ws):
     ws.offered = {"read_file", "edit_file", "run_command", "create"}
     assert "[Tip:" not in ws._shell_hint("grep -r needle .") and "[Tip:" not in ws._shell_hint("find . -name '*.py'")
-    assert "read_file shows the file" in ws._shell_hint("cat pkg/a.py")
+    assert "read(q='path[start:end]') shows the file" in ws._shell_hint("cat pkg/a.py")
     ws.offered = None
     assert "search looks through the project" in ws._shell_hint("grep -r needle .")
 

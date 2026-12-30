@@ -97,6 +97,7 @@ function __chaosExtractSpatial(fullMode, preserveRefs) {
       if (el.getAttribute('aria-selected') === 'true' || el.getAttribute('aria-current')) states.push('active');
       if (el.getAttribute('aria-invalid') === 'true') states.push('invalid');
       if (el.required || el.getAttribute('aria-required') === 'true') states.push('required');
+      if (document.activeElement === el) states.push('focused');
       const stStr = states.length ? ' ' + states.join(' ') : '';
       if (tag === 'a') {
         const href = el.getAttribute('href') || '';
@@ -386,6 +387,127 @@ function __chaosExtractSpatial(fullMode, preserveRefs) {
       if (fallback) lines.push(fallback.slice(0, 6000) + (fallback.length > 6000 ? '\n…' : ''));
     }
 
+    // 1. Compact HUD Quick Map (at the very top of page.md so the model knows
+    //    where key buttons/inputs sit in 0.1s without scanning the whole page).
+    const vw = window.innerWidth || 1280;
+    const zoneOf = (it, inModal) => {
+      if (inModal) return 'MODAL';
+      const rx = ((it.x - sx) + it.w / 2) / Math.max(1, vw);
+      const ry = ((it.y - sy) + it.h / 2) / Math.max(1, vh);
+      const v = ry < 0.30 ? 'T' : (ry < 0.72 ? 'M' : 'B');
+      const h = rx < 0.33 ? 'L' : (rx < 0.67 ? 'C' : 'R');
+      return v + h;
+    };
+    const mapEntries = [];
+    const collectMap = (rows, inModal) => {
+      for (const row of rows) {
+        for (const it of row.items) {
+          if (it.kind !== 'interactive') continue;
+          const ref = it.el.getAttribute('data-chaos-ref') || '';
+          if (!ref) continue;
+          const tag = it.el.tagName.toLowerCase();
+          const role = (it.el.getAttribute('role') || '').toLowerCase();
+          const isInput = tag === 'input' || tag === 'textarea' || tag === 'select' || it.el.getAttribute('contenteditable') === 'true';
+          const isBtn = tag === 'button' || role === 'button';
+          const focused = document.activeElement === it.el;
+          const prio = (inModal ? 0 : 10) + (focused ? 0 : isInput ? 1 : isBtn ? 2 : 3);
+          const lbl = labelFor(it.el).slice(0, 24) || tag;
+          const z = zoneOf(it, inModal);
+          const flags = [z, isInput ? 'in' : '', focused ? '*' : ''].filter(Boolean).join(',');
+          mapEntries.push({ prio, order: mapEntries.length, text: `@${ref}[${flags}] ${lbl}` });
+        }
+      }
+    };
+    for (const grp of visModalGroups) collectMap(grp, true);
+    collectMap(visPageRows, false);
+    mapEntries.sort((a, b) => (a.prio - b.prio) || (a.order - b.order));
+    const quickMap = mapEntries.slice(0, 16).map(e => e.text).join(' | ');
+
+    // 2. Live 2D Viewport Projector (96x24 compressed grid mirroring screen layout 1:1)
+    const GW = 96, GH = 24;
+    const grid = Array.from({ length: GH }, () => Array(GW).fill(' '));
+    const cpSlice = (s, n) => Array.from(String(s || '')).slice(0, n).join('');
+    const paint = (r, c, str, force = false) => {
+      if (r < 0 || r >= GH || c >= GW || !str) return;
+      const cps = Array.from(str);
+      const start = Math.max(0, c);
+      for (let i = 0; i < cps.length && start + i < GW; i++) {
+        if (force || grid[r][start + i] === ' ') grid[r][start + i] = cps[i];
+      }
+    };
+    const paintLayer = (rows, isModal) => {
+      if (isModal) {
+        // Clear & frame modal region so it visually overlays the background
+        let mr1 = GH, mr2 = 0, mc1 = GW, mc2 = 0;
+        for (const row of rows) {
+          for (const it of row.items) {
+            const ry = Math.max(0, Math.min(GH - 1, Math.floor(((it.y - sy) / Math.max(1, vh)) * GH)));
+            const rx = Math.max(0, Math.min(GW - 1, Math.floor(((it.x - sx) / Math.max(1, vw)) * GW)));
+            mr1 = Math.min(mr1, ry); mr2 = Math.max(mr2, ry);
+            mc1 = Math.min(mc1, rx); mc2 = Math.max(mc2, Math.min(GW - 1, rx + 24));
+          }
+        }
+        if (mr1 <= mr2) {
+          for (let r = Math.max(0, mr1 - 1); r <= Math.min(GH - 1, mr2 + 1); r++) {
+            for (let c = Math.max(0, mc1 - 1); c <= Math.min(GW - 1, mc2 + 1); c++) grid[r][c] = ' ';
+          }
+          paint(Math.max(0, mr1 - 1), Math.max(0, mc1 - 1), '┌─ MODAL ' + '─'.repeat(Math.max(1, mc2 - mc1 - 7)) + '┐', true);
+        }
+      }
+      const rowCursor = Array(GH).fill(0);
+      for (const row of rows) {
+        for (const it of row.items) {
+          const vy = it.y - sy;
+          const vx = it.x - sx;
+          if (vy + it.h < 0 || vy > vh || vx + it.w < 0 || vx > vw) continue;
+          const r = Math.max(0, Math.min(GH - 1, Math.floor((vy / Math.max(1, vh)) * GH)));
+          const rawC = Math.max(0, Math.min(GW - 4, Math.floor((vx / Math.max(1, vw)) * GW)));
+          const c = Math.max(rawC, rowCursor[r]);
+          if (c >= GW - 2) continue;
+          let tok = '';
+          if (it.kind === 'interactive') {
+            const ref = it.el.getAttribute('data-chaos-ref') || '';
+            const lbl = cpSlice(labelFor(it.el), 18) || it.el.tagName.toLowerCase();
+            const tag = it.el.tagName.toLowerCase();
+            const type = (it.el.getAttribute('type') || '').toLowerCase();
+            let valHint = '';
+            if (tag === 'input' || tag === 'textarea') {
+              const sensitive = type === 'password' || /one-time-code|cc-|current-password|new-password/.test(it.el.getAttribute('autocomplete') || '') || /pass|otp|token|secret|cvv|cvc/i.test((it.el.name || '') + ' ' + (it.el.id || ''));
+              const v = sensitive ? (it.el.value ? '***' : '') : cpSlice(clean(it.el.value || ''), 16);
+              if (v) valHint = `="${v}"`;
+            }
+            tok = `[@${ref} ${lbl}${valHint}]`;
+          } else if (it.kind === 'heading' || it.kind === 'alert') {
+            tok = cpSlice(it.text.replace(/^#+\s*/, ''), 40);
+          } else if (it.kind === 'iframe') {
+            tok = cpSlice(it.text, 40);
+          } else if (it.kind === 'text') {
+            tok = cpSlice(it.text, 32);
+          }
+          if (tok) {
+            paint(r, c, tok, isModal || it.kind === 'interactive');
+            rowCursor[r] = Math.min(GW, c + Array.from(tok).length + 1);
+          }
+        }
+      }
+    };
+    paintLayer(visPageRows, false);
+    for (const grp of visModalGroups) paintLayer(grp, true);
+    const screenLines = [];
+    let blankRun = 0;
+    for (let r = 0; r < GH; r++) {
+      const ln = grid[r].join('').replace(/\s+$/, '');
+      if (!ln) {
+        if (screenLines.length && blankRun === 0) screenLines.push('');
+        blankRun += 1;
+      } else {
+        blankRun = 0;
+        screenLines.push(ln);
+      }
+    }
+    while (screenLines.length && !screenLines[screenLines.length - 1]) screenLines.pop();
+    const screen = screenLines.join('\n');
+
     return {
       title: clean(document.title || '(untitled)'),
       url: location.href,
@@ -393,6 +515,8 @@ function __chaosExtractSpatial(fullMode, preserveRefs) {
       viewportH: Math.round(vh),
       scrollH: Math.round((document.documentElement && document.documentElement.scrollHeight) || 0),
       refs: refCount,
+      map: quickMap,
+      screen: screen,
       body: lines.join('\n').replace(/\n{3,}/g, '\n\n').trim(),
     };
   } finally {
@@ -476,6 +600,7 @@ _LIVE_OBSERVER_JS = _SNAPSHOT_CORE_JS + r"""
   document.addEventListener('input', () => schedule(150), { passive: true, capture: true });
   document.addEventListener('change', () => schedule(120), { passive: true, capture: true });
   document.addEventListener('click', () => schedule(160), { passive: true, capture: true });
+  document.addEventListener('focusin', () => schedule(140), { passive: true, capture: true });
 })();
 """
 
@@ -501,7 +626,7 @@ _CURSOR_JS = r"""
 
 
 READ_ONLY_BROWSER_COMMANDS = frozenset({
-    "open", "goto", "go", "snap", "snapshot", "read", "scroll",
+    "open", "goto", "go", "snap", "snapshot", "read", "screen", "scroll",
     "tabs", "shot", "back", "forward", "wait",
 })
 INTERACTIVE_BROWSER_COMMANDS = frozenset({
@@ -624,7 +749,10 @@ def _validate_url(url: str, *, allow_local: bool = False) -> str:
 # at most ~6.25/s sustained — an 8/s refill never throttles real traffic,
 # while a page looping __chaosMdPush(...) is cut to burst+8/s cheap drops.
 _LIVE_PUSH_KEYS = frozenset({"title", "url", "scrollY", "viewportH", "scrollH", "refs", "body"})
+_LIVE_PUSH_OPTIONAL_KEYS = frozenset({"map", "screen"})
 _LIVE_PUSH_MAX_BODY = 131_072
+_LIVE_PUSH_MAX_MAP = 2_048
+_LIVE_PUSH_MAX_SCREEN = 12_288
 _LIVE_PUSH_MAX_TITLE = 1_000
 _LIVE_PUSH_MAX_URL = 4_096
 _LIVE_PUSH_BUCKET_CAPACITY = 20.0
@@ -633,7 +761,10 @@ _LIVE_PUSH_REFILL_PER_SEC = 8.0
 
 def _validate_live_payload(payload: Any) -> dict | None:
     """Return a sanitized snapshot dict, or None if schema/size is violated."""
-    if not isinstance(payload, dict) or set(payload) != _LIVE_PUSH_KEYS:
+    if not isinstance(payload, dict):
+        return None
+    keys = set(payload)
+    if not _LIVE_PUSH_KEYS.issubset(keys) or not keys.issubset(_LIVE_PUSH_KEYS | _LIVE_PUSH_OPTIONAL_KEYS):
         return None
     title, url, body = payload["title"], payload["url"], payload["body"]
     if not isinstance(title, str) or len(title) > _LIVE_PUSH_MAX_TITLE:
@@ -643,6 +774,12 @@ def _validate_live_payload(payload: Any) -> dict | None:
     if not isinstance(body, str) or len(body) > _LIVE_PUSH_MAX_BODY:
         return None
     clean: dict[str, Any] = {"title": title, "url": url, "body": body}
+    for opt_key, max_len in (("map", _LIVE_PUSH_MAX_MAP), ("screen", _LIVE_PUSH_MAX_SCREEN)):
+        if opt_key in payload:
+            val = payload[opt_key]
+            if not isinstance(val, str) or len(val) > max_len:
+                return None
+            clean[opt_key] = val
     for key in ("scrollY", "viewportH", "scrollH", "refs"):
         value = payload[key]
         if isinstance(value, bool) or not isinstance(value, (int, float)):
@@ -812,12 +949,18 @@ class BrowserSession:
                 return 0
             return max(0, min(100_000_000, int(value)))
 
-        title = str(data.get("title") or "(untitled)")[:_LIVE_PUSH_MAX_TITLE]
-        url = _redact_url(str(data.get("url") or "")[:_LIVE_PUSH_MAX_URL])
+        def _safe_text(val: Any, limit: int) -> str:
+            s = str(val or "")[:limit]
+            return s.encode("utf-8", errors="replace").decode("utf-8")
+
+        title = _safe_text(data.get("title") or "(untitled)", _LIVE_PUSH_MAX_TITLE)
+        url = _redact_url(_safe_text(data.get("url") or "", _LIVE_PUSH_MAX_URL))
         sy, vh, sh = _num("scrollY"), _num("viewportH"), _num("scrollH")
         pct = min(100, round((sy + vh) / max(1, sh) * 100)) if sh > 0 else 100
         refs = _num("refs")
-        body = str(data.get("body") or "")[:_LIVE_PUSH_MAX_BODY].strip() or "(empty page)"
+        quick_map = _safe_text(data.get("map") or "", _LIVE_PUSH_MAX_MAP).strip()
+        screen = _safe_text(data.get("screen") or "", _LIVE_PUSH_MAX_SCREEN).strip()
+        body = _safe_text(data.get("body") or "", _LIVE_PUSH_MAX_BODY).strip() or "(empty page)"
         body_lines = [l for l in body.splitlines() if l.strip()]
 
         errors = list(self._errors)[-5:]
@@ -825,31 +968,40 @@ class BrowserSession:
             self._errors.clear()
         err_line = f"Errors: {' | '.join(errors)}" if errors else ""
 
-        full_head = [f"# {title}", f"URL: {url}", f"Viewport: y={sy}/{sh}px ({pct}%) · {refs} refs" + (" [full]" if full else " [viewport]")]
+        full_head = [f"# {title}", f"URL: {url}", f"Viewport: y={sy}/{sh}px ({pct}%) · {refs} refs" + (" [full]" if full else " [screen]")]
         if note:
             full_head.append(f"Action: {note}")
+        if quick_map:
+            full_head.append(f"Map: {quick_map}")
         if err_line:
             full_head.append(err_line)
-        full_md = "\n".join(full_head) + "\n\n" + body
+        # Preserve critical notices (CAPTCHA / ALERT / iframe / budget truncation) under the 2D screen
+        notices = [ln for ln in body_lines if ln.startswith(("> [CAPTCHA]", "> [ALERT]", "> [truncated:", "[iframe:"))]
+        notice_block = ("\n\n" + "\n".join(notices[:10])) if notices else ""
+        if not full and screen:
+            default_md = "\n".join(full_head) + f"\n\n```text\n{screen}\n```" + notice_block
+        else:
+            default_md = "\n".join(full_head) + "\n\n" + body
+        disk_md = default_md if (not full and screen) else ("\n".join(full_head) + "\n\n" + body)
 
         # Atomic write only when content actually changed
-        sig = hashlib.sha1(f"{title}\n{url}\n{sy}\n{body}".encode("utf-8", errors="ignore")).hexdigest()
+        sig = hashlib.sha1(f"{title}\n{url}\n{sy}\n{quick_map}\n{screen}\n{body}".encode("utf-8", errors="ignore")).hexdigest()
         if sig != self._last_md_hash:
             self._last_md_hash = sig
-            self._live_md = full_md
+            self._live_md = disk_md
             self._md_version += 1
             self._md_updated_at = time.time()
             md_file = self.md_path
             try:
                 _ensure_private_dir(md_file.parent)
                 tmp = md_file.with_suffix(".md.tmp")
-                tmp.write_text(full_md, encoding="utf-8")
+                tmp.write_text(disk_md, encoding="utf-8")
                 _chmod_private_file(tmp)  # 0600 before replace: no loose window
                 os.replace(tmp, md_file)
                 _chmod_private_file(md_file)
-            except OSError:
+            except (OSError, UnicodeError):
                 pass
-        return full_md, title, url, refs, body_lines, err_line
+        return default_md, title, url, refs, body_lines, err_line
 
     def _take_push_token(self) -> bool:
         now = time.monotonic()
@@ -1013,7 +1165,11 @@ class BrowserSession:
         self._ref_fingerprints = {}
         for line in body_lines:
             for m in re.finditer(r"\[(\w+) @(e\d+)[^\]]*\] ([^|]+?)(?: \(value=.*)?(?=\s*\||\s*$)", line):
-                self._ref_fingerprints[m.group(2)] = (m.group(1), m.group(3).strip())
+                kind_m, ref_m, lbl_m = m.group(1), m.group(2), m.group(3).strip()
+                if kind_m == "link":
+                    # Strip trailing ' (href)' appended by describeInteractive so _locator compares against innerText
+                    lbl_m = re.sub(r"\s+\([^)]+\)\s*$", "", lbl_m).strip()
+                self._ref_fingerprints[ref_m] = (kind_m, lbl_m)
 
         # Compact diff when staying on the same URL after click/type/hover/select/press
         prev_url, prev_lines = self._last_url, self._last_body_lines
@@ -1111,10 +1267,30 @@ class BrowserSession:
             except Exception:
                 pass
             self._wait_settle(page, max_ms=350, settle_ms=140)
-            return self._snapshot(page, f"opened {url}")
+            snap = self._snapshot(page, f"opened {_redact_url(url)}")
+            # Slow-hydrating SPAs (e.g. YouTube search) can still have 0 refs right after networkidle
+            if "· 0 refs" in snap:
+                self._wait_settle(page, max_ms=1_200, settle_ms=250)
+                snap = self._snapshot(page, f"opened {_redact_url(url)}")
+            return snap
 
         if op == "snap":
             return self._snapshot(page, full=bool(args and args[0] == "full"))
+
+        if op == "screen":
+            data = page.evaluate(_SNAPSHOT_JS, False)
+            _, title, url, refs, _, err_line = self._format_and_write_md(data, note="screen", full=False, consume_errors=True)
+            sy = int(data.get("scrollY") or 0)
+            vh = int(data.get("viewportH") or 0)
+            sh = int(data.get("scrollH") or 0)
+            pct = min(100, round((sy + vh) / max(1, sh) * 100)) if sh > 0 else 100
+            head = [f"# {title}", f"URL: {url}", f"Viewport: y={sy}/{sh}px ({pct}%) · {refs} refs [screen]"]
+            if data.get("map"):
+                head.append(f"Map: {data['map']}")
+            if err_line:
+                head.append(err_line)
+            scr = str(data.get("screen") or "").strip() or "(empty screen)"
+            return "\n".join(head) + f"\n\n```text\n{scr}\n```"
 
         if op == "click":
             ref = self._norm_ref(args[0])
@@ -1295,6 +1471,8 @@ class BrowserSession:
             if rest and rest.lower() != "full":
                 raise ValueError("snap takes no argument or 'full', e.g. 'snap full'")
             return self._call("snap", "full" if rest.lower() == "full" else "")
+        if cmd == "screen":
+            return self._call("screen")
         if cmd in ("click", "tap"):
             if not rest:
                 raise ValueError("click needs an element ref, e.g. 'click @e3'")

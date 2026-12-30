@@ -18,6 +18,8 @@ _TEST_HTML = """<!doctype html>
   <input id="q" type="text" placeholder="Type query" />
   <button id="go" onclick="document.getElementById('out').innerText = 'Result: ' + document.getElementById('q').value">Run Search</button>
   <div id="out">Waiting</div>
+  <a id="next-link" href="#clicked-next">Next Page</a>
+  <p id="astral">📚 𝐏𝐥𝐚𝐲𝐥𝐢𝐬𝐭 🔥 🎵 𝐌𝐮𝐬𝐢𝐜 𝐕𝐢𝐝𝐞𝐨 𝐂𝐨𝐥𝐥𝐞𝐜𝐭𝐢𝐨𝐧 𝟐𝟎𝟐𝟔 🎧</p>
   <div style="height: 2200px">Spacer</div>
   <h2>Bottom Section</h2>
   <button id="bottom-btn">Bottom Action</button>
@@ -169,8 +171,8 @@ def test_browser_markdown_snapshot_click_type_scroll_and_readonly(tmp_path: Path
         out, ok = s._run_call({"id": "b1", "name": "browser", "args": {"q": f"open http://127.0.0.1:{port}/"}})
         assert ok, out
         assert "# Chaos Browser Test" in out
-        assert "[input @e1 text]" in out
-        assert "[button @e2] Run Search" in out
+        assert "Map:" in out and "[screen]" in out
+        assert "[@e1" in out and "[@e2 Run Search]" in out
         assert "[UNTRUSTED WEB CONTENT" in out and s.tainted
 
         out_blk, ok_blk = s._run_call({"id": "b2", "name": "browser", "args": {"q": "click @e2"}})
@@ -193,6 +195,10 @@ def test_browser_markdown_snapshot_click_type_scroll_and_readonly(tmp_path: Path
         out_c, ok_c = s._run_call({"id": "b5", "name": "browser", "args": {"q": "click @e2"}})
         assert ok_c and "Result: One Piece" in out_c and "same URL, diff" in out_c
 
+        # Clicking a <a href="..."> link with label + href must NOT falsely report stale
+        out_lk, ok_lk = s._run_call({"id": "b5lk", "name": "browser", "args": {"q": "click @e3"}})
+        assert ok_lk and "#clicked-next" in out_lk, out_lk
+
         # Chained batch action in 1 call
         out_ch, ok_ch = s._run_call({"id": "b5b2", "name": "browser", "args": {"q": "type @e1 Naruto ; click @e2"}})
         assert ok_ch and "Result: Naruto" in out_ch
@@ -213,14 +219,19 @@ def test_browser_markdown_snapshot_click_type_scroll_and_readonly(tmp_path: Path
         assert "text" in s.command("/browser text")["message"]
         assert ws.browser_images is False
 
-        # 4. Spatial 2D layout (CSS order respected on same row) + real-time page.md stream
+        # 4. Spatial 2D projector default + snap full detail + real-time page.md stream
         out_sp, ok_sp = s._run_call({"id": "b5sp", "name": "browser", "args": {"q": f"open http://127.0.0.1:{port}/spatial"}})
         assert ok_sp, out_sp
-        bar_lines = [ln for ln in out_sp.splitlines() if "Reload" in ln and "Address Bar" in ln and "Sign in" in ln]
-        assert bar_lines, f"Expected toolbar items on one visual row, got:\n{out_sp}"
+        assert "Map:" in out_sp and "@e1[TL]" in out_sp and "@e3[TR]" in out_sp, out_sp
+        bar_lines = [ln for ln in out_sp.splitlines() if not ln.startswith("Map:") and "Reload" in ln and "Address Bar" in ln and "Sign in" in ln]
+        assert bar_lines, f"Expected toolbar items on one 2D visual row, got:\n{out_sp}"
         bar = bar_lines[0]
         assert bar.index("Reload") < bar.index("Address Bar") < bar.index("Sign in"), bar
-        assert "||" in bar, f"Expected wide gap marker before right-aligned Sign in: {bar}"
+        # snap full returns detailed spatial Markdown with wide-gap ||
+        out_full, ok_full = s._run_call({"id": "b5full", "name": "browser", "args": {"q": "snap full"}})
+        assert ok_full and "||" in out_full and "[button @e1] Reload" in out_full, out_full
+        out_scr, ok_scr = s._run_call({"id": "b5scr", "name": "browser", "args": {"q": "screen"}})
+        assert ok_scr and "[screen]" in out_scr and "[@e1 Reload]" in out_scr and "[@e3 Sign in]" in out_scr, out_scr
 
         # Real-time MutationObserver stream updates page.md automatically without another tool call
         import time
@@ -235,19 +246,19 @@ def test_browser_markdown_snapshot_click_type_scroll_and_readonly(tmp_path: Path
             time.sleep(0.1)
         assert "LIVE STREAM READY" in live_text, f"page.md did not auto-update:\n{live_text}"
         # Late hydrated button inserted BEFORE Reload must NOT shift Reload (@e1) / Address Bar (@e2) / Sign in (@e3)
-        assert "[button @e1] Reload" in live_text and "[button @e3] Sign in" in live_text, live_text
-        assert "[button @e4] Late Hydrated Chip" in live_text, live_text
+        assert "[@e1 Reload]" in live_text and "[@e3 Sign in]" in live_text, live_text
+        assert "[@e4 Late Hydrated Chip]" in live_text, live_text
 
         # Scroll to bottom on long page -> viewport refs start cleanly at @e1 (not shifted by off-screen elements)
         s._run_call({"id": "b5top", "name": "browser", "args": {"q": f"open http://127.0.0.1:{port}/"}})
         out_bot, ok_bot = s._run_call({"id": "b5bot", "name": "browser", "args": {"q": "scroll bottom"}})
-        assert ok_bot and "[button @e1] Bottom Action" in out_bot, out_bot
+        assert ok_bot and "[@e1 Bottom Action]" in out_bot, out_bot
 
         # 5. Zero-height body + display:contents + Shadow DOM (YouTube regression)
         out_zb, ok_zb = s._run_call({"id": "b5zb", "name": "browser", "args": {"q": f"open http://127.0.0.1:{port}/zero-body"}})
         assert ok_zb, out_zb
-        assert "[input @e1 text] YT Search" in out_zb, out_zb
-        assert "[button @e2] Play Video" in out_zb, out_zb
+        assert "[@e1 YT Search]" in out_zb, out_zb
+        assert "[@e2 Play Video]" in out_zb, out_zb
 
         # 5b. Merge-lost hardening: iframe/CAPTCHA surfacing, no src query leak
         out_cap, ok_cap = s._run_call({"id": "b5cap", "name": "browser", "args": {"q": f"open http://127.0.0.1:{port}/captcha"}})

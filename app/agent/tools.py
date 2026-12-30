@@ -67,11 +67,11 @@ SPECS = [
          "lines": {"type": "string", "description": "Optional line range for path(s), e.g. '120', '120:300', '-80:', '1:40,200:260'."},
          "max_chars": {"type": "integer", "description": "Optional output cap (default 32000, max 120000)."}}}},
     {"name": "write", "description": (
-        "Create, edit, or delete one or multiple files: validates all targets before writing (all-or-nothing), "
+        "Create, edit, move/rename, or delete one or multiple files: validates all targets before writing (all-or-nothing), "
         "saves checkpoints for /undo, and runs post-write syntax check. "
-        "Single file: pass path + (old & new, or edits=[{old,new}], or path='a.py[10:15]' + new, or content for create/overwrite, or delete=true). "
-        "Multiple files: pass files=[{path, old, new}, {path, content}, {path, delete: true}, ...]. "
-        "Supports replace_all=true."
+        "Single file: pass path + (old & new, or edits=[{old,new}], or path='a.py[10:15]' + new, or content for create/overwrite, or move='new/path.py', or delete=true). "
+        "Multiple files: pass files=[{path, old, new}, {path, content}, {path, move}, {path, delete: true}, ...]. "
+        "Supports replace_all=true and optional expect_lines when overwriting content."
     ),
      "parameters": {"type": "object", "properties": {
          "path": {"type": "string", "description": "File path (optionally with line range like 'app/main.py[10:15]')."},
@@ -80,10 +80,12 @@ SPECS = [
          "old_text": {"type": "string"},
          "new_text": {"type": "string"},
          "content": {"type": "string", "description": "Full file content to create or overwrite."},
+         "expect_lines": {"type": "integer", "description": "Optional current line count guard when overwriting an existing file with content."},
          "edits": {"type": "array", "items": {"type": "object"}, "description": "Multiple {old, new} replacements in one file."},
          "replace_all": {"type": "boolean"},
+         "move": {"type": "string", "description": "Destination path to move/rename the file without re-emitting its content."},
          "delete": {"type": "boolean", "description": "Delete the file (checkpointed for /undo)."},
-         "files": {"type": "array", "items": {"type": "object"}, "description": "Batch of file operations: each {path, old/new | edits | content | delete}."}}}},
+         "files": {"type": "array", "items": {"type": "object"}, "description": "Batch of file operations: each {path, old/new | edits | content | move | delete}."}}}},
     {"name": "browser", "description": (
         "Interactive Chrome browser returning pages as compact Markdown with element refs (@e1, @e2...). "
         "Pass q as: 'open <url> [visible|headless]' (or '<url>'), 'click @e3', 'hover @e3', 'type @e1 <text> [--enter]', "
@@ -217,17 +219,23 @@ def _checkers() -> dict:
 CHECKERS = _checkers()
 
 
-SHELL_HINTS = ((re.compile(r"^(cat|head|tail|less|more)\s+[^|<>;&]*$"), "read_file", "read_file shows the file with line numbers and notes that you read it, which edit_file relies on"),
-               (re.compile(r"^(grep\s+(-\w*r|--recursive)|rg\s|ag\s|ack\s)"), "search", "search looks through the project for a pattern, skips ignored and data folders and lists file:line"),
-               (re.compile(r"^find\s.*-i?name\b"), "glob", "glob finds files by name pattern and skips ignored folders"),
-               (re.compile(r"^(curl|wget)\s.*https?://"), "web_fetch", "web_fetch reads a URL (HTML as Markdown, JSON indented), keeps the page for offset and find, and marks it as web content"),
-               (re.compile(r"^(sed|perl)\s+(-\w*i|--in-place)"), "edit_file", "edit_file changes text and shows what changed; after sed -i, read the file again before edit_file changes it"))
+SHELL_HINTS = ((re.compile(r"^(cat|head|tail|less|more)\s+[^|<>;&]*$"), "read", "read(q='path[start:end]') shows the file with line numbers and marks it read for write"),
+               (re.compile(r"^(grep\s+(-\w*r|--recursive)|rg\s|ag\s|ack\s)"), "read", "read(q='search <pattern> [in:dir]') searches the project, skips ignored folders, and lists file:line"),
+               (re.compile(r"^find\s.*-i?name\b"), "read", "read(q='all [dir] [-<exclude>]') lists project files while skipping ignored folders"),
+               (re.compile(r"^(curl|wget)\s.*https?://"), "read", "read(q='web <url>') fetches a URL as Markdown, marks it untrusted web content, and supports slicing"),
+               (re.compile(r"^(sed|perl)\s+(-\w*i|--in-place)"), "write", "write(path=..., old=..., new=...) changes text atomically with diff output and syntax checks"))
 SHELL_HINT_LIMIT = 3
 SEARCH_STREAK = 3
 PAGE_CACHE_S, PAGE_CACHE_SIZE = 600, 20
 
 
 MAX_SUGGEST_FILES = 20_000
+MAX_LINE_CHARS = 2000
+
+
+def _clip_line(line: str, limit: int = MAX_LINE_CHARS) -> str:
+    clean = line.rstrip("\r\n")
+    return clean if len(clean) <= limit else f"{clean[:limit]} … [line truncated, {len(clean)} chars]"
 
 
 def _spill_output(text: str) -> str:
@@ -403,6 +411,8 @@ class Workspace:
                     if isinstance(item, dict) and item.get("path"):
                         raw_p = re.sub(r"\s*\[[^\]]+\]\s*$", "", str(item["path"]).strip())
                         out.append(self.resolve(raw_p, write=True))
+                        if item.get("move"):
+                            out.append(self.resolve(str(item["move"]).strip(), write=True))
                 return out
         except ToolError:
             pass
@@ -678,13 +688,51 @@ class Workspace:
             rows.append("  … scan stopped after 10s (narrow directory or add -exclude)")
         return clip(header + "\n" + ("\n".join(rows) if rows else "  (no files)"), cap)
 
+    _AUTO_RESOLVE_DENY = (
+        ".env", ".env.*", "*.env", "*.pem", "*.key", "*.p12", "*.pfx",
+        "*credentials*", "id_rsa*", "id_ed25519*", "secrets.json",
+        ".netrc", ".npmrc", ".pypirc", ".git-credentials",
+    )
+
+    def _resolve_read_target(self, spec: str) -> Path:
+        """Resolve a read path; if not found directly, auto-resolve a unique
+        basename or relative suffix match inside the workspace."""
+        target = self.resolve(spec)
+        if target.exists():
+            return target
+        raw = str(spec or "").strip()
+        if not raw or raw.startswith(("/", "\\", "~")) or re.match(r"^[A-Za-z]:", raw) or ".." in Path(raw).parts:
+            return target
+        want = raw.replace("\\", "/").strip("/").lower()
+        base = want.rsplit("/", 1)[-1]
+        if any(fnmatch.fnmatch(base, pat) or fnmatch.fnmatch(want, pat) for pat in self._AUTO_RESOLVE_DENY):
+            return target
+        matches: list[Path] = []
+        deadline = time.monotonic() + 0.35
+        for count, file in enumerate(self._files(self.root)):
+            if count >= 2_000 or time.monotonic() > deadline:
+                break
+            rel_low = self.rel(file).lower()
+            if rel_low == want or rel_low.endswith("/" + want):
+                if any(fnmatch.fnmatch(file.name.lower(), pat) for pat in self._AUTO_RESOLVE_DENY):
+                    continue
+                matches.append(file)
+                if len(matches) >= 6:
+                    break
+        if len(matches) == 1:
+            return matches[0]
+        if len(matches) > 1:
+            shown = ", ".join(self.rel(m) for m in matches[:6])
+            raise ToolError(f"Multiple files match {spec!r}: {shown}; pass a more specific path")
+        return target
+
     def _read_outline(self, rest: str, cap: int) -> str:
         specs = self._read_split_specs(rest)
         if not specs:
             raise ToolError("outline needs a file path, e.g. 'outline app/main.py'")
         blocks = []
         for raw in specs:
-            target = self.resolve(raw.strip())
+            target = self._resolve_read_target(raw.strip())
             if not target.is_file():
                 blocks.append(f"=== {raw} (not found) ===")
                 continue
@@ -779,7 +827,7 @@ class Workspace:
                 m_space = re.match(r"^(.+?)\s+(-?\d+(?::\d*)?)\s*$", spec)
                 if m_space:
                     spec, range_spec = m_space.group(1).strip(), m_space.group(2).strip()
-        target = self.resolve(spec)
+        target = self._resolve_read_target(spec)
         if target.is_dir():
             return f"=== {self.rel(target)}/ (folder) ===\n{self._tool_list_dir(spec)}"
         if not target.is_file():
@@ -810,7 +858,7 @@ class Workspace:
                     if n > last:
                         break
                     if any(a <= n <= b for a, b in slices):
-                        wanted[n] = line.rstrip("\n")[:2000]
+                        wanted[n] = _clip_line(line)
             parts = []
             for start, end in slices:
                 body = "\n".join(f"{n:>6}\t{wanted[n]}" for n in range(start, end + 1) if n in wanted)
@@ -834,10 +882,10 @@ class Workspace:
             parts = []
             for start, end in slices:
                 head = f"=== {rel} [{start}:{end} / {total}L] ==="
-                body = "\n".join(f"{n:>6}\t{lines[n - 1]}" for n in range(start, end + 1))
+                body = "\n".join(f"{n:>6}\t{_clip_line(lines[n - 1])}" for n in range(start, end + 1))
                 parts.append(f"{head}\n{body}")
             return "\n\n".join(parts)
-        body = "\n".join(f"{n:>6}\t{line}" for n, line in enumerate(lines, 1))
+        body = "\n".join(f"{n:>6}\t{_clip_line(line)}" for n, line in enumerate(lines, 1))
         return f"=== {rel} ({total} lines) ===\n{body}"
 
     def _read_web(self, rest: str, cap: int) -> str:
@@ -950,7 +998,7 @@ class Workspace:
             for n, line in enumerate(fh, 1):
                 total = n
                 if start <= n < start + count:
-                    chunk.append(line.rstrip("\n")[:4000])
+                    chunk.append(_clip_line(line))
                 if n >= start + count and target.stat().st_size > 10_000_000:
                     total = -1  # unknown without full scan; do not claim a count
                     break
@@ -1096,7 +1144,7 @@ class Workspace:
         rows = [self.rel(f) for f in matched[:MAX_LIST_ENTRIES]]
         return "\n".join(rows) + (f"\n… {len(matched) - len(rows)} more" if len(matched) > len(rows) else "") if rows else "No files"
 
-    def _edit_prepare_one(self, item: dict, default_replace_all: bool = False) -> tuple[Path, str | None, str]:
+    def _edit_prepare_one(self, item: dict, default_replace_all: bool = False) -> tuple[Path, str | None, str, Path | None]:
         raw_path = str(item.get("path") or "").strip()
         if not raw_path:
             raise ToolError("edit entry needs 'path'")
@@ -1109,12 +1157,26 @@ class Workspace:
             raise ToolError(f"{raw_path!r} is a folder")
         rel = self.rel(target)
 
+        if item.get("move"):
+            dest_raw = str(item["move"]).strip()
+            if not dest_raw:
+                raise ToolError(f"{rel}: move destination is empty")
+            if not target.is_file():
+                raise self.missing(raw_path)
+            self._fresh(target, raw_path)
+            dest = self.resolve(dest_raw, write=True)
+            if dest.is_dir():
+                raise ToolError(f"Move destination {dest_raw!r} is a folder; pass full target file path")
+            if dest.exists() and dest != target:
+                raise ToolError(f"Move destination {self.rel(dest)!r} already exists")
+            return target, None, f"Moved {rel} -> {self.rel(dest)}", dest
+
         if item.get("delete"):
             if not target.is_file():
                 raise self.missing(raw_path)
             self._fresh(target, raw_path)
             old_lines = len(target.read_bytes().decode("utf-8", errors="replace").splitlines())
-            return target, None, f"Deleted {rel} (-{old_lines}L)"
+            return target, None, f"Deleted {rel} (-{old_lines}L)", None
 
         if "content" in item and item["content"] is not None:
             new_text = str(item["content"])
@@ -1122,9 +1184,14 @@ class Workspace:
             if existed:
                 self._fresh(target, raw_path, overwrite=True)
                 old_lines = len(target.read_bytes().decode("utf-8", errors="replace").splitlines())
+                if item.get("expect_lines") is not None and int(item["expect_lines"]) != old_lines:
+                    raise ToolError(
+                        f"{rel}: file currently has {old_lines} lines (expected {item['expect_lines']}); "
+                        "read it again before overwriting."
+                    )
                 new_lines = len(new_text.splitlines())
-                return target, new_text, f"Wrote {rel} ({new_lines}L, was {old_lines}L)"
-            return target, new_text, f"Created {rel} (+{len(new_text.splitlines())}L)"
+                return target, new_text, f"Wrote {rel} ({new_lines}L, was {old_lines}L)", None
+            return target, new_text, f"Created {rel} (+{len(new_text.splitlines())}L)", None
 
         if not target.is_file():
             raise self.missing(raw_path)
@@ -1150,7 +1217,7 @@ class Workspace:
             updated = "".join(lines[:start - 1]) + rep_str + "".join(lines[end:])
             added = len(str(replacement).splitlines())
             removed = max(0, end - start + 1)
-            return target, updated, f"Edited {rel} [{start}:{end}] (+{added} -{removed})"
+            return target, updated, f"Edited {rel} [{start}:{end}] (+{added} -{removed})", None
 
         edits = item.get("edits")
         old_val = item.get("old") if "old" in item else item.get("old_text")
@@ -1158,7 +1225,7 @@ class Workspace:
         replace_all = bool(item.get("replace_all", default_replace_all))
         if not edits:
             if old_val is None or new_val is None:
-                raise ToolError(f"{rel}: give old & new, edits=[...], path[start:end] & new, content, or delete=true")
+                raise ToolError(f"{rel}: give old & new, edits=[...], path[start:end] & new, content, move, or delete=true")
             edits = [{"old": old_val, "new": new_val}]
         if not isinstance(edits, list):
             raise ToolError(f"{rel}: edits must be a list")
@@ -1176,12 +1243,12 @@ class Workspace:
         old_l, new_l = len(orig.splitlines()), len(text.splitlines())
         delta = new_l - old_l
         sign = f"+{delta}" if delta >= 0 else str(delta)
-        return target, text, f"Edited {rel} ({changes} change{'s' if changes != 1 else ''}, {sign}L)"
+        return target, text, f"Edited {rel} ({changes} change{'s' if changes != 1 else ''}, {sign}L)", None
 
     def _tool_write(self, path: str | None = None, old: str | None = None, new: str | None = None,
                    old_text: str | None = None, new_text: str | None = None, content: str | None = None,
-                   edits: list | None = None, replace_all: bool = False, delete: bool = False,
-                   files: list | None = None) -> str:
+                   expect_lines: int | None = None, edits: list | None = None, replace_all: bool = False,
+                   move: str | None = None, delete: bool = False, files: list | None = None) -> str:
         if files is not None:
             if not isinstance(files, list) or not files:
                 raise ToolError("files must be a non-empty list of file edit objects")
@@ -1198,11 +1265,15 @@ class Workspace:
                 single["new_text"] = new_text
             if content is not None:
                 single["content"] = content
+            if expect_lines is not None:
+                single["expect_lines"] = expect_lines
             if edits is not None:
                 single["edits"] = edits
+            if move is not None:
+                single["move"] = move
             items = [single]
         # Phase 1: validate & prepare all edits in memory (all-or-nothing)
-        prepared: list[tuple[Path, str | None, str]] = []
+        prepared: list[tuple[Path, str | None, str, Path | None]] = []
         seen_targets: set[Path] = set()
         for idx, item in enumerate(items, 1):
             if not isinstance(item, dict):
@@ -1211,11 +1282,21 @@ class Workspace:
             if entry[0] in seen_targets:
                 raise ToolError(f"Duplicate write target {self.rel(entry[0])} in one batch; combine the edits into one entry")
             seen_targets.add(entry[0])
+            if entry[3] is not None:
+                if entry[3] in seen_targets and entry[3] != entry[0]:
+                    raise ToolError(f"Duplicate write target {self.rel(entry[3])} in one batch")
+                seen_targets.add(entry[3])
             prepared.append(entry)
         # Phase 2: apply atomically
         summaries: list[str] = []
-        for target, new_text, summary in prepared:
-            if new_text is None:
+        for target, new_text, summary, move_dest in prepared:
+            if move_dest is not None:
+                if move_dest != target:
+                    move_dest.parent.mkdir(parents=True, exist_ok=True)
+                    os.replace(target, move_dest)
+                    self.seen.pop(target, None)
+                    self._stamp(move_dest)
+            elif new_text is None:
                 target.unlink(missing_ok=True)
                 self.seen.pop(target, None)
             else:
