@@ -548,11 +548,16 @@ def verify_cleanup(page: dict, raw: np.ndarray, clean: np.ndarray, preserve_regi
         if seed_ink_tone is None:
             continue
         _band_px = ANNULUS_SEED_EDGE_BAND_PX
+        # Trigger on seed INK near the edge, not the letters mask itself
+        # (Academy ch5: 11/31 outside_box entries had zero seed-ink lines
+        # within 8px of the edge; the mask carries background/halo px and
+        # a tight box is not evidence a glyph was cut). The 24px band
+        # stays: murim3 letters stop 15px short of the cut.
         _near = {
-            "right": seed_only[:, -_band_px:],
-            "left": seed_only[:, :_band_px],
-            "bottom": seed_only[-_band_px:, :],
-            "top": seed_only[:_band_px, :],
+            "right": raw_ink[:, -_band_px:],
+            "left": raw_ink[:, :_band_px],
+            "bottom": raw_ink[-_band_px:, :],
+            "top": raw_ink[:_band_px, :],
         }
         _has_outside = {
             "right": x2 < width, "left": x1 > 0,
@@ -639,6 +644,52 @@ def verify_cleanup(page: dict, raw: np.ndarray, clean: np.ndarray, preserve_regi
                     _keep |= _comp
             _retained_out = int(np.count_nonzero(_keep))
             _edge_px = int(np.count_nonzero(_keep & _edge))
+            # Academy ch5 triage (31 entries, 0 real cut glyphs): the
+            # annulus measured art/rim/neighbour text outside the box.
+            # (1) Verified bubble: a cut glyph still inside the bubble
+            #     keeps its continuation inside the interior; all 19
+            #     bubble-kind ch5 entries had interior share 0.000.
+            _bm = box.get("bubble_mask")
+            if isinstance(_bm, dict) and _bm.get("kind") == "bubble":
+                from app.detector.mask_builder import _bubble_interior_masks
+
+                _pair = _bubble_interior_masks((height, width), _bm)
+                if _pair is not None:
+                    _keep &= _pair[1][_sl]
+            # (2) Ink inside another box's rect is that box's business,
+            #     not this box's continuation (ch5 p072: keep inside the
+            #     neighbour box above).
+            for _other in page.get("boxes") or []:
+                if _other is box or _other.get("id") == box.get("id"):
+                    continue
+                _ix1 = max(_sl[1].start, int(_other.get("x1", 0)))
+                _iy1 = max(_sl[0].start, int(_other.get("y1", 0)))
+                _ix2 = min(_sl[1].stop, int(_other.get("x2", 0)))
+                _iy2 = min(_sl[0].stop, int(_other.get("y2", 0)))
+                if _ix2 > _ix1 and _iy2 > _iy1:
+                    _keep[_iy1 - _sl[0].start:_iy2 - _sl[0].start,
+                          _ix1 - _sl[1].start:_ix2 - _sl[1].start] = False
+            _retained_out = int(np.count_nonzero(_keep))
+            _edge_px = int(np.count_nonzero(_keep & _edge))
+            # (3) Continuity across the cut: most edge lines of the
+            #     outside ink must line up with seed-ink lines just
+            #     inside the edge. Art/rim crossing the annulus does
+            #     not (ch5 overlap 0.000-0.375 on the false entries).
+            if _side in ("right", "left"):
+                _seed_edge = raw_ink[:, -8:] if _side == "right" else raw_ink[:, :8]
+                _seed_lines = set(np.nonzero(_seed_edge.any(axis=1))[0].tolist())
+                _keep_lines = set(
+                    (np.nonzero((_keep & _edge).any(axis=1))[0]
+                     + _sl[0].start - y1).tolist())
+            else:
+                _seed_edge = raw_ink[-8:, :] if _side == "bottom" else raw_ink[:8, :]
+                _seed_lines = set(np.nonzero(_seed_edge.any(axis=0))[0].tolist())
+                _keep_lines = set(
+                    (np.nonzero((_keep & _edge).any(axis=0))[0]
+                     + _sl[1].start - x1).tolist())
+            if not _keep_lines or (
+                    len(_seed_lines & _keep_lines) < 0.5 * len(_keep_lines)):
+                continue
             if (_retained_out >= ANNULUS_RETAINED_MIN_PIXELS
                     and _edge_px >= ANNULUS_EDGE_MIN_PIXELS):
                 issues.append({

@@ -73,10 +73,10 @@ def test_shared_rulebook_non_vietnamese_omits_register_and_han_viet():
 
 
 def test_vision_v2_prompt_byte_identical_after_rulebook_extraction():
-    # Hashes updated after aligning CREDITS_BLANKING_RULE / SFX_RULE / title preserve policy.
+    # Hash updated 2026-12-30: SFX translate flip (DRAWN_SFX_RULE + credits rule).
     assert hashlib.sha256(
         prompts.system_prompt("Vietnamese", "vi", setting="murim").encode()
-    ).hexdigest() == "934a9727b6e23add2ee5f11eee408b85af99aa6a4563149b51163508973a28ad"
+    ).hexdigest() == "1f0947531aab778fbd11c4b7ef7cb7b60bfb18d3461f6880b49209b2436a2067"
     assert hashlib.sha256(
         prompts.text_system_prompt("Vietnamese", "vi", setting="modern").encode()
     ).hexdigest() == "5b11e0e99c21c030c52c5a1fa3e537b09fce74de7fbf5d165607848f6237e9f7"

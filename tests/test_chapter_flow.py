@@ -379,7 +379,11 @@ def test_bubble_misclassified_as_sfx_is_not_silently_preserved(tmp_path, monkeyp
     assert objs["b1"].get("editorial_disposition") != "preserve"
     assert objs["b1"].get("needs_review") is True
     assert objs["b1"].get("i_t3_skipped_bubble") is True
-    assert objs["s1"].get("editorial_disposition") == "preserve"
+    # Academy ch5 flip: non-bubble sfx is reader content; blank means
+    # missing_translation, never a self-signed preserve.
+    assert objs["s1"].get("editorial_disposition") != "preserve"
+    assert objs["s1"].get("needs_review") is True
+    assert objs["s1"].get("review_reason") == "missing_translation"
     blockers = manifests.page_finish_blockers(saved["pages"][0], 0)
     assert any(b.get("object_id") == "b1" and b.get("kind") == "dialogue_missing_translation" for b in blockers)
 
@@ -465,9 +469,9 @@ def test_title_art_predicate_readable_titles_are_not_art():
     assert not _looks_like_art_text("We have to leave now", "sfx")
 
 
-def test_readable_title_flagged_glyph_logo_and_sfx_preserved(tmp_path, monkeypatch):
-    """B3a e2e: 'Episode 1' title blocks/flags; glyph + logo titles and
-    non-bubble sfx keep preserve (no sfx regression)."""
+def test_readable_title_flagged_glyph_logo_preserved_sfx_missing(tmp_path, monkeypatch):
+    """B3a e2e: 'Episode 1' title blocks/flags; glyph + logo titles keep
+    preserve; blank non-bubble sfx is missing_translation (ch5 flip)."""
     import asyncio
     import app.config as cfg
     from app import manifest_utils as manifests
@@ -560,16 +564,21 @@ def test_readable_title_flagged_glyph_logo_and_sfx_preserved(tmp_path, monkeypat
     assert readable.get("source_read") == "Episode 1"
     assert readable.get("vision_kind") == "title"
 
-    for oid in ("t_glyph", "t_logo", "s_sfx"):
+    for oid in ("t_glyph", "t_logo"):
         assert objs[oid].get("editorial_disposition") == "preserve", oid
         assert objs[oid].get("editorial_reviewed") is True, oid
         assert not objs[oid].get("title_untranslated"), oid
+    assert objs["s_sfx"].get("editorial_disposition") != "preserve"
+    assert objs["s_sfx"].get("review_reason") == "missing_translation"
 
     blockers = manifests.page_finish_blockers(saved["pages"][0], 0)
     # Title is policy-pending, not missing dialogue (Academy ch1 trace).
     blocked = {b.get("object_id") for b in blockers
                if b.get("kind") == "title_policy_pending"}
     assert blocked == {"t_readable"}
+    missing = {b.get("object_id") for b in blockers
+               if b.get("kind") == "dialogue_missing_translation"}
+    assert missing == {"s_sfx"}
 
 
 def test_title_sfx_branch_records_l1_source_read(tmp_path, monkeypatch):
@@ -698,8 +707,8 @@ def test_bubble_sfx_with_translation_is_lettered_not_blocked(tmp_path, monkeypat
     Before B2 the title/sfx branch blanked every bubble sfx even when a
     translation existed, leaving 11 permanent dialogue_missing_translation
     blockers with no automated exit. A bubble sfx L4 left blank keeps the
-    missing_translation flag (blocker retained, no silent loss); non-bubble
-    sfx keep verbatim art preservation.
+    missing_translation flag (blocker retained, no silent loss); blank
+    non-bubble sfx gets the same flag (Academy ch5 flip).
     """
     import asyncio
     import app.config as cfg
@@ -787,10 +796,12 @@ def test_bubble_sfx_with_translation_is_lettered_not_blocked(tmp_path, monkeypat
     # Blank bubble sfx: flagged, blocker retained.
     assert objs["b_blank"].get("translation") in ("", None)
     assert objs["b_blank"].get("needs_review") is True
-    # Non-bubble sfx: art preservation untouched.
-    assert objs["s_art"].get("editorial_disposition") == "preserve"
+    # Blank non-bubble sfx: missing_translation, not preserved art.
+    assert objs["s_art"].get("editorial_disposition") != "preserve"
+    assert objs["s_art"].get("review_reason") == "missing_translation"
     blockers = manifests.page_finish_blockers(saved["pages"][0], 0)
     blocked_ids = {b.get("object_id") for b in blockers
                    if b.get("kind") == "dialogue_missing_translation"}
     assert "b_done" not in blocked_ids
     assert "b_blank" in blocked_ids
+    assert "s_art" in blocked_ids

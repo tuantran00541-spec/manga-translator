@@ -228,11 +228,20 @@ def _collect_pass1_skip_and_preserve(items, objs_by_page, pending_set):
 
     Used by the parallel-clean callback after Pass 1 AND precomputed for
     the post-Pass-2 branch, so both paths apply identical conditions
-    (review 3 P1.1): watermark reads, items L1 never read, i_t3
-    skipped-ink objects, bubbles, readable SFX-as-speech, and skip
-    verdicts on real ink never get pass1_skip_clean / preserve_regions —
-    LaMa must still erase those pixels. Readable titles keep pixels
-    (preserve only, B3a) without a skip flag.
+    (review 3 P1.1): items L1 never read, i_t3 skipped-ink objects,
+    bubbles, readable SFX-as-speech, and skip verdicts on real ink never
+    get pass1_skip_clean / preserve_regions — LaMa must still erase
+    those pixels. Readable titles keep pixels (preserve only, B3a)
+    without a skip flag.
+
+    Exception (Academy ch5 p000/p086): a strict whole-read credit /
+    watermark (is_non_story_credit_text) that Pass 1 already judged
+    non-dialogue (kind skip/sfx/title) is preserved, never cleaned.
+    Erasing it only half-worked (seed retained 0.16/0.43) and shipped
+    as a smear that render then had to repaint from raw; skipping the
+    clean keeps the credit intact from the start. The kind gate is
+    what protects dialogue: a speech/narration/system read that merely
+    mentions a scans domain still cleans and translates normally.
     """
     skip_ids_by_page: dict[int, set[str]] = {}
     preserve_by_page: dict[int, list[dict]] = {}
@@ -267,23 +276,36 @@ def _collect_pass1_skip_and_preserve(items, objs_by_page, pending_set):
         obj = objs_by_page.get(it.page_index, {}).get(str(it.obj_id))
         if obj is None or not it.l1_done:
             continue
-        if _is_scanlator_watermark(it.raw_text):
-            continue
-        if obj.get("i_t3_skipped_ink"):
-            continue
-        is_bubble = has_bubble_evidence(obj)
-        if is_bubble:
-            continue
         kind = it.kind
-        if it.page_index in non_story_pages and kind in ("skip", "title", "sfx"):
+        # Strict credit/watermark read + non-dialogue Pass-1 verdict:
+        # preserve raw pixels, skip CTD/LaMa entirely. This must win
+        # over the watermark/bubble/skip-on-ink exclusions below —
+        # detector bubble outlines on credit logos (ch5 p000
+        # ASURASCANS.COM verified_balloon) and real ink are exactly
+        # what used to route credits into clean. Both flags are
+        # required: pass1_skip_clean alone would let the page-leftover
+        # pass re-detect and re-clean the intact credit ink, since it
+        # only excludes preserve_regions.
+        from app.region_policy import is_non_story_credit_text
+
+        if kind in ("skip", "sfx", "title") and is_non_story_credit_text(it.raw_text):
+            preserve = skip = True
+        elif _is_scanlator_watermark(it.raw_text):
+            continue
+        elif obj.get("i_t3_skipped_ink"):
+            continue
+        elif has_bubble_evidence(obj):
+            continue
+        elif it.page_index in non_story_pages and kind in ("skip", "title", "sfx"):
             preserve = skip = True
         elif kind == "title":
             preserve = True
             skip = _looks_like_art_text(it.raw_text, kind)
         elif kind == "sfx":
-            if not _looks_like_art_text(it.raw_text, kind):
-                continue
-            preserve = skip = True
+            # SFX is translated + cleaned like dialogue; never
+            # skip-clean/preserve. Strict-credit and non-story-page
+            # arms above still preserve credit matter tagged sfx.
+            continue
         elif kind == "skip":
             cur_vk = str(obj.get("vision_kind") or "").strip().lower()
             is_dialogue_kind = cur_vk in ("speech", "dialogue", "narration", "system", "ui")
@@ -1083,19 +1105,17 @@ class ChapterFlowMixin:
                     self.job.chapter_id, pi, obj, page, it.raw_text, it.vi_text, raw_cache_wf,
                 )
                 _bubble_evidence = has_bubble_evidence(obj)
-                # B2 (night dig 4B): a bubble sfx L4 actually translated is
-                # lettered dialogue, not preserved art — fall through to the
-                # normal translation write below. Blank bubble sfx keep the
-                # flag/blocker path inside the branch.
+                # SFX is reader content (Academy ch5 flip): a translated
+                # sfx is lettered bubble or not; a blank sfx falls to the
+                # missing_translation flag below, never self-preserved.
                 # A skip item Pass 2 actually translated is a readable
-                # sentence (reader_first gates credit/SFX-like reads out),
-                # so it is lettered even without bubble evidence; sfx and
-                # title still need the bubble to fall through.
+                # sentence, lettered even without bubble evidence; title
+                # still needs the bubble to fall through.
                 _translated_bubble_item = bool(it.vi_text) and (
-                    it.kind == "skip"
-                    or (it.kind in ("sfx", "title") and _bubble_evidence)
+                    it.kind in ("skip", "sfx")
+                    or (it.kind == "title" and _bubble_evidence)
                 )
-                if it.kind in ("title", "sfx") and not hall_reason and not _translated_bubble_item:
+                if it.kind == "title" and not hall_reason and not _translated_bubble_item:
                     is_bubble = has_bubble_evidence(obj)
                     if (
                         it.kind == "title"
@@ -1143,10 +1163,11 @@ class ChapterFlowMixin:
                             it.raw_text or obj.get("ocr_text") or "").strip()
                         unchecked_pages.add(pi + 1)
                         continue
-                    # Policy: keep glyph/logo titles and non-bubble SFX as
-                    # preserved original artwork (readable titles took the
-                    # B3a flag arm above). Never silently preserve a real
-                    # bubble misclassified by L1 as sfx/title.
+                    # Policy: keep glyph/logo titles as preserved artwork
+                    # (readable titles took the B3a flag arm above). Blank
+                    # SFX never reaches here: it falls through to the
+                    # missing_translation flag below instead of a
+                    # self-signed preserve disposition.
                     obj["translation"] = ""
                     obj["translation_attempted"] = True
                     obj["vision_kind"] = it.kind
@@ -1227,6 +1248,13 @@ class ChapterFlowMixin:
                     obj["translation_attempted"] = True
                     obj["needs_review"] = True
                     obj["review_reason"] = "missing_translation"
+                    # A stale auto-preserve stamp (pre-flip SFX policy)
+                    # must not exempt this blank from the finish gate.
+                    if not obj.get("human_reviewed"):
+                        obj.pop("editorial_disposition", None)
+                        obj.pop("editorial_reviewed", None)
+                    if _bubble_evidence:
+                        obj["i_t3_skipped_bubble"] = True
                     obj["vision_kind"] = it.kind
                     obj["typography_role"] = role
                     obj["source_read"] = it.raw_text

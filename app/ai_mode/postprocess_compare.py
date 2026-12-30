@@ -925,7 +925,7 @@ def _flagged_repair_pages(manifest: dict, *, include_unflagged: bool = False) ->
             and str(o.get("editorial_disposition") or "").strip().lower() not in {"duplicate", "non_story", "noise", "preserve"}
             and not (
                 o.get("translation_attempted")
-                and str(o.get("vision_kind") or "").strip().lower() in {"sfx", "uploader_ad"}
+                and str(o.get("vision_kind") or "").strip().lower() in {"uploader_ad"}
                 and not o.get("verified_balloon")
             )
             and (
@@ -945,8 +945,15 @@ def _flagged_repair_pages(manifest: dict, *, include_unflagged: bool = False) ->
             and not o.get("seam_owner")
             and str(o.get("translation_input_text") or o.get("source_read") or o.get("ocr_text") or "").strip()
             and not str(o.get("translation") or "").strip()
-            and str(o.get("vision_kind") or "").strip().lower() not in {"sfx", "uploader_ad", "title", "skip"}
-            and str(o.get("editorial_disposition") or "").strip().lower() not in {"duplicate", "non_story", "noise", "preserve"}
+            and str(o.get("vision_kind") or "").strip().lower() not in {"uploader_ad", "title", "skip"}
+            and (
+                str(o.get("editorial_disposition") or "").strip().lower() not in {"duplicate", "non_story", "noise", "preserve"}
+                or (
+                    str(o.get("vision_kind") or "").strip().lower() == "sfx"
+                    and str(o.get("editorial_disposition") or "").strip().lower() == "preserve"
+                    and not o.get("human_reviewed")
+                )
+            )
         ]
         if missing_trans_objs:
             reasons.append(f"missing_translation={len(missing_trans_objs)}")

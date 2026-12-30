@@ -2942,17 +2942,42 @@ class KiuyhaTextDetector:
         """
         started = time.perf_counter()
         raw = self._raw_slice_boxes(image)
-        if not raw:
+        # Fast boxes are Pass-1 proposals; vision is the filter. A hard
+        # 0.30 floor above conf_threshold silently dropped real SFX
+        # (Academy ch5 p009 0.289, p062 0.277, p063 core 0.276,
+        # p065 core 0.282, p069 0.297).
+        groups = [
+            [int(b[0]), int(b[1]), int(b[2]), int(b[3]), float(b[4])]
+            for b in raw
+            if float(b[4]) >= self.conf_threshold
+        ]
+        # Rescue proposals: low candidates (0.10..conf) the full-detect
+        # _rescue_boxes would CTD-gate. CTD is blind on drawn SFX
+        # (ch5 p065 peak 0.25), so gate on geometry only and let
+        # Pass 1 read/skip them. Cap keeps FP token cost bounded.
+        low = getattr(self._low_cache, "value", None) or []
+        added = 0
+        for bx1, by1, bx2, by2, score in sorted(low, key=lambda b: -b[4]):
+            if added >= 4 or not (RESCUE_MIN_SCORE <= score < self.conf_threshold):
+                continue
+            if bx2 - bx1 < 15 or by2 - by1 < 10:
+                continue
+            area = max(1, (bx2 - bx1) * (by2 - by1))
+            if any(
+                max(0, min(bx2, g[2]) - max(bx1, g[0]))
+                * max(0, min(by2, g[3]) - max(by1, g[1]))
+                >= 0.5 * min(area, max(1, (g[2] - g[0]) * (g[3] - g[1])))
+                for g in groups
+            ):
+                continue
+            groups.append([int(bx1), int(by1), int(bx2), int(by2), float(score)])
+            added += 1
+        if not groups:
             self._metrics.value = {
                 "text_model_ms": (time.perf_counter() - started) * 1000.0,
                 "result_boxes": 0,
             }
             return []
-        groups = [
-            [int(b[0]), int(b[1]), int(b[2]), int(b[3]), float(b[4])]
-            for b in raw
-            if float(b[4]) >= 0.30
-        ]
 
         def _min_area_overlap(a: list, b: list) -> float:
             ix = max(0, min(a[2], b[2]) - max(a[0], b[0]))
@@ -3136,6 +3161,29 @@ class KiuyhaTextDetector:
             (x1, y1, x2, y2), mask, letters = self._ctd_segment_core(
                 image, core, score, gate_confidence=False,
             )
+            coverage = (
+                float(np.count_nonzero(mask)) / mask.size
+                if mask is not None and mask.size else 0.0
+            )
+            if coverage < 0.02:
+                # Fragment/empty CTD mask (Academy ch5 p064/p086
+                # coverage 0.007): same enhanced + local-ink fallback
+                # text_boxes has. Ink mask from raw glyphs, never a
+                # rect fill; keep whichever mask covers more ink.
+                enhanced = _enhanced_letter_mask(image, core)
+                if enhanced is not None and np.any(enhanced[2]):
+                    if float(np.count_nonzero(enhanced[1])) / max(1, enhanced[1].size) > coverage:
+                        (x1, y1, x2, y2), mask, letters = enhanced
+                else:
+                    crop = image[core[1]:core[3], core[0]:core[2]]
+                    ink = flat_background_ink(crop)
+                    local = expand_local_ink(ink) if ink is not None else None
+                    if (
+                        local is not None and not fills_rectangle(local)
+                        and ink is not None and np.any(ink)
+                        and float(np.count_nonzero(local)) / max(1, local.size) > coverage
+                    ):
+                        (x1, y1, x2, y2), mask, letters = core, local, ink
             if mask is not None and mask.size and letters is not None and letters.any():
                 seg = _text_box(
                     x1, y1, x2, y2, score,
@@ -3149,7 +3197,19 @@ class KiuyhaTextDetector:
                 results.append([seg])
                 valid_out.append(seg)
             else:
-                results.append([])
+                # Explicit deferred proposal, not silence: keep the
+                # piece so the blocker carries geometry + reason
+                # (page_processing flags missing_glyph_mask).
+                results.append([BubbleBox(
+                    core[0], core[1], core[2], core[3], score, None,
+                    source_model=self.source_model,
+                    class_name="text", semantic_type="free_text",
+                    mask_source="kiuyha_fast", safe_to_inpaint=False,
+                    ocr_eligible=True, needs_review=True,
+                    source_role="text_proposal",
+                    deferred_reason="missing_glyph_mask",
+                    core=core,
+                )])
 
         if valid_out:
             _attach_bubble_masks(image, valid_out)

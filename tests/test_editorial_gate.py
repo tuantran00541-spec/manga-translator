@@ -469,7 +469,8 @@ def test_cleaned_non_story_typed_box_with_empty_ocr_and_translation_blocks_expor
     )
     assert "story_object_missing_ocr" in _kinds(editorial_preflight(_manifest(cleaned_box, [blank_obj])))
 
-    # Intentional non-balloon SFX blanking remains permitted.
+    # Academy ch5 flip: SFX is reader content; a cleaned SFX box with
+    # no read and no translation blocks like any missing content.
     sfx_blank = _object(
         semantic_type="unknown",
         ocr_text="",
@@ -478,7 +479,7 @@ def test_cleaned_non_story_typed_box_with_empty_ocr_and_translation_blocks_expor
         vision_kind="sfx",
         verified_balloon=False,
     )
-    assert "story_object_missing_ocr" not in _kinds(editorial_preflight(_manifest(cleaned_box, [sfx_blank])))
+    assert "story_object_missing_ocr" in _kinds(editorial_preflight(_manifest(cleaned_box, [sfx_blank])))
 
 
 def test_bubble_sfx_inside_preserve_region_still_blocks_editorial():

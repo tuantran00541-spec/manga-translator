@@ -454,6 +454,20 @@ def _border_ink_components_cropped(gray: np.ndarray, region: np.ndarray, letters
     letter_core = None
     if letters is not None:
         letter_core = cv2.dilate(letters.astype(np.uint8), np.ones((5, 5), dtype=np.uint8)) > 0
+    # Glyph-halo exemption (Academy ch5 p060): outlined SFX on dark art
+    # (dark core + thick white halo, rect-kind box) makes the halo itself
+    # a ring-like "ink" component, so it was protected as a bubble rim
+    # and clean never painted it (final mask covered 162/792 and
+    # 677/2037 bright retained px; repair+dilate alone covered
+    # 788/792 and 1727/2037). A halo hugs the letters: >=50% of the
+    # component lies within dilate(letters, 13) (p060 halo 0.68-1.00,
+    # art components 0.00-0.09). A real bubble rim is a large ring
+    # mostly far from letters and normally touches the region's outer
+    # band, so band-touching components keep full protection.
+    letter_halo = None
+    if letters is not None:
+        letter_halo = cv2.dilate(
+            letters.astype(np.uint8), np.ones((13, 13), np.uint8)) > 0
     n, labels, stats, _ = cv2.connectedComponentsWithStats(ink.astype(np.uint8), connectivity=8)
     for i in range(1, n):
         x, y, w, h, area = (int(v) for v in stats[i])
@@ -467,6 +481,19 @@ def _border_ink_components_cropped(gray: np.ndarray, region: np.ndarray, letters
                      bool(np.any(comp[:, :3])), bool(np.any(comp[:, -3:])))) >= 3
         )
         if not (touches_band or ring_like):
+            continue
+        if letter_halo is not None and int(
+                np.count_nonzero(comp & letter_halo[y:y + h, x:x + w])
+        ) >= 0.5 * area and (
+            not touches_band
+            or int(np.count_nonzero(comp & border_band[y:y + h, x:x + w]))
+            <= 0.05 * area
+        ):
+            # Glyph outline/halo, not a bubble rim: stay paintable.
+            # The band-touch arm covers p060 box2, whose halo merged
+            # with a stroke clipped at the box top edge (band contact
+            # 82/4842 px = 1.7%, halo share 0.733); a real rim runs
+            # along the band, so its band contact share is far larger.
             continue
         keep = comp
         if letter_core is not None:

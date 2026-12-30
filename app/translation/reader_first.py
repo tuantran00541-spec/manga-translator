@@ -575,7 +575,7 @@ class ReaderFirstClient(WaterfallSessionClient):
             "- `kind`: one of speech | thought | shout | narration | ui | title | sfx | skip.\n"
             "Rules:\n"
             "- `title`: chapter title / subtitle cards (preserve original art, do not translate).\n"
-            "- `sfx`: standalone sound effects drawn on art (preserve original art). Spoken cries inside speech/shout bubbles are `speech` or `shout`, NOT `sfx`.\n"
+            "- `sfx`: standalone sound effects drawn on art (translated and re-lettered like dialogue). Spoken cries inside speech/shout bubbles are `speech` or `shout`, NOT `sfx`.\n"
             f"- `skip`: {NON_STORY_SKIP_TAXONOMY}.\n"
             "- If the image has clean-up errors (leftover text/ghosting) or is blurry/hard to read, still read everything, then add a line [code 1] at the very end after the JSON object, never inside item text.\n"
             'Return ONLY JSON: {"items": [{"id": 1, "src": "...", "kind": "speech", "spk": "...", "to": "..."}]}'
@@ -1828,7 +1828,13 @@ class ReaderFirstClient(WaterfallSessionClient):
                 (_is_bubble and it.kind in ("sfx", "title", "skip") and not _is_wm)
                 or _skip_sentence
             )
-            if (it.kind in ("title", "sfx", "skip") and not _bubble_translatable) or not it.raw_text:
+            # SFX is reader content: it joins Pass 2 bubble or not
+            # (Academy ch5: 21/30 SFX silently preserved blank). Title/
+            # skip keep the bubble gate; a watermark read tagged sfx is
+            # credit matter and stays out (collect preserves it raw).
+            if (it.kind in ("title", "skip") and not _bubble_translatable) or not it.raw_text:
+                continue
+            if it.kind == "sfx" and _is_wm:
                 continue
             if is_verbatim_non_translatable(it.raw_text):
                 it.vi_text = it.raw_text

@@ -37,9 +37,42 @@ def _collect(items, objs):
     return _collect_pass1_skip_and_preserve(items, {0: objs}, {0})
 
 
-def test_pass1_collect_skips_watermark():
+def test_pass1_collect_preserves_strict_credit_instead_of_cleaning():
+    # Academy ch5 p000/p086: erasing credit half-worked and smeared;
+    # strict credit judged skip/sfx/title is preserved from the start,
+    # even with detector bubble evidence or real ink.
+    for raw in (
+        "asurascans.com",
+        "TL | SHOUNEN",
+        "Read at",
+        "for the fastest releases",
+        "CONTINUE READING THE NOVEL AT ASURASCANS.COM/NOVELS",
+        "Join Our Discord\nAsura.gg/discord",
+    ):
+        skip, preserve = _collect(
+            [_item(kind="skip", raw_text=raw)],
+            {"o1": _obj(verified_balloon=True, container="bubble")},
+        )
+        assert skip == {0: {"b1"}}, raw
+        assert len(preserve[0]) == 1, raw
+
+
+def test_pass1_collect_credit_text_as_dialogue_still_cleans():
+    # Kind gate: a dialogue verdict mentioning a scans domain is story
+    # text — no skip-clean, no preserve (it must translate + clean).
+    for kind in ("speech", "narration", "system", "ui"):
+        skip, preserve = _collect(
+            [_item(kind=kind, raw_text="Check asurascans.com")], {"o1": _obj()}
+        )
+        assert skip == {} and preserve == {}, kind
+
+
+def test_pass1_collect_loose_watermark_word_still_cleans():
+    # Loose watermark regex matches story words; without the strict
+    # whole-read credit shape a skip verdict on ink still cleans.
     skip, preserve = _collect(
-        [_item(kind="skip", raw_text="asurascans.com")], {"o1": _obj()}
+        [_item(kind="skip", raw_text="the void thunder zero night")],
+        {"o1": _obj()},
     )
     assert skip == {} and preserve == {}
 
@@ -70,11 +103,12 @@ def test_pass1_collect_skip_with_ink_not_preserved():
     assert skip == {} and preserve == {}
 
 
-def test_pass1_collect_art_sfx_and_plain_skip_preserved():
+def test_pass1_collect_art_sfx_translated_plain_skip_preserved():
+    # Academy ch5 flip: SFX is reader content, never skip-clean/preserve.
     skip, preserve = _collect(
         [_item(kind="sfx", raw_text="BOOM")], {"o1": _obj()}
     )
-    assert skip == {0: {"b1"}} and len(preserve[0]) == 1
+    assert skip == {} and preserve == {}
     skip, preserve = _collect([_item()], {"o1": _obj()})
     assert skip == {0: {"b1"}} and len(preserve[0]) == 1
 

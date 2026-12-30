@@ -817,7 +817,7 @@ def editorial_preflight(
                 and not str(obj.get("translation") or "").strip()
                 and not (
                     obj.get("translation_attempted")
-                    and _norm(obj.get("vision_kind")) in {"sfx", "uploader_ad"}
+                    and _norm(obj.get("vision_kind")) in {"uploader_ad"}
                     and not obj.get("verified_balloon")
                     and _norm(obj.get("container")) not in {"bubble", "spiky"}
                 )

@@ -1072,7 +1072,7 @@ L1_SYSTEM_PROMPT = (
     "- narration: rectangular narration box or caption\n"
     "- ui: game/system window, status panel, or nameplate card\n"
     "- title: chapter title or official author/artist/studio credit (preserve original art)\n"
-    "- sfx: drawn sound effect on art (e.g. ブルル, 휘이잉, BAM!, WHOOSH — preserve original art)\n"
+    "- sfx: drawn sound effect on art (e.g. ブルル, 휘이잉, BAM!, WHOOSH — translated and re-lettered)\n"
     "- skip: unofficial scanlator/uploader/group credit, watermark/promo/ad/recruitment/donation/afterword/chit-chat notice outside the story, "
     "tiny illegible/blurred decorative background text, empty box with no readable letters, OR any "
     "non-story material: magazine promo/news/ads pages, event/café/merch announcements, release-date "
@@ -2534,12 +2534,16 @@ class WaterfallSessionClient:
         l4_targets: list[WaterfallItem] = []
         verbatim_ids: set[str] = set()
         for it in l1_kept:
-            # B2 (night dig 4B): bubble sfx are lettered dialogue in a
-            # verified balloon — they join L4 like speech. Only titles and
-            # non-bubble (drawn art) sfx stay verbatim-preserved.
-            _bubble_sfx = it.kind == "sfx" and item_has_bubble_evidence(it)
-            if it.kind in ("title", "sfx") and not _bubble_sfx:
-                # Policy: preserve original artwork for chapter titles & SFX (never translate/erase).
+            # SFX joins L4 like speech (Academy ch5 flip); only titles
+            # and watermark reads tagged sfx (credit matter) stay out.
+            if it.kind == "sfx" and _WATERMARK_RE.search(
+                "".join(str(it.raw_text or "").split())
+            ):
+                verbatim_ids.add(it.obj_id)
+                continue
+            if it.kind == "title" and not item_has_bubble_evidence(it):
+                # Policy: preserve chapter titles only. SFX joins L4
+                # like speech (Academy ch5: 21/30 SFX silently preserved).
                 verbatim_ids.add(it.obj_id)
                 continue
             if is_verbatim_non_translatable(it.raw_text):
@@ -2739,7 +2743,7 @@ class WaterfallSessionClient:
         def _l4_missing() -> list[WaterfallItem]:
             return [
                 it for it in l1_kept
-                if it.kind not in ("title", "sfx") and str(it.seq) not in translations
+                if it.kind != "title" and str(it.seq) not in translations
             ]
 
         def _l4_cleanup_sweep(sweep_no: int, missing: list[WaterfallItem]) -> int:
