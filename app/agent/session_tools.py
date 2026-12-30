@@ -89,7 +89,7 @@ class AgentToolsMixin:
             rows += [SESSION_SPECS[n] for n in ("job_output", "job_input", "job_stop", "todo_write", "findings_append", "ask_user", "goal_done") if n in SESSION_SPECS]
             return rows
         rows = [SESSION_SPECS["create"], SESSION_SPECS["branch"], SESSION_SPECS["adopt"]]
-        for extra_name in ("read", "write", "browser"):
+        for extra_name in ("read", "write", "browser", "run_command", "view_image"):
             if extra_name in by_name:
                 rows.append(by_name[extra_name])
         # Cap created-tool specs: hundreds of one-off tools otherwise ride in

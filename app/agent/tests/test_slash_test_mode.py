@@ -141,3 +141,32 @@ def test_slash_test_all_whitelist_mode(tmp_path: Path) -> None:
     assert sent_texts == ["test tính năng"]
 
 
+def test_full_access_exposes_run_command_and_create_works_in_test_whitelist(tmp_path: Path) -> None:
+    s = _make_session(tmp_path)
+    s.set_access_mode("full_access")
+    spec_names = {sp["name"] for sp in s.specs()}
+    assert "run_command" in spec_names
+    assert "create" in spec_names
+
+    s.command("/test all [create, run_command]")
+    # Direct run_command works in full_access
+    out, ok = s._run_call({"id": "fa1", "name": "run_command", "args": {"command": "echo full-ok"}})
+    assert ok and "full-ok" in out
+
+    # One-off create tool executes without being blocked by /test all [create, run_command]
+    out, ok = s._run_call({
+        "id": "fa2",
+        "name": "create",
+        "args": {
+            "name": "probe_add",
+            "code": "def probe_add(n: int = 21):\n    return {'doubled': n * 2}",
+            "args": {"n": 21},
+            "keep": False,
+        },
+    })
+    assert ok
+    assert "42" in out
+    assert "Blocked by /test" not in out
+
+
+

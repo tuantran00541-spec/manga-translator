@@ -864,9 +864,14 @@ class AgentSubagentsMixin:
         tool_name = str(call.get("name") or "").strip().lower()
         args = call.get("args") if isinstance(call.get("args"), dict) else {}
         if allowed is not None and tool_name not in allowed:
-            allow_txt = ", ".join(allowed) if allowed else "none (text-only)"
-            return (f"Blocked by /test all [{', '.join(allowed)}]: {tool_name} is not allowed "
-                    f"(only allowed: {allow_txt}). Do not call it.")
+            # When 'create' is whitelisted, allow executing tools created by 'create' (kept or one-off).
+            is_created_exec = "create" in allowed and (
+                tool_name in root.created or str(call.get("id") or "").startswith(("oneoff-", "create-"))
+            )
+            if not is_created_exec:
+                allow_txt = ", ".join(allowed) if allowed else "none (text-only)"
+                return (f"Blocked by /test all [{', '.join(allowed)}]: {tool_name} is not allowed "
+                        f"(only allowed: {allow_txt}). Do not call it.")
         if tool_name in blocked:
             return (f"Blocked by /test (-{tool_name}): do not call {tool_name}. "
                     "Complete the quick test directly without blocked tools.")
