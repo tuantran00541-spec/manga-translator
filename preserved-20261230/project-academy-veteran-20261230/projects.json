@@ -1,0 +1,70 @@
+{
+ "projects": [
+  {
+   "id": "2d94ad7dccba",
+   "name": "The Academy Veteran Breaks the Game",
+   "provider": "river",
+   "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+   "target_lang": "vi",
+   "comic_format": "manhwa",
+   "story_notes": "Học viện/game: giữ tên riêng, thuật ngữ hệ thống/game nhất quán, xưng hô theo quan hệ học viên-giáo viên.",
+   "series_memory": "",
+   "chapters": [
+    {
+     "id": "27b55e0c7df9",
+     "url": "https://asurascans.com/comics/the-academy-veteran-breaks-the-game-c987e2a8/chapter/1",
+     "source_chapter_id": "ed6cccb8",
+     "title": "Chapter 1",
+     "state": "done",
+     "job_id": "3a7be3595e9d4a21a8a6a9cf6f8370b8",
+     "chapter_id": "ed6cccb8",
+     "error": "",
+     "warning": "Hoàn tất với cảnh báo QC: editorial_blockers=84, finish_blockers=116, render_fit_blockers=2, render_layout_blockers=4, translate_errors=11, waterfall_blockers=1, chapter_unchecked_slices=2, chapter_local_qc_pending=64",
+     "created_at": 1798598304.988089,
+     "updated_at": 1798601525.5573337
+    },
+    {
+     "id": "dc5e1a108b67",
+     "url": "https://asurascans.com/comics/the-academy-veteran-breaks-the-game-c987e2a8/chapter/2",
+     "source_chapter_id": "15488a46",
+     "title": "Chapter 2",
+     "state": "done",
+     "job_id": "0d8a5454ce0b4f18af8a11e2d0563cae",
+     "chapter_id": "15488a46",
+     "error": "",
+     "warning": "Hoàn tất với cảnh báo QC: editorial_blockers=89, finish_blockers=136, render_fit_blockers=9, render_layout_blockers=10, translate_errors=7, waterfall_blockers=1, chapter_unchecked_slices=6, chapter_local_qc_pending=64",
+     "created_at": 1798601901.2061276,
+     "updated_at": 1798607195.7193503
+    },
+    {
+     "id": "8479523de919",
+     "url": "https://asurascans.com/comics/the-academy-veteran-breaks-the-game-c987e2a8/chapter/3",
+     "source_chapter_id": "cba419e7",
+     "title": "Chapter 3",
+     "state": "done",
+     "job_id": "da59df566e1e4f2eb679350e51d270c7",
+     "chapter_id": "cba419e7",
+     "error": "",
+     "warning": "Hoàn tất với cảnh báo QC: editorial_blockers=78, finish_blockers=114, render_fit_blockers=3, render_layout_blockers=5, translate_errors=2, render_errors=1, chapter_unchecked_slices=1, chapter_local_qc_pending=65",
+     "created_at": 1798607554.4063761,
+     "updated_at": 1798614631.8269863
+    },
+    {
+     "id": "3f6ff78a3a63",
+     "url": "https://asurascans.com/comics/the-academy-veteran-breaks-the-game-c987e2a8/chapter/4",
+     "source_chapter_id": "d83387f7",
+     "title": "Chapter 4",
+     "state": "done",
+     "job_id": "cf60ec03c286474ab7a592bc8583e9e0",
+     "chapter_id": "d83387f7",
+     "error": "",
+     "warning": "Hoàn tất với cảnh báo QC: editorial_blockers=90, finish_blockers=127, render_fit_blockers=6, render_layout_blockers=9, translate_errors=12, qc_errors=1, chapter_unchecked_slices=1, chapter_local_qc_pending=61",
+     "created_at": 1798615052.3188236,
+     "updated_at": 1798618022.7732358
+    }
+   ],
+   "created_at": 1798598145.4746776,
+   "updated_at": 1798618022.7732372
+  }
+ ]
+}

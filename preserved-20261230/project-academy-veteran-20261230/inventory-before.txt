@@ -1,0 +1,86 @@
+before 2026-12-30T02:23:18+00:00
+Filesystem      Size  Used Avail Use% Mounted on
+/dev/mapper/rv  150G  103G   47G  69% /home/hatch
+20G	.
+main
+c0838d42d778fd4ca85153983043448c662fc82a
+?? tests/test_ghost_and_linecount.py
+?? tests/test_job2_fix2.py
+?? tests/test_job2_fix3.py
+?? tests/test_join_gap_guard.py
+?? tests/test_review_aimode.py
+?? tests/test_review_api.py
+?? tests/test_review_detector.py
+?? tests/test_review_render.py
+?? tests/test_review_translate.py
+?? tests/test_sashimi_fixes.py
+?? tests/test_sashimi_fixes2.py
+---worktrees
+/home/hatch/workspace/manga-main                           c0838d42d [main]
+/home/hatch/workspace/address-audit-integrate-20261220/wt  72e288d3e (detached HEAD)
+/home/hatch/workspace/cache-review-fix-20261221/wt         bd53ee63c [main-work]
+/home/hatch/workspace/chaos-review-wt                      b3f498236 [feat-project]
+/home/hatch/workspace/chapter-test-newcode-20261217/wt     2b5b01a36 (detached HEAD)
+/home/hatch/workspace/clean-wt                             fef2cf4f5 (detached HEAD)
+/home/hatch/workspace/fix-main-gates-wt                    9437c8af1 [d6-factory-work]
+/home/hatch/workspace/harvest-glyph-fix-20261220/wt        1900f677d (detached HEAD)
+/home/hatch/workspace/kiuyha-label-eval-fix-wt             5105deb7f (detached HEAD)
+/home/hatch/workspace/main-fresh-wt                        89f09da6d (detached HEAD)
+/home/hatch/workspace/merge-wt6                            fef2cf4f5 (detached HEAD)
+/home/hatch/workspace/night4b-wt                           55a47caa6 (detached HEAD)
+/home/hatch/workspace/persistent-mode-20261228/wt          225c5f1c0 (detached HEAD)
+/home/hatch/workspace/render-overflow-wt                   f9f7258f6 [audit/20261226-important]
+/home/hatch/workspace/repo-deep-audit-20261221/fix         ef5632327 (detached HEAD)
+/home/hatch/workspace/repo-deep-audit-20261221/wt          9528dd510 (detached HEAD)
+/home/hatch/workspace/review2-20261221/wt-compare          b472eb27c (detached HEAD)
+/home/hatch/workspace/review2-20261221/wt-loop             9d760e682 (detached HEAD)
+/home/hatch/workspace/review2-20261221/wt-ort              624f8c3ed (detached HEAD)
+/home/hatch/workspace/sizing-frame-anchor-20261218/wt      b4d18da72 [ir3-fix]
+/home/hatch/workspace/speed-adopt-20261221/verify-wt       60f160241 (detached HEAD)
+/home/hatch/workspace/speed-adopt-20261221/wt-fragcache    60f160241 (detached HEAD)
+/home/hatch/workspace/speed-adopt-20261221/wt-interlinear  60f160241 (detached HEAD)
+/home/hatch/workspace/speed-adopt-20261221/wt-lstsq        60f160241 (detached HEAD)
+/home/hatch/workspace/speed-adopt-20261221/wt-rust         60f160241 (detached HEAD)
+/home/hatch/workspace/translator-project-lama-20261228/wt  b3f498236 [feat-project]
+/home/hatch/workspace/vm-clean-timing-20261221/wt          f59f15af8 (detached HEAD)
+---branches
+  ai-mode-qwen-local                    5a4253cbb [origin/main: ahead 4, behind 637] AI-mode Qwen local: ctx-size 16384 -> 32768 (13 calls died on ctx-size in run 43675881365)
+  audit-advince                         e20f221bf [origin/main: ahead 8, behind 695] Add Nano Machine ch.337 chapter zip (series finale)
+  audit-evidence                        2f4e7293e audit-evidence: preserved chapter _shared (2026-12-17)
++ audit/20261226-important              f9f7258f6 (/home/hatch/workspace/render-overflow-wt) feat(agent,ui): queued tray, msg actions, DSH sidebar polish, smooth motion, /compact N, trimmed tools, and /translator mode
+  audit/blade-ch1-ch2-20261101          3ae9b7545 [origin/audit/blade-ch1-ch2-20261101: behind 3] fix: place each paragraph centred in its own lobe of a double bubble
+  benchmark/manga-real-ab               a343425c4 [origin/benchmark/manga-real-ab] benchmark: final REPORT.md (15/15 matrix, grading + attribution)
+  chaos-fix                             14d5ce554 refactor: remove SaaS gateway, account and billing
+  claude/friendly-hypatia-xi865r        01de16480 [remotes/origin/claude/friendly-hypatia-xi865r] CI: AI-mode run workflow (dispatch-only, NVIDIA secret)
++ d6-factory-work                       9437c8af1 (/home/hatch/workspace/fix-main-gates-wt) ctd-d6: pad P0 eval input to mult-of-64 (SPP Concat dims, smoke run 49549178572 root cause)
+  en-vi-pilot                           14205573d [origin/en-vi-pilot: behind 35] EN+VI scale: Thien Ma 3077 DP pairs ch101-111 (150, unrefined DP)
+  en-vi-pilot-bk                        6c213029a data: tolerate dead source pages in VI download (95% threshold)
++ feat-project                          b3f498236 (/home/hatch/workspace/translator-project-lama-20261228/wt) [origin/feat-project: behind 2] fix(detector,clean): split merged display clusters, art piece never paper-painted
+  fix/render-invariants-20261129        c1634ce84 [origin/fix/render-invariants-20261129: behind 20] feat(render): replace rigid font matcher with unguided contour-hug glyph crawler over 7 core fonts
+  gate-fix-8486f32                      531d66ec4 fix(detector): repair b0232d7 Release gate regressions (3 Kiuyha tests)
+  invariant-gates                       a962f9ed6 fix(gates): record I-R3 blockers on in-memory page; align test doubles with gate semantics
++ ir3-fix                               b4d18da72 (/home/hatch/workspace/sizing-frame-anchor-20261218/wt) [origin/main: behind 228] render: letterability test is block height, not width
+  kitsumed-test                         1d99dd932 Opt-in kitsumed speech-bubble masks (KITSUMED_MASKS=1)
+  kiuyha-detect-rawkuma                 235f47822 RawKuma detect: drop raw chapter zips before evidence push (batch 1 died on a ~1GB single push, HTTP 500)
+  kiuyha-k52-geometry                   a2f175443 [origin/kiuyha-k52-geometry] fix(kiuyha): clamp segmenter boxes to YOLO core (K52)
+  kiuyha-label-eval-fix                 9d6544a27 [origin/kiuyha-label-eval-fix: behind 5] chore(kiuyha): RE-GATE tune — round-5 tune done (run 46833023170)
+  kiuyha-recall-audit                   cea841a1e fix: address manga pipeline and agent audit findings
+  kiuyha-train-round2                   ace772ff8 [origin/kiuyha-train-round2] kiuyha round 5: chain from round-4 weights (S 43568180505, N 43569822702), same r4 data
+  kiuyha-train-round6                   f4c15bbc1 round-6: chain S+N from round-4 weights (round-5 regressed/incomplete)
+  kiuyha-train-transient-only           fd1999ab1 Train Kiuyha N-640 on ONLY the TRANSIENT tile (1 image, 10 epochs)
+  kiuyha-try-k56k57                     862146964 [origin/kiuyha-try-k56k57] try(kiuyha): K56+K57 joint line regroup — split merged blocks into lines + colinear fragment join
+  kiuyha-try-k58                        856d9e72f [origin/kiuyha-try-k58] kiuyha(K58): guarded shrink-only S0 tighten to letter_mask ink
+  lama-ablation-eval                    71474b6e3 [origin/lama-ablation-eval] eval: lama winner ablation matrix workflow (worker C)
+  lama-crop160-eval                     847eb699f [origin/lama-crop160-eval] eval: lama crop160 variants workflow (screentone + wudang hard slices)
+  lama-crop160-main                     21feccdbc eval: lama crop160 variants workflow (dispatchable)
+  lane/tokenharbor-test                 706e5b0de fix(sanity): drop test-only helpers from app modules (reachability gate)
+* main                                  c0838d42d [origin/main: behind 20] feat(lama): SkipDecoder resume step300 + full ONNX export + embedded P0 gate
+  main-sync-wf                          d7c3c4b39 [origin/main: behind 538] ci: add MiniRouter 1017 prices to manga-benchmark workflow env
++ main-work                             bd53ee63c (/home/hatch/workspace/cache-review-fix-20261221/wt) fix(review): reuse extract_usage_cache for cache pricing; guard postprocess-repair entry against manifest 404; e2e stale-total probes
+  nano-sft-text-v2                      967fb9f6f text stage v2: 888 distilled vision pairs, workflow takes data_file
+  nano-sft-vision-full                  57a9c33bb [origin/nano-sft-vision-trial: ahead 10] SFT r15: verified TMPT (5622) + r14 pack (5964) = 11586 pairs; crops_zip5-8 inputs
+  nano-sft-vision-trial                 8286c78a6 vision trial: 150 clean pairs + crops, pilot workflow takes data_file/crops_zip
+  origin/claude/friendly-hypatia-xi865r 01de16480 CI: AI-mode run workflow (dispatch-only, NVIDIA secret)
+  stable-eval                           4eb4fa56f Eval: stable checkpoints (S R4, S R3, N N2) + run-9 baseline, Wimp ch.27 detection on runners
+  tmpt-en-vi-pilot                      6dfc2459e [origin/en-vi-pilot] EN+VI scale: Thien Ma Phi Thang DP pairs ch161-170 (677, unrefined DP)
+  z-order-prompt-fix                    cee091974 LOCAL TEST MERGE ONLY (never push): PR #90 render invariants new head 0bf7e250 into z-order-prompt-fix
