@@ -119,6 +119,52 @@ def retained_source_ink_stats(
     return (x1, y1, x2, y2), fg, ink_count, retained_count, mean_diff
 
 
+def seed_retained_share(
+    raw: np.ndarray,
+    clean: np.ndarray,
+    rect: tuple[int, int, int, int],
+    seed: np.ndarray | None,
+) -> float | None:
+    """Share of seed ink still deviant in clean with small pixel delta.
+
+    Ink = seed pixels far from the outside-seed fill tone; retained =
+    still far on the same side in clean AND barely changed (delta<=48,
+    so a repainted panel texture does not count). Academy ch5:
+    cleanly erased credits scored <=0.06, half-erased logo smears
+    0.16/0.43, uncleaned SFX 0.68-0.95.
+    """
+    if seed is None or raw is None or clean is None or raw.shape != clean.shape:
+        return None
+    x1, y1, x2, y2 = (int(v) for v in rect)
+    if seed.shape != (y2 - y1, x2 - x1) or x2 <= x1 or y2 <= y1:
+        return None
+    before, after = raw[y1:y2, x1:x2], clean[y1:y2, x1:x2]
+    if before.shape[:2] != seed.shape:
+        return None
+    raw_gray = cv2.cvtColor(before, cv2.COLOR_BGR2GRAY)
+    clean_gray = cv2.cvtColor(after, cv2.COLOR_BGR2GRAY)
+    seed_only = seed > 0
+    bg_mask = ~seed_only
+    if int(np.count_nonzero(bg_mask)) < 16:
+        return None
+    raw_bg = float(np.median(raw_gray[bg_mask]))
+    clean_bg = float(np.median(clean_gray[bg_mask]))
+    raw_dev = raw_gray.astype(np.int16) - int(raw_bg)
+    clean_dev = clean_gray.astype(np.int16) - int(clean_bg)
+    raw_ink = seed_only & (np.abs(raw_dev) >= RAW_INK_DEV_MIN)
+    ink_n = int(np.count_nonzero(raw_ink))
+    if ink_n < SEED_INK_MIN_PIXELS:
+        return None
+    delta = np.max(
+        np.abs(before.astype(np.int16) - after.astype(np.int16)), axis=2)
+    retained = (
+        raw_ink
+        & _retained_deviation_mask(raw_dev, clean_dev)
+        & (delta <= 48)
+    )
+    return float(np.count_nonzero(retained)) / ink_n
+
+
 RESIDUAL_MIN_PIXELS = 12
 RESIDUAL_MIN_SHARE = 0.03
 
@@ -472,9 +518,16 @@ def verify_cleanup(page: dict, raw: np.ndarray, clean: np.ndarray, preserve_regi
         seed_ink_tone = (
             float(np.median(raw_gray_box[raw_ink])) if ink_n >= SEED_INK_MIN_PIXELS else None
         )
-        retained = selected & (delta <= 8)
-        retain_threshold = 0.55 if (raw_std >= 12.0 and sel_count >= 16) else 0.75
-        if seed_retained >= SEED_RETAINED_SHARE_MIN or np.count_nonzero(retained) / sel_count >= retain_threshold:
+        # Delta branch must also be ink-restricted: the grown letters
+        # seed includes bubble-interior background that clean rightly
+        # leaves unchanged, so unchanged/seed scored ~0.61 on clean
+        # white bubbles and flagged 51/174 Academy ch5 boxes whose
+        # ink-restricted retained share was ~0 (2026-12-30 forensic).
+        ink_delta_retained = (
+            float(np.count_nonzero(raw_ink & (delta <= 8))) / ink_n
+            if ink_n >= SEED_INK_MIN_PIXELS else 0.0
+        )
+        if seed_retained >= SEED_RETAINED_SHARE_MIN or ink_delta_retained >= 0.55:
             issues.append({"x1": x1, "y1": y1, "x2": x2, "y2": y2,
                            "box_id": box.get("id"), "reason": "retained_source_ink",
                            "confidence": box.get("confidence"),

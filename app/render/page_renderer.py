@@ -291,7 +291,90 @@ def render_text_objects(
         if auto_text:
             translation = collapse_repeated_lines(translation)
         if not (translation or "").strip() or str(translation).strip().lower() in PLACEHOLDER_TRANSLATIONS:
+            # Half-erased non-story credit (Academy ch5 p000/p086 logo:
+            # seed retained share 0.16/0.43 vs <=0.06 cleanly erased)
+            # ships as an unreadable smear. Preserve the raw credit
+            # intact instead, unless dialogue already painted there.
+            if (str(obj.get("editorial_disposition") or "").lower() == "non_story"
+                    and source_image_loader is not None
+                    and _valid_region(obj.get("region"))):
+                _reg = obj["region"]
+                _rx1 = max(0, min(img_w, int(_reg["x1"])))
+                _ry1 = max(0, min(img_h, int(_reg["y1"])))
+                _rx2 = max(0, min(img_w, int(_reg["x2"])))
+                _ry2 = max(0, min(img_h, int(_reg["y2"])))
+                _orig_rect = (_rx1, _ry1, _rx2, _ry2)
+                # Overlapping non-story fragments are one credit block
+                # (ch5 p086 "Read at / ASURASCANS.COM / for the fastest
+                # releases"): repaint their union or the fragment above
+                # the smeared logo stays half-erased.
+                for _other in objects:
+                    if _other is obj or not _valid_region(_other.get("region")):
+                        continue
+                    if str(_other.get("editorial_disposition") or "").lower() != "non_story":
+                        continue
+                    if str(_object_translation(req, _other) or "").strip():
+                        continue
+                    _or = _other["region"]
+                    _ox1, _oy1 = int(_or["x1"]), int(_or["y1"])
+                    _ox2, _oy2 = int(_or["x2"]), int(_or["y2"])
+                    if _rx1 < _ox2 and _ox1 < _rx2 and _ry1 < _oy2 and _oy1 < _ry2:
+                        _rx1, _ry1 = min(_rx1, _ox1), min(_ry1, _oy1)
+                        _rx2, _ry2 = max(_rx2, _ox2), max(_ry2, _oy2)
+                _rx1 = max(0, min(img_w, _rx1))
+                _ry1 = max(0, min(img_h, _ry1))
+                _rx2 = max(0, min(img_w, _rx2))
+                _ry2 = max(0, min(img_h, _ry2))
+                _overlaps_placed = any(
+                    _rx1 < px2 and px1 < _rx2 and _ry1 < py2 and py1 < _ry2
+                    for px1, py1, px2, py2 in placed_boxes
+                )
+                if _rx1 < _rx2 and _ry1 < _ry2 and not _overlaps_placed:
+                    from app.inpaint.cleanup_verification import seed_retained_share
+                    from app.mask_store import decode_mask_value as _decode_mask
+
+                    _seed = _decode_mask(obj.get("letters_mask"))
+                    _raw_bgr = _get_raw_bgr()
+                    _share = (
+                        seed_retained_share(
+                            _raw_bgr, _get_clean_bgr(), _orig_rect, _seed)
+                        if _raw_bgr is not None else None
+                    )
+                    if _share is not None and _share >= 0.12:
+                        _raw_src = source_image_loader()
+                        if _raw_src is not None and _raw_src.size == image.size:
+                            _raw_rgb = (
+                                _raw_src if _raw_src.mode == image.mode
+                                else _raw_src.convert(image.mode))
+                            _patch = _raw_rgb.crop((_rx1, _ry1, _rx2, _ry2))
+                            image.paste(_patch, (_rx1, _ry1))
+                            if clean is not image:
+                                clean.paste(
+                                    _patch if clean.mode == image.mode
+                                    else _patch.convert(clean.mode),
+                                    (_rx1, _ry1))
+                            _clean_bgr_cache[0] = None
+                            _scratch_clean[0] = None
+                            _scratch_img[0] = None
+                            if verdicts is not None:
+                                verdicts.append({
+                                    "id": oid,
+                                    "guard": "non_story_smear_preserved",
+                                    "seed_retained_share": round(_share, 3),
+                                })
             continue
+        # Tiny skip/fragment sliver split off title art (Academy ch5
+        # p000 "Học viện" 46x34): below readable floor by construction,
+        # painting it is ant text over the emblem plus a render_fit
+        # blocker. It is not dialogue; leave the art alone.
+        if str(obj.get("vision_kind") or "").lower() in ("skip", "fragment") \
+                and _valid_region(obj.get("region")):
+            _reg = obj["region"]
+            if (int(_reg["x2"]) - int(_reg["x1"]) <= 72
+                    and int(_reg["y2"]) - int(_reg["y1"]) <= 56):
+                if verdicts is not None:
+                    verdicts.append({"id": oid, "guard": "tiny_fragment_skipped"})
+                continue
 
         region = obj.get("region") if anchors_by_id is not None else _render_region_for_text_object(obj)
         try:
@@ -627,6 +710,32 @@ def render_text_objects(
                     )
                 else:
                     style["letters_box"] = coords_raw
+                # Tilted sign/panel (Academy ch5 p024, 14.7 deg): the
+                # detector OBB attach is blocked by a bubble outline on
+                # the sign, so angle_deg stayed 0 and axis-aligned text
+                # spilled off the panel. Recover the angle from the
+                # letters-mask PCA for ui/system signs only (dialogue
+                # bubbles never rotate); eig ratio + wide letter_bounds
+                # keep stacked two-line signs (PCA-diagonal false) out.
+                if (not style.get("angle_deg")
+                        and (role_key == "system_ui"
+                             or str(obj.get("vision_kind") or "").lower()
+                             in ("ui", "system"))
+                        and _valid_region(obj.get("letter_bounds"))):
+                    _lb = obj["letter_bounds"]
+                    _lb_w = int(_lb["x2"]) - int(_lb["x1"])
+                    _lb_h = max(1, int(_lb["y2"]) - int(_lb["y1"]))
+                    _ys, _xs = np.nonzero(decoded_letters > 0)
+                    if _lb_w >= 1.6 * _lb_h and len(_xs) >= 500:
+                        _pts = np.column_stack([_xs, _ys]).astype(float)
+                        _cov = np.cov((_pts - _pts.mean(axis=0)).T)
+                        _vals, _vecs = np.linalg.eigh(_cov)
+                        if _vals[1] >= 4.0 * max(_vals[0], 1e-9):
+                            _ang = math.degrees(math.atan2(
+                                float(_vecs[1, 1]), float(_vecs[0, 1])))
+                            _ang = ((_ang + 90.0) % 180.0) - 90.0
+                            if 8.0 <= abs(_ang) <= 35.0:
+                                style["angle_deg"] = round(_ang, 1)
         if (not band_cap_applied and not frame_cap_measured and not cap_suppressed and auto_text
                 and _uses_auto_geometry(obj) and _is_auto_style(requested_size)
                 and not crosses_core and source_image_loader is not None):
