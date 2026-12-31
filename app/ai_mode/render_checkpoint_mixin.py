@@ -5,6 +5,7 @@ import threading
 import time
 from pathlib import Path
 
+from fastapi import HTTPException
 from loguru import logger
 
 from app.ai_mode.job_compat import _j
@@ -15,6 +16,22 @@ from app.manifest_utils import (
     save_manifest_raw,
 )
 from app.render.identity import _signature_context
+
+
+def _has_unrecorded_skipped(manifest: dict, page_index: int) -> bool:
+    pages = manifest.get("pages") or []
+    if not 0 <= page_index < len(pages) or not isinstance(pages[page_index], dict):
+        return False
+    page = pages[page_index]
+    blocked_ids = {
+        str(entry.get("object_id"))
+        for entry in page.get("render_blockers") or []
+        if isinstance(entry, dict) and entry.get("object_id")
+    }
+    return any(
+        str(oid) not in blocked_ids
+        for oid in page.get("render_skipped_objects") or []
+    )
 
 
 def _render_output_path(chapter_id: str, page_index: int) -> Path:
@@ -36,6 +53,8 @@ def _render_entries_match(left: dict | None, right: dict | None) -> bool:
 
 class RenderCheckpointMixin:
     """Tracks rendered page signatures and restores clean outputs on resume."""
+
+    _RENDER_CHECKPOINT_FLUSH_EVERY = 8
 
     def _render_checkpoint_lock(self) -> threading.Lock:
         lock = getattr(self, "_render_checkpoint_lock_obj", None)

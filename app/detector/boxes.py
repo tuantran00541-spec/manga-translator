@@ -106,8 +106,42 @@ class BubbleBox:
     bubble_mask: dict | None = field(default=None, compare=False)
     core: tuple[int, int, int, int] | None = None
     panel_fill: np.ndarray | None = field(default=None, compare=False, repr=False)
+    fill_bgr: tuple[int, int, int] | None = field(default=None, compare=False, repr=False)
     obb: list[tuple[int, int]] | None = field(default=None, compare=False, repr=False)
     angle_deg: float = field(default=0.0, compare=False, repr=False)
+
+    def shifted(self, dx: int, dy: int) -> "BubbleBox":
+        """Return a shallow copy shifted by ``(dx, dy)`` (preserving OBB, core, and bubble_mask)."""
+        from app.detector.bubble_mask import shift_bubble_mask
+
+        shifted_core = (
+            (self.core[0] + dx, self.core[1] + dy, self.core[2] + dx, self.core[3] + dy)
+            if self.core is not None
+            else None
+        )
+        shifted_obb = (
+            [(int(pt[0]) + dx, int(pt[1]) + dy) for pt in self.obb]
+            if self.obb is not None
+            else None
+        )
+        shifted_bm = (
+            shift_bubble_mask(self.bubble_mask, dx, dy)
+            if isinstance(self.bubble_mask, dict)
+            else self.bubble_mask
+        )
+        out = replace(
+            self,
+            x1=self.x1 + dx,
+            y1=self.y1 + dy,
+            x2=self.x2 + dx,
+            y2=self.y2 + dy,
+            core=shifted_core,
+            obb=shifted_obb,
+            bubble_mask=shifted_bm,
+        )
+        if hasattr(self, "allow_rectangle_fallback"):
+            out.allow_rectangle_fallback = getattr(self, "allow_rectangle_fallback")
+        return out
 
     @property
     def verified_mask(self) -> bool:

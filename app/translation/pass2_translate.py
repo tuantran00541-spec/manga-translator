@@ -9,10 +9,12 @@ import re
 import unicodedata
 from typing import Any
 
+from app.ai_mode.checkpoint import state_fingerprint
 from app.logging_config import logger
 from app.translation.genre_menus import GENRE_DESCRIPTIONS, parse_genre
 from app.translation.lane_routing import TEXT
-from app.translation.prompts import compact_translation_menu, shared_rulebook
+from app.translation.prompts import UNTRUSTED_DATA_RULE, compact_translation_menu, shared_rulebook
+from app.translation.session_cache import _StageCacheMonitor
 from app.translation.token_budget import ContextOverflow, OutputTruncated
 from app.translation.translation_cache import translation_cache_key
 from app.translation.types import is_placeholder_translation
@@ -564,20 +566,26 @@ class Pass2Mixin:
             entries: list[dict[str, Any]] = list(p2_state.get("entries") or [])
             history_packet = ""
             if entries:
+                import sys as _sys
+                _rf_mod = _sys.modules.get("app.translation.reader_first")
+                _p2_keep = getattr(_rf_mod, "NO_CACHE_KEEP_CHUNKS", NO_CACHE_KEEP_CHUNKS) if _rf_mod else NO_CACHE_KEEP_CHUNKS
+                _p2_epoch = getattr(_rf_mod, "PASS2_EPOCH_CHUNKS", PASS2_EPOCH_CHUNKS) if _rf_mod else PASS2_EPOCH_CHUNKS
+                _p2_chars = getattr(_rf_mod, "PASS2_COMPACT_CHARS", PASS2_COMPACT_CHARS) if _rf_mod else PASS2_COMPACT_CHARS
+                _p2_seed = getattr(_rf_mod, "PASS2_EPOCH_SEED_CHUNKS", PASS2_EPOCH_SEED_CHUNKS) if _rf_mod else PASS2_EPOCH_SEED_CHUNKS
                 if p2_monitor.is_no_cache:
                     # No-cache provider (e.g. Luna): minimal rolling context
                     # prevents O(T^2) uncached re-billing across chunks.
-                    trimmed = entries[-NO_CACHE_KEEP_CHUNKS:]
+                    trimmed = entries[-_p2_keep:]
                     locked_ctx = updates_block or None
                     history_packet = _build_pass2_history_packet(trimmed, locked_context=locked_ctx)
                 else:
                     locked_ctx = p2_state.get("epoch_locked_ctx")
                     candidate = _build_pass2_history_packet(entries, locked_context=locked_ctx)
                     if (
-                        len(entries) >= PASS2_EPOCH_CHUNKS
-                        or len(candidate) > PASS2_COMPACT_CHARS
+                        len(entries) >= _p2_epoch
+                        or len(candidate) > _p2_chars
                     ):
-                        entries = entries[-PASS2_EPOCH_SEED_CHUNKS:]
+                        entries = entries[-_p2_seed:]
                         locked_ctx = copy.deepcopy(updates_block) if updates_block else None
                         p2_state["entries"] = entries
                         p2_state["epoch_locked_ctx"] = locked_ctx

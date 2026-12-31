@@ -191,6 +191,7 @@ class ChapterFlowMixin:
 
         key = series_memory.resolve_key(getattr(self.settings, "series_key", ""), self.settings.url)
         series = self._series = series_memory.load(key)
+        settled_mem = series_memory.settled_glossary(series, {})
         self._memory = ChapterMemory(
             self.settings.story_notes or series["notes"],
             settled_mem,

@@ -37,8 +37,10 @@ from app.inpaint.smart_fill import (
 from app.detector.mask_builder import (
     bubble_border_protect_mask,
     bubble_rim_guard_enabled,
+    build_cluster_mask,
     build_mask,
 )
+from app.inpaint.router import apply_api_batch, iter_manual_mask_components
 from app.logging_config import logger
 from app.model_contracts import validate_lama_session
 from app.ort_utils import make_session
@@ -126,22 +128,7 @@ def _should_recycle_fixed_session() -> bool:
 
 
 def _local_box(b: BubbleBox, cx1: int, cy1: int) -> BubbleBox:
-    local = BubbleBox(
-        b.x1 - cx1, b.y1 - cy1, b.x2 - cx1, b.y2 - cy1, b.confidence, b.mask,
-        source_model=b.source_model, class_id=b.class_id, class_name=b.class_name,
-        semantic_type=b.semantic_type, mask_source=b.mask_source,
-        safe_to_inpaint=bool(b.safe_to_inpaint), ocr_eligible=bool(b.ocr_eligible),
-        needs_review=bool(b.needs_review), source_role=b.source_role, deferred_reason=b.deferred_reason,
-        letters=b.letters,
-        bubble_mask=shift_bubble_mask(b.bubble_mask, -cx1, -cy1),
-        panel_fill=b.panel_fill,
-        core=None if b.core is None else (b.core[0]-cx1, b.core[1]-cy1, b.core[2]-cx1, b.core[3]-cy1),
-        obb=None if b.obb is None else [(x - cx1, y - cy1) for x, y in b.obb],
-        angle_deg=float(getattr(b, "angle_deg", 0.0) or 0.0),
-    )
-    if hasattr(b, "allow_rectangle_fallback"):
-        local.allow_rectangle_fallback = b.allow_rectangle_fallback
-    return local
+    return b.shifted(-cx1, -cy1)
 
 
 def _lama_model_candidates(prefer_dynamic: bool) -> list:
@@ -534,7 +521,7 @@ class Inpainter(LamaSessionRecoveryMixin):
 
             cx1, cy1, cx2, cy2 = crop_box
             crop_img = image[cy1:cy2, cx1:cx2]
-            local_mask = build_mask(
+            local_mask, cluster_protect_mask = build_cluster_mask(
                 (cy2 - cy1, cx2 - cx1),
                 [_local_box(b, cx1, cy1) for b in cluster],
                 crop_img,
@@ -553,6 +540,11 @@ class Inpainter(LamaSessionRecoveryMixin):
                 box = cluster[0]
                 ink = local_mask[box.y1 - cy1:box.y2 - cy1, box.x1 - cx1:box.x2 - cx1] > 127
                 if ink.any():
+                    fill_bgr = getattr(box, "fill_bgr", None)
+                    if fill_bgr is not None:
+                        result[box.y1:box.y2, box.x1:box.x2][ink] = np.asarray(fill_bgr, dtype=np.uint8)
+                        self._metric_add("smart_fill_regions")
+                        continue
                     bx1, by1 = max(0, box.x1 - 4), max(0, box.y1 - 4)
                     bx2, by2 = min(w, box.x2 + 4), min(h, box.y2 + 4)
                     pad_crop = image[by1:by2, bx1:bx2]
@@ -563,8 +555,8 @@ class Inpainter(LamaSessionRecoveryMixin):
                         ring[-2:, :] = True
                         ring[:, :2] = True
                         ring[:, -2:] = True
-                        fill_bgr = np.median(pad_crop[ring], axis=0).astype(np.uint8)
-                        result[box.y1:box.y2, box.x1:box.x2][ink] = fill_bgr
+                        sampled_bgr = np.median(pad_crop[ring], axis=0).astype(np.uint8)
+                        result[box.y1:box.y2, box.x1:box.x2][ink] = sampled_bgr
                         self._metric_add("smart_fill_regions")
                         continue
             others = [_local_box(b, cx1, cy1) for cl in clusters for b in cl if id(b) in pending
@@ -632,9 +624,13 @@ class Inpainter(LamaSessionRecoveryMixin):
                     cluster=cluster,
                     prioritize_screentone=prioritize_screentone,
                     dm10g_dilation=dm10g_dilation,
+                    protect_mask=cluster_protect_mask,
                 )
             else:
-                result = self._smart_paint_region(result, local_mask, crop_box, hole=hole, cluster=cluster)
+                result = self._smart_paint_region(
+                    result, local_mask, crop_box, hole=hole, cluster=cluster,
+                    protect_mask=cluster_protect_mask,
+                )
             smart_handled = int(self.last_metrics().get("smart_fill_regions", 0)) > smart_before
             if use_hybrid_api and rescue_only and orig_before is not None and not smart_handled and np.any(local_mask > 127):
                 # Measure rescue artifacts on the tighter inner mask (undoing adaptive dilation padding)
@@ -688,41 +684,14 @@ class Inpainter(LamaSessionRecoveryMixin):
                 logger.warning("Hybrid API inpaint failed; falling back to local LaMa: {}", exc)
                 api_outputs = None
 
-            from app.inpaint.api_inpaint import is_unedited_ai_echo
-
-            applied_count = 0
-            for idx, item in enumerate(ai_candidates):
-                ai_crop = api_outputs[idx] if api_outputs is not None and idx < len(api_outputs) else None
-                if ai_crop is not None:
-                    if is_unedited_ai_echo(item.get("crop"), ai_crop, item["local_mask"]):
-                        logger.warning(
-                            "Rejecting AI inpaint crop at {}: returned near-identical unedited source inside mask",
-                            item["crop_box"],
-                        )
-                        ai_crop = None
-                if ai_crop is not None:
-                    x1,y1,x2,y2 = item["crop_box"]
-                    previous = result[y1:y2,x1:x2].copy()
-                    result = composite_api_region(
-                        result,
-                        ai_crop,
-                        item["local_mask"],
-                        item["crop_box"],
-                        feather=True,
-                    )
-                    if not np.array_equal(result[y1:y2,x1:x2], previous):
-                        self._metric_add("api_inpaint_regions")
-                        applied_count += 1
-                        continue
-                if not item.get("already_local"):
-                    fb_kw = dict(item.get("fallback_kwargs") or {})
-                    result = self._smart_paint_region(
-                        result,
-                        item["local_mask"],
-                        item["crop_box"],
-                        hole=item["hole"],
-                        **fb_kw,
-                    )
+            result, applied_count = apply_api_batch(
+                self,
+                result,
+                ai_candidates,
+                api_outputs,
+                log_prefix="Hybrid AI inpaint (page)",
+                record_metric=True,
+            )
             logger.info(
                 "Hybrid AI inpaint (page): {} candidates -> {} applied, {} fallback (rescue_only={}, max_calls={})",
                 len(ai_candidates),
@@ -746,71 +715,10 @@ class Inpainter(LamaSessionRecoveryMixin):
         if mask is None or not np.any(mask > 127):
             return image.copy()
 
-        binary_mask = (mask > 127).astype(np.uint8) * 255
-        num_labels, labels, stats, centroids = cv2.connectedComponentsWithStats(binary_mask, connectivity=8)
-        self._metrics_local.value["mask_components"] = max(0, int(num_labels) - 1)
-
         result = image.copy()
-        h, w = image.shape[:2]
-
-        for label in range(1, num_labels):
-            x, y, bbox_w, bbox_h, area = (int(v) for v in stats[label])
-            if area <= 0 or bbox_w <= 0 or bbox_h <= 0:
-                continue
-
-            scale = max(1, min(bbox_w, bbox_h))
-            kernel_size = int(
-                np.clip(
-                    round(scale * MANUAL_DILATION_SCALE) * 2 + 1,
-                    MANUAL_MIN_DILATION,
-                    MANUAL_MAX_DILATION,
-                )
-            )
-            if kernel_size % 2 == 0:
-                kernel_size += 1
-            kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (kernel_size, kernel_size))
-
-            radius = kernel_size // 2
-            rx1 = max(0, x - radius)
-            ry1 = max(0, y - radius)
-            rx2 = min(w, x + bbox_w + radius)
-            ry2 = min(h, y + bbox_h + radius)
-            component_roi = (labels[ry1:ry2, rx1:rx2] == label).astype(np.uint8) * 255
-            if not np.any(component_roi > 127):
-                continue
-            dilated_roi = cv2.dilate(component_roi, kernel, iterations=1)
-            if protect_mask is not None:
-                # Dilation must not re-cover protected pixels (bubble outline
-                # ink clipped by the caller); feather bleed is covered by the
-                # caller's band dilation.
-                protect_roi = protect_mask[ry1:ry2, rx1:rx2] > 0
-                if np.any(protect_roi):
-                    dilated_roi = dilated_roi.copy()
-                    dilated_roi[protect_roi] = 0
-                    if not np.any(dilated_roi > 127):
-                        continue
-
-            dys, dxs = np.where(dilated_roi > 127)
-            if len(dys) == 0:
-                continue
-            gx1 = rx1 + int(dxs.min())
-            gy1 = ry1 + int(dys.min())
-            gx2 = rx1 + int(dxs.max())
-            gy2 = ry1 + int(dys.max())
-            crop_box = compute_manual_crop_region(gx1, gy1, gx2, gy2, w, h)
-            cx1, cy1, cx2, cy2 = crop_box
-
-            local_mask = np.zeros((cy2 - cy1, cx2 - cx1), dtype=np.uint8)
-            ix1 = max(cx1, rx1)
-            iy1 = max(cy1, ry1)
-            ix2 = min(cx2, rx2)
-            iy2 = min(cy2, ry2)
-            if ix2 <= ix1 or iy2 <= iy1:
-                continue
-            local_mask[iy1 - cy1:iy2 - cy1, ix1 - cx1:ix2 - cx1] = (
-                dilated_roi[iy1 - ry1:iy2 - ry1, ix1 - rx1:ix2 - rx1]
-            )
-
+        count, components = iter_manual_mask_components(image.shape[:2], mask, protect_mask=protect_mask)
+        self._metrics_local.value["mask_components"] = count
+        for crop_box, local_mask in components:
             result = self._smart_paint_region(
                 result,
                 local_mask,
@@ -818,7 +726,6 @@ class Inpainter(LamaSessionRecoveryMixin):
                 feather=True,
                 force_lama=force_lama,
             )
-
         return result
 
     def inpaint_mask_via_api(
@@ -837,67 +744,17 @@ class Inpainter(LamaSessionRecoveryMixin):
         if mask is None or not np.any(mask > 127):
             return image.copy()
 
-        binary_mask = (mask > 127).astype(np.uint8) * 255
-        num_labels, labels, stats, _centroids = cv2.connectedComponentsWithStats(binary_mask, connectivity=8)
-        self._metrics_local.value["mask_components"] = max(0, int(num_labels) - 1)
-
         result = image.copy()
-        h, w = image.shape[:2]
-        entries: list[dict] = []
-
-        for label in range(1, num_labels):
-            x, y, bbox_w, bbox_h, area = (int(v) for v in stats[label])
-            if area <= 0 or bbox_w <= 0 or bbox_h <= 0:
-                continue
-
-            scale = max(1, min(bbox_w, bbox_h))
-            kernel_size = int(
-                np.clip(
-                    round(scale * MANUAL_DILATION_SCALE) * 2 + 1,
-                    MANUAL_MIN_DILATION,
-                    MANUAL_MAX_DILATION,
-                )
-            )
-            if kernel_size % 2 == 0:
-                kernel_size += 1
-            kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (kernel_size, kernel_size))
-
-            radius = kernel_size // 2
-            rx1 = max(0, x - radius)
-            ry1 = max(0, y - radius)
-            rx2 = min(w, x + bbox_w + radius)
-            ry2 = min(h, y + bbox_h + radius)
-            component_roi = (labels[ry1:ry2, rx1:rx2] == label).astype(np.uint8) * 255
-            if not np.any(component_roi > 127):
-                continue
-            dilated_roi = cv2.dilate(component_roi, kernel, iterations=1)
-
-            dys, dxs = np.where(dilated_roi > 127)
-            if len(dys) == 0:
-                continue
-            gx1 = rx1 + int(dxs.min())
-            gy1 = ry1 + int(dys.min())
-            gx2 = rx1 + int(dxs.max())
-            gy2 = ry1 + int(dys.max())
-            crop_box = compute_manual_crop_region(gx1, gy1, gx2, gy2, w, h)
-            cx1, cy1, cx2, cy2 = crop_box
-
-            local_mask = np.zeros((cy2 - cy1, cx2 - cx1), dtype=np.uint8)
-            ix1 = max(cx1, rx1)
-            iy1 = max(cy1, ry1)
-            ix2 = min(cx2, rx2)
-            iy2 = min(cy2, ry2)
-            if ix2 <= ix1 or iy2 <= iy1:
-                continue
-            local_mask[iy1 - cy1:iy2 - cy1, ix1 - cx1:ix2 - cx1] = (
-                dilated_roi[iy1 - ry1:iy2 - ry1, ix1 - rx1:ix2 - rx1]
-            )
-            entries.append({
+        count, components = iter_manual_mask_components(image.shape[:2], mask)
+        self._metrics_local.value["mask_components"] = count
+        entries = [
+            {
                 "crop": result[cy1:cy2, cx1:cx2].copy(),
                 "mask": local_mask,
-                "crop_box": crop_box,
-            })
-
+                "crop_box": (cx1, cy1, cx2, cy2),
+            }
+            for (cx1, cy1, cx2, cy2), local_mask in components
+        ]
         if not entries:
             return result
 
@@ -913,8 +770,8 @@ class Inpainter(LamaSessionRecoveryMixin):
             if ai_crop is None:
                 result = self._smart_paint_region(result, entry["mask"], entry["crop_box"], feather=True)
                 continue
-            x1,y1,x2,y2 = entry["crop_box"]
-            before = result[y1:y2,x1:x2].copy()
+            x1, y1, x2, y2 = entry["crop_box"]
+            before = result[y1:y2, x1:x2].copy()
             result = composite_api_region(
                 result,
                 ai_crop,
@@ -922,7 +779,7 @@ class Inpainter(LamaSessionRecoveryMixin):
                 entry["crop_box"],
                 feather=False,
             )
-            if np.array_equal(before, result[y1:y2,x1:x2]):
+            if np.array_equal(before, result[y1:y2, x1:x2]):
                 result = self._smart_paint_region(result, entry["mask"], entry["crop_box"], feather=False)
             else:
                 self._metric_add("api_inpaint_regions")
@@ -1048,6 +905,7 @@ class Inpainter(LamaSessionRecoveryMixin):
         cluster: list[BubbleBox] | None = None,
         prioritize_screentone: bool = False,
         dm10g_dilation: bool | None = None,
+        protect_mask: np.ndarray | None = None,
     ) -> np.ndarray:
         cx1, cy1, cx2, cy2 = crop_box
         crop = image[cy1:cy2, cx1:cx2]
@@ -1161,8 +1019,10 @@ class Inpainter(LamaSessionRecoveryMixin):
                     return out_img
 
         self._metric_add("lama_regions")
-        dm10g_protect = None
-        if cluster and bubble_rim_guard_enabled(True):
+        # Reuse precomputed cluster protect_mask from build_cluster_mask
+        # instead of recomputing bubble_border_protect_mask a 2nd-4th time.
+        dm10g_protect = protect_mask
+        if dm10g_protect is None and cluster and bubble_rim_guard_enabled(True):
             dm10g_protect = bubble_border_protect_mask(
                 crop.shape[:2], [_local_box(b, cx1, cy1) for b in cluster], crop
             )
@@ -1170,6 +1030,8 @@ class Inpainter(LamaSessionRecoveryMixin):
             image, crop, local_mask, crop_box, feather=feather, hole=hole,
             dm10g_dilation=dm10g_dilation, protect_mask=dm10g_protect,
         )
+
+    paint_region = _smart_paint_region
 
     def _lama_fill(self, image: np.ndarray, crop: np.ndarray, local_mask: np.ndarray, crop_box: tuple,
                    feather: bool = False, hole: np.ndarray | None = None,

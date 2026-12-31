@@ -1082,39 +1082,17 @@ class ChapterPipeline(PageProcessingMixin, PipelineEditingMixin):
                 tmp_clean_path = Path(tmp_clean_val)
                 clean_image = read_image(tmp_clean_path)
 
-                api_applied = 0
-                for item_idx, item in enumerate(deferred_items):
-                    ai_crop = resolved_by_key.get((slot_idx, item_idx))
-                    if ai_crop is not None and is_unedited_ai_echo(item.get("crop"), ai_crop, item["local_mask"]):
-                        logger.warning(
-                            "Chapter {} page {} rejecting AI inpaint crop at {}: near-identical unedited source",
-                            chapter_id,
-                            page_idx,
-                            item["crop_box"],
-                        )
-                        ai_crop = None
-                    if ai_crop is not None:
-                        x1,y1,x2,y2 = item["crop_box"]
-                        previous = clean_image[y1:y2,x1:x2].copy()
-                        clean_image = composite_api_region(
-                            clean_image,
-                            ai_crop,
-                            item["local_mask"],
-                            item["crop_box"],
-                            feather=True,
-                        )
-                        if not np.array_equal(clean_image[y1:y2,x1:x2], previous):
-                            api_applied += 1
-                            continue
-                    if not item.get("already_local"):
-                        fb_kw = dict(item.get("fallback_kwargs") or {})
-                        clean_image = self.inpainter._smart_paint_region(
-                            clean_image,
-                            item["local_mask"],
-                            item["crop_box"],
-                            hole=item.get("hole"),
-                            **fb_kw,
-                        )
+                from app.inpaint.router import apply_api_batch
+
+                page_outputs = [resolved_by_key.get((slot_idx, item_idx)) for item_idx in range(len(deferred_items))]
+                clean_image, api_applied = apply_api_batch(
+                    self.inpainter,
+                    clean_image,
+                    deferred_items,
+                    page_outputs,
+                    log_prefix=f"Chapter {chapter_id} page {page_idx}",
+                    record_metric=False,
+                )
                 logger.info(
                     "Chapter {} page {} Hybrid AI batch: {} candidates -> {} applied, {} fallback",
                     chapter_id,

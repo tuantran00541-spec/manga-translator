@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import math
 import re
 from pathlib import Path
@@ -9,7 +10,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from app.bubble_evidence import has_bubble_evidence
+from app.bubble_evidence import has_bubble_evidence, has_source_ink, item_has_bubble_evidence
 from app.config import PROCESSED_DIR, RAW_DIR
 from app.image_io import read_image, write_image
 from app.inpaint.cleanup_verification import retained_source_ink_stats

@@ -211,7 +211,7 @@ def is_destructive_box_authorized(box: BubbleBox) -> bool:
     )
 
 
-def _bubble_interior_masks(
+def bubble_interior_masks(
     image_shape: tuple[int, int], bmask: dict
 ) -> tuple[np.ndarray, np.ndarray] | None:
     """Return (eroded_safe, raw_interior) boolean masks for any verified closed bubble_mask."""
@@ -772,7 +772,7 @@ def clip_mask_to_bubble_borders(
     return mask, protected
 
 
-def build_mask(
+def build_cluster_mask(
     image_shape: tuple[int, int],
     boxes: list[BubbleBox],
     crop_img: np.ndarray | None = None,
@@ -781,7 +781,7 @@ def build_mask(
     repair_ink: bool = True,
     allow_dilation_escalation: bool = True,
     base_kernel_size: int | None = None,
-) -> np.ndarray:
+) -> tuple[np.ndarray, np.ndarray | None]:
     h, w = image_shape
     mask = np.zeros((h, w), dtype=np.uint8)
     precise_mask = None
@@ -930,9 +930,37 @@ def build_mask(
         np.maximum(mask, precise_dilated, out=mask)
     if precise_exact_mask is not None:
         np.maximum(mask, precise_exact_mask, out=mask)
-    # Final rim barrier: no destructive path (clamped, repaired, precise, or
-    # rect-kind neighbours) may paint over verified bubble outline ink.
-    mask = protect_bubble_borders(
-        mask, boxes, crop_img, enabled=bubble_rim_guard_enabled(True)
+    # Final rim barrier: compute protect_mask ONCE, clip destructive mask, and
+    # return both so downstream LaMa/flat-interior fillers never recompute it.
+    protect_mask = None
+    if bubble_rim_guard_enabled(True) and crop_img is not None and np.any(mask > 127):
+        protect_mask = bubble_border_protect_mask(mask.shape[:2], boxes, crop_img)
+        if protect_mask is not None and np.any(protect_mask):
+            mask = mask.copy()
+            mask[protect_mask] = 0
+    return mask, protect_mask
+
+
+_bubble_interior_masks = bubble_interior_masks
+
+
+def build_mask(
+    image_shape: tuple[int, int],
+    boxes: list[BubbleBox],
+    crop_img: np.ndarray | None = None,
+    *,
+    force_max_dilation: bool = False,
+    repair_ink: bool = True,
+    allow_dilation_escalation: bool = True,
+    base_kernel_size: int | None = None,
+) -> np.ndarray:
+    mask, _protect = build_cluster_mask(
+        image_shape,
+        boxes,
+        crop_img,
+        force_max_dilation=force_max_dilation,
+        repair_ink=repair_ink,
+        allow_dilation_escalation=allow_dilation_escalation,
+        base_kernel_size=base_kernel_size,
     )
     return mask

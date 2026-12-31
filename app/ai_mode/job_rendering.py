@@ -5,6 +5,7 @@ import asyncio
 import threading
 
 from fastapi import HTTPException
+from loguru import logger
 
 from app.ai_mode.clean_rescue import recover_uncleaned_translated_regions
 from app.ai_mode.job_compat import _j
@@ -12,6 +13,7 @@ from app.ai_mode.job_finish import AIModeFinishMixin
 from app.ai_mode.job_utils import append_capped, detail
 from app.ai_mode.render_checkpoint_mixin import (
     RenderCheckpointMixin,
+    _has_unrecorded_skipped,
     _render_entries_match,
     _render_output_path,
 )

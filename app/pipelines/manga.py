@@ -339,57 +339,6 @@ def _tighten_manga_box(box: BubbleBox, *, pad: int = 3) -> BubbleBox:
     )
 
 
-def _trim_compact_bubble_masks(boxes: list[BubbleBox]) -> None:
-    """Keep closed bubble masks inside their interior so inpaint preserves the black rim."""
-    from app.detector.mask_builder import bubble_rim_guard_enabled
-    from app.render.composition import _interior
-
-    if not bubble_rim_guard_enabled(True):
-        return
-    k3 = np.ones((3, 3), dtype=np.uint8)
-    for idx, box in enumerate(boxes):
-        bm = getattr(box, "bubble_mask", None)
-        if not isinstance(bm, dict) or bm.get("kind") != "bubble" or box.mask is None:
-            continue
-        frame = tuple(int(v) for v in bm["bbox"])
-        bw, bh = frame[2] - frame[0], frame[3] - frame[1]
-        if bw <= 0 or bh <= 0:
-            continue
-        h, w = box.y2 - box.y1, box.x2 - box.x1
-        if h <= 0 or w <= 0 or box.mask.shape != (h, w):
-            continue
-        m_bool = box.mask > 0
-        total = int(np.count_nonzero(m_bool))
-        if total < 16:
-            continue
-        inter = _interior(frame, bm, False) > 0
-        ox1, oy1 = max(box.x1, frame[0]), max(box.y1, frame[1])
-        ox2, oy2 = min(box.x2, frame[2]), min(box.y2, frame[3])
-        if ox2 <= ox1 or oy2 <= oy1:
-            continue
-        local_inter = np.zeros((h, w), dtype=bool)
-        local_inter[oy1 - box.y1:oy2 - box.y1, ox1 - box.x1:ox2 - box.x1] = (
-            inter[oy1 - frame[1]:oy2 - frame[1], ox1 - frame[0]:ox2 - frame[0]]
-        )
-        inside_share = float(np.count_nonzero(m_bool & local_inter)) / float(total)
-        if inside_share < 0.72:
-            continue
-        letters = getattr(box, "letters", None)
-        lsrc = None
-        if letters is not None and np.asarray(letters).shape == (h, w):
-            lsrc = np.asarray(letters, dtype=bool)
-            if np.any(lsrc):
-                core_share = float(np.count_nonzero(lsrc & local_inter)) / float(np.count_nonzero(lsrc))
-                if core_share < 0.85:
-                    continue
-        eroded = cv2.erode(local_inter.astype(np.uint8), k3) > 0
-        trimmed = m_bool & eroded
-        if lsrc is not None and np.any(lsrc):
-            trimmed |= (lsrc & local_inter)
-        if int(np.count_nonzero(trimmed)) >= 16:
-            boxes[idx] = replace(box, mask=trimmed.astype(np.uint8) * 255)
-
-
 def _has_flat_white_bg(image: np.ndarray | None, rect: tuple[int, int, int, int], letters: np.ndarray) -> bool:
     if image is None or image.size == 0:
         return False
@@ -695,7 +644,6 @@ class MangaTextDetector:
                 valid_out.append(seg)
         if valid_out:
             _attach_bubble_masks(image, valid_out)
-            _trim_compact_bubble_masks(valid_out)
             for i, seg in enumerate(results):
                 if seg is not None:
                     results[i] = _cap_mask_ratio(seg)
@@ -737,7 +685,6 @@ class MangaTextDetector:
 
         _attach_bubble_masks(image, accepted)
         final = apply_final_nms(accepted, iou_threshold=0.45)
-        _trim_compact_bubble_masks(final)
         final = [_cap_mask_ratio(box) for box in final]
         if proposals:
             kept_proposals = []

@@ -69,6 +69,7 @@ PROXY_SAFE_READ_TIMEOUT_S = 1800
 PROXY_SAFE_DIRECTOR_TIMEOUT_S = 600
 _REJECTED_NONE_EFFORT_MODELS: set[tuple[str, str]] = set()
 NO_CACHE_MISS_STREAK = max(1, int(os.getenv("MANGA_NO_CACHE_MISS_STREAK", "2") or 2))
+NO_CACHE_MIN_PREFIX_CHARS = 2_000
 
 def compute_waterfall_fingerprint(
     *,

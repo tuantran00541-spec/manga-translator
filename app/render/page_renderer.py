@@ -789,10 +789,6 @@ def render_text_objects(
                         if rot_used_scratch:
                             _restore_scratch(render_base, rot_stats.get("draw_box"))
             if not rendered:
-                if pair:
-                    seen_keys.discard(dup_key)
-                    pending.appendleft(original)
-                    continue
                 if (floor_only or anchored_layout) and last_error is not None:
                     logger.warning(
                         "Chapter {} page {} object {} below readable floor, left for review",

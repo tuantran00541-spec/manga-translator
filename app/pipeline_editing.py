@@ -62,7 +62,7 @@ def _paint_residue(
     rect: tuple[int, int, int, int],
     original: np.ndarray | None = None,
 ) -> None:
-    from app.detector.kiuyha_detector import letter_mask
+    from app.detector.ctd_mask import letter_mask
 
     if clean is not None and clean.shape[:2] == mask.shape:
         painted = False
@@ -115,7 +115,7 @@ def _paint_residue(
 
 
 def _stroke_box(image: np.ndarray, rect: tuple[int, int, int, int]) -> dict:
-    from app.detector.kiuyha_detector import letter_mask
+    from app.detector.ctd_mask import letter_mask
     from app.image_io import encode_mask
     from app.ocr.visual_metadata import sample_source_text_color_profile
 

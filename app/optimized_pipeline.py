@@ -98,7 +98,7 @@ class OptimizedChapterPipeline(ChapterPipeline):
                 if np.any(local_protect):
                     paint_kwargs["protect_mask"] = local_protect.astype(np.uint8) * 255
 
-            component_candidate = self.inpainter._smart_paint_region(
+            component_candidate = self.inpainter.paint_region(
                 scratch,
                 local_mask,
                 crop_box,
