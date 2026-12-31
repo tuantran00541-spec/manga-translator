@@ -1,0 +1,161 @@
+{
+ "projects": [
+  {
+   "id": "2d94ad7dccba",
+   "name": "The Academy Veteran Breaks the Game",
+   "provider": "river",
+   "model": "Qwen/Qwen4-35B-A3B-FP8",
+   "target_lang": "vi",
+   "comic_format": "manhwa",
+   "story_notes": "Học viện/game: giữ tên riêng, thuật ngữ hệ thống/game nhất quán, xưng hô theo quan hệ học viên-giáo viên.",
+   "series_memory": "",
+   "chapters": [
+    {
+     "id": "27b55e0c7df9",
+     "url": "https://asurascans.com/comics/the-academy-veteran-breaks-the-game-c987e2a8/chapter/1",
+     "source_chapter_id": "ed6cccb8",
+     "title": "Chapter 1",
+     "state": "done",
+     "job_id": "3a7be3595e9d4a21a8a6a9cf6f8370b8",
+     "chapter_id": "ed6cccb8",
+     "error": "",
+     "warning": "Hoàn tất với cảnh báo QC: editorial_blockers=84, finish_blockers=116, render_fit_blockers=2, render_layout_blockers=4, translate_errors=11, waterfall_blockers=1, chapter_unchecked_slices=2, chapter_local_qc_pending=64",
+     "created_at": 1798598304.988089,
+     "updated_at": 1798601525.5573337
+    },
+    {
+     "id": "dc5e1a108b67",
+     "url": "https://asurascans.com/comics/the-academy-veteran-breaks-the-game-c987e2a8/chapter/2",
+     "source_chapter_id": "15488a46",
+     "title": "Chapter 2",
+     "state": "done",
+     "job_id": "0d8a5454ce0b4f18af8a11e2d0563cae",
+     "chapter_id": "15488a46",
+     "error": "",
+     "warning": "Hoàn tất với cảnh báo QC: editorial_blockers=89, finish_blockers=136, render_fit_blockers=9, render_layout_blockers=10, translate_errors=7, waterfall_blockers=1, chapter_unchecked_slices=6, chapter_local_qc_pending=64",
+     "created_at": 1798601901.2061276,
+     "updated_at": 1798607195.7193503
+    },
+    {
+     "id": "8479523de919",
+     "url": "https://asurascans.com/comics/the-academy-veteran-breaks-the-game-c987e2a8/chapter/3",
+     "source_chapter_id": "cba419e7",
+     "title": "Chapter 3",
+     "state": "done",
+     "job_id": "da59df566e1e4f2eb679350e51d270c7",
+     "chapter_id": "cba419e7",
+     "error": "",
+     "warning": "Hoàn tất với cảnh báo QC: editorial_blockers=78, finish_blockers=114, render_fit_blockers=3, render_layout_blockers=5, translate_errors=2, render_errors=1, chapter_unchecked_slices=1, chapter_local_qc_pending=65",
+     "created_at": 1798607554.4063761,
+     "updated_at": 1798614631.8269863
+    },
+    {
+     "id": "3f6ff78a3a63",
+     "url": "https://asurascans.com/comics/the-academy-veteran-breaks-the-game-c987e2a8/chapter/4",
+     "source_chapter_id": "d83387f7",
+     "title": "Chapter 4",
+     "state": "done",
+     "job_id": "cf60ec03c286474ab7a592bc8583e9e0",
+     "chapter_id": "d83387f7",
+     "error": "",
+     "warning": "Hoàn tất với cảnh báo QC: editorial_blockers=90, finish_blockers=127, render_fit_blockers=6, render_layout_blockers=9, translate_errors=12, qc_errors=1, chapter_unchecked_slices=1, chapter_local_qc_pending=61",
+     "created_at": 1798615052.3188236,
+     "updated_at": 1798618022.7732358
+    },
+    {
+     "id": "919b860b2dd3",
+     "url": "https://asurascans.com/comics/the-academy-veteran-breaks-the-game-c987e2a8/chapter/5",
+     "source_chapter_id": "5d5ae09b",
+     "title": "Chapter 5",
+     "state": "done",
+     "job_id": "039000f54b54458483129274834254e6",
+     "chapter_id": "5d5ae09b",
+     "error": "",
+     "warning": "Hoàn tất với cảnh báo QC: unique_blockers=94, by_kind=coverage_unchecked:3,missing_translation:6,render_fit:1,retained_ink:82,story_object_missing_ocr:1,waterfall_blocker:1, policy_pending=1, qc_queue=52",
+     "created_at": 1798620197.6038897,
+     "updated_at": 1798622243.7867868
+    },
+    {
+     "id": "c7a227f0cb55",
+     "url": "https://asurascans.com/comics/the-academy-veteran-breaks-the-game-c987e2a8/chapter/6",
+     "source_chapter_id": "ef282f25",
+     "title": "Chapter 6",
+     "state": "done",
+     "job_id": "cf54d655d894424082205830770f1fac",
+     "chapter_id": "ef282f25",
+     "error": "",
+     "warning": "Hoàn tất với cảnh báo QC: unique_blockers=51, by_kind=missing_translation:20,page_not_processed:1,preserve_conflict:2,qc_error:1,render_fit:6,retained_ink:18,seam_mirror_unaccounted:1,translation_language:2, policy_pending=1, qc_queue=20",
+     "created_at": 1798628359.5829177,
+     "updated_at": 1798637824.5363984
+    },
+    {
+     "id": "a6f447d9f77b",
+     "url": "https://asurascans.com/comics/the-academy-veteran-breaks-the-game-c987e2a8/chapter/7",
+     "source_chapter_id": "13b9bc8b",
+     "title": "Chapter 7",
+     "state": "done",
+     "job_id": "d29b34642cf149c0be0ef3a0e807f945",
+     "chapter_id": "13b9bc8b",
+     "error": "",
+     "warning": "Hoàn tất với cảnh báo QC: unique_blockers=103, by_kind=coverage_unchecked:1,missing_translation:26,overlap_drop_unaccounted:3,page_not_processed:4,render_fit:12,retained_ink:57, policy_pending=1, qc_queue=40",
+     "created_at": 1798638953.6578186,
+     "updated_at": 1798643014.5319495
+    },
+    {
+     "id": "b5c9ff3a19f9",
+     "url": "https://asurascans.com/comics/the-academy-veteran-breaks-the-game-c987e2a8/chapter/8",
+     "source_chapter_id": "5826021d",
+     "title": "Chapter 8",
+     "state": "done",
+     "job_id": "cc1e6ffa2a6448a3a9bb4f2637ed219b",
+     "chapter_id": "5826021d",
+     "error": "",
+     "warning": "Hoàn tất với cảnh báo QC: unique_blockers=194, by_kind=coverage_unchecked:2,missing_translation:20,overlap_drop_unaccounted:5,page_not_processed:5,preserve_conflict:5,qc_error:2,render_fit:53,retained_ink:99,seam_mirror_unaccounted:1,translation_language:2, policy_pending=3, qc_queue=61",
+     "created_at": 1798644262.5914052,
+     "updated_at": 1798657129.2621343
+    },
+    {
+     "id": "c9a0aa00782e",
+     "url": "https://asurascans.com/comics/the-academy-veteran-breaks-the-game-c987e2a8/chapter/9",
+     "source_chapter_id": "07528cdd",
+     "title": "Chapter 9",
+     "state": "done",
+     "job_id": "e7da5178e124422fa0cafe00c3ce08c1",
+     "chapter_id": "07528cdd",
+     "error": "",
+     "warning": "Hoàn tất với cảnh báo QC: unique_blockers=93, by_kind=coverage_unchecked:3,missing_translation:21,page_not_processed:2,preserve_conflict:12,qc_error:1,render_fit:10,retained_ink:43,story_object_missing_ocr:1, policy_pending=1, qc_queue=33",
+     "created_at": 1798658096.9647083,
+     "updated_at": 1798663749.7540796
+    },
+    {
+     "id": "5edfbd4488a8",
+     "url": "https://asurascans.com/comics/the-academy-veteran-breaks-the-game-c987e2a8/chapter/10",
+     "source_chapter_id": "3660f9c3",
+     "title": "Chapter 10",
+     "state": "done",
+     "job_id": "b7a47e2dc77642e29d1fca7f8e39da07",
+     "chapter_id": "3660f9c3",
+     "error": "",
+     "warning": "Hoàn tất với cảnh báo QC: unique_blockers=332, by_kind=coverage_unchecked:84,missing_translation:33,overlap_drop_unaccounted:3,page_not_processed:6,preserve_conflict:7,qc_error:4,render_fit:29,retained_ink:81,seam_mirror_unaccounted:1,translation_language:2,waterfall_blocker:82, policy_pending=2, qc_queue=53",
+     "created_at": 1798679652.930781,
+     "updated_at": 1798697368.3504586
+    },
+    {
+     "id": "4785ce83e03f",
+     "url": "https://asurascans.com/comics/the-academy-veteran-breaks-the-game-c987e2a8/chapter/11",
+     "source_chapter_id": "0bf5877e",
+     "title": "Chapter 11",
+     "state": "todo",
+     "job_id": "fa4dd5926d2f4749b84199f45b14ea9b",
+     "chapter_id": "0bf5877e",
+     "error": "",
+     "warning": "Đã dừng bởi người dùng",
+     "created_at": 1798697728.0935898,
+     "updated_at": 1798700229.691505
+    }
+   ],
+   "created_at": 1798598145.4746776,
+   "updated_at": 1798700229.691506
+  }
+ ]
+}

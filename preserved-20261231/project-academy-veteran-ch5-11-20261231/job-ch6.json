@@ -1,0 +1,6172 @@
+{
+ "job_id": "cf54d655d894424082205830770f1fac",
+ "status": "completed_with_blockers",
+ "stage": "finish",
+ "stages": [
+  {
+   "key": "download",
+   "label": "Tải chương",
+   "status": "done",
+   "done": 1,
+   "total": 1,
+   "detail": "88 lát",
+   "elapsed_s": 0.2
+  },
+  {
+   "key": "detect",
+   "label": "Dò khung chữ (Kiuyha)",
+   "status": "done",
+   "done": 88,
+   "total": 88,
+   "detail": "Dò khung chữ (Kiuyha)",
+   "elapsed_s": 168.2
+  },
+  {
+   "key": "translate",
+   "label": "Đọc & dịch chương (Reader-First)",
+   "status": "done",
+   "done": 88,
+   "total": 88,
+   "detail": "Hoàn tất Reader-First · 180 vùng đã dịch",
+   "elapsed_s": 398.5
+  },
+  {
+   "key": "clean",
+   "label": "Tách chữ & tẩy nền (CTD + LaMa)",
+   "status": "done",
+   "done": 88,
+   "total": 88,
+   "detail": "",
+   "elapsed_s": 453.3
+  },
+  {
+   "key": "review",
+   "label": "QC nền cục bộ",
+   "status": "done",
+   "done": 88,
+   "total": 88,
+   "detail": "Kiểm tra nền cục bộ",
+   "elapsed_s": 233.7
+  },
+  {
+   "key": "render",
+   "label": "Kết xuất ảnh",
+   "status": "done",
+   "done": 88,
+   "total": 88,
+   "detail": "",
+   "elapsed_s": 655.1
+  },
+  {
+   "key": "finish",
+   "label": "Hoàn tất",
+   "status": "done",
+   "done": 1,
+   "total": 1,
+   "detail": "Xong",
+   "elapsed_s": 170.3
+  }
+ ],
+ "chapter_id": "ef282f25",
+ "url": "",
+ "provider": "river",
+ "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+ "translate_provider": null,
+ "translate_model": null,
+ "routes": {
+  "roles": {
+   "vision": {
+    "provider": "river",
+    "provider_label": "River",
+    "provider_base": "https://api.river.ai/v1",
+    "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "generation": 0,
+    "fallback": null,
+    "fallback_active": false,
+    "circuit_open": false,
+    "circuit_retry_in_s": 0.0,
+    "failure_class": "transient",
+    "consecutive_transient_failures": 0,
+    "last_status": 200,
+    "last_error": ""
+   },
+   "text": {
+    "provider": "river",
+    "provider_label": "River",
+    "provider_base": "https://api.river.ai/v1",
+    "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "generation": 0,
+    "fallback": null,
+    "fallback_active": false,
+    "circuit_open": false,
+    "circuit_retry_in_s": 0.0,
+    "failure_class": "transient",
+    "consecutive_transient_failures": 0,
+    "last_status": 200,
+    "last_error": ""
+   }
+  },
+  "text_explicit": false,
+  "history": []
+ },
+ "target_lang": "vi",
+ "cost_usd": null,
+ "budget_usd": 0.3,
+ "request_ledger": {
+  "requests": 38,
+  "unknown_cost_requests": 38,
+  "known_cost_usd": 0.0,
+  "reserved_unknown_usd": 0.0,
+  "reserved_estimated_usd": 0.0,
+  "unbounded_unknown_requests": 38,
+  "budget_committed_usd": 0.0,
+  "budget_exceeded": false,
+  "total_cost_usd": null,
+  "prompt_cache": {
+   "prompt_tokens": 270983,
+   "cached_tokens": 133120,
+   "cache_creation_tokens": 0,
+   "hit_pct": 49.1,
+   "calls": 38,
+   "calls_with_hit": 33,
+   "translate": {
+    "calls": 38,
+    "prompt_tokens": 270983,
+    "cached_tokens": 133120,
+    "cache_creation_tokens": 0,
+    "hit_pct": 49.1,
+    "calls_with_hit": 33
+   },
+   "postprocess": {
+    "calls": 0,
+    "prompt_tokens": 0,
+    "cached_tokens": 0,
+    "cache_creation_tokens": 0,
+    "hit_pct": 0.0,
+    "calls_with_hit": 0
+   },
+   "overall": {
+    "calls": 38,
+    "prompt_tokens": 270983,
+    "cached_tokens": 133120,
+    "cache_creation_tokens": 0,
+    "hit_pct": 49.1,
+    "calls_with_hit": 33
+   },
+   "stages": {
+    "translate": {
+     "calls": 38,
+     "prompt_tokens": 270983,
+     "cached_tokens": 133120,
+     "cache_creation_tokens": 0,
+     "hit_pct": 49.1,
+     "calls_with_hit": 33
+    }
+   }
+  },
+  "stages": {
+   "translate": {
+    "requests": 38,
+    "unknown_cost_requests": 38,
+    "known_cost_usd": 0.0,
+    "usage": {
+     "prompt_tokens": 270983,
+     "completion_tokens": 54359,
+     "total_tokens": 325342,
+     "prompt_tokens_details": {
+      "cached_tokens": 133120
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 35766
+     }
+    }
+   }
+  },
+  "routes": {
+   "vision:river:deepseek-ai/DeepSeek-V4.1-Flash-1214": {
+    "route_role": "vision",
+    "provider": "river",
+    "provider_base": "https://api.river.ai/v1",
+    "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "requests": 30,
+    "ok_requests": 30,
+    "known_cost_usd": 0.0,
+    "usage": {
+     "prompt_tokens": 179054,
+     "completion_tokens": 37831,
+     "total_tokens": 216885,
+     "prompt_tokens_details": {
+      "cached_tokens": 63488
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 28722
+     }
+    }
+   },
+   "text:river:deepseek-ai/DeepSeek-V4.1-Flash-1214": {
+    "route_role": "text",
+    "provider": "river",
+    "provider_base": "https://api.river.ai/v1",
+    "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "requests": 8,
+    "ok_requests": 8,
+    "known_cost_usd": 0.0,
+    "usage": {
+     "prompt_tokens": 91929,
+     "completion_tokens": 16528,
+     "total_tokens": 108457,
+     "prompt_tokens_details": {
+      "cached_tokens": 69632
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 7044
+     }
+    }
+   }
+  },
+  "attempts": [
+   {
+    "stage": "translate",
+    "lane": "primary",
+    "route_role": "vision",
+    "route_generation": 0,
+    "provider": "river",
+    "provider_base": "https://api.river.ai/v1",
+    "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "routed_provider": "river",
+    "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "attempt": 1,
+    "status": 200,
+    "elapsed_ms": 24982,
+    "finish_reason": "stop",
+    "usage": {
+     "prompt_tokens": 3595,
+     "completion_tokens": 5300,
+     "total_tokens": 8895,
+     "prompt_tokens_details": {
+      "cached_tokens": 3584
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 5123
+     }
+    },
+    "cost_usd": null,
+    "cost_source": "unknown",
+    "billing_state": "unbounded_unknown",
+    "reserved_usd": 0.0,
+    "provider_error_code": null,
+    "provider_request_id": null,
+    "retryable": false,
+    "retry_after_s": null,
+    "request_id": 1
+   },
+   {
+    "stage": "translate",
+    "lane": "primary",
+    "route_role": "vision",
+    "route_generation": 0,
+    "provider": "river",
+    "provider_base": "https://api.river.ai/v1",
+    "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "routed_provider": "river",
+    "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "attempt": 1,
+    "status": 200,
+    "elapsed_ms": 8770,
+    "finish_reason": "stop",
+    "usage": {
+     "prompt_tokens": 3907,
+     "completion_tokens": 1035,
+     "total_tokens": 4942,
+     "prompt_tokens_details": {
+      "cached_tokens": 0
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 578
+     }
+    },
+    "cost_usd": null,
+    "cost_source": "unknown",
+    "billing_state": "unbounded_unknown",
+    "reserved_usd": 0.0,
+    "provider_error_code": null,
+    "provider_request_id": null,
+    "retryable": false,
+    "retry_after_s": null,
+    "request_id": 2
+   },
+   {
+    "stage": "translate",
+    "lane": "primary",
+    "route_role": "vision",
+    "route_generation": 0,
+    "provider": "river",
+    "provider_base": "https://api.river.ai/v1",
+    "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "routed_provider": "river",
+    "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "attempt": 1,
+    "status": 200,
+    "elapsed_ms": 7364,
+    "finish_reason": "stop",
+    "usage": {
+     "prompt_tokens": 4344,
+     "completion_tokens": 524,
+     "total_tokens": 4868,
+     "prompt_tokens_details": {
+      "cached_tokens": 512
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 177
+     }
+    },
+    "cost_usd": null,
+    "cost_source": "unknown",
+    "billing_state": "unbounded_unknown",
+    "reserved_usd": 0.0,
+    "provider_error_code": null,
+    "provider_request_id": null,
+    "retryable": false,
+    "retry_after_s": null,
+    "request_id": 3
+   },
+   {
+    "stage": "translate",
+    "lane": "primary",
+    "route_role": "vision",
+    "route_generation": 0,
+    "provider": "river",
+    "provider_base": "https://api.river.ai/v1",
+    "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "routed_provider": "river",
+    "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "attempt": 1,
+    "status": 200,
+    "elapsed_ms": 9171,
+    "finish_reason": "stop",
+    "usage": {
+     "prompt_tokens": 4808,
+     "completion_tokens": 1413,
+     "total_tokens": 6221,
+     "prompt_tokens_details": {
+      "cached_tokens": 768
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 1157
+     }
+    },
+    "cost_usd": null,
+    "cost_source": "unknown",
+    "billing_state": "unbounded_unknown",
+    "reserved_usd": 0.0,
+    "provider_error_code": null,
+    "provider_request_id": null,
+    "retryable": false,
+    "retry_after_s": null,
+    "request_id": 4
+   },
+   {
+    "stage": "translate",
+    "lane": "primary",
+    "route_role": "vision",
+    "route_generation": 0,
+    "provider": "river",
+    "provider_base": "https://api.river.ai/v1",
+    "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "routed_provider": "river",
+    "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "attempt": 1,
+    "status": 200,
+    "elapsed_ms": 6718,
+    "finish_reason": "stop",
+    "usage": {
+     "prompt_tokens": 5167,
+     "completion_tokens": 576,
+     "total_tokens": 5743,
+     "prompt_tokens_details": {
+      "cached_tokens": 1280
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 264
+     }
+    },
+    "cost_usd": null,
+    "cost_source": "unknown",
+    "billing_state": "unbounded_unknown",
+    "reserved_usd": 0.0,
+    "provider_error_code": null,
+    "provider_request_id": null,
+    "retryable": false,
+    "retry_after_s": null,
+    "request_id": 5
+   },
+   {
+    "stage": "translate",
+    "lane": "primary",
+    "route_role": "vision",
+    "route_generation": 0,
+    "provider": "river",
+    "provider_base": "https://api.river.ai/v1",
+    "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "routed_provider": "river",
+    "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "attempt": 1,
+    "status": 200,
+    "elapsed_ms": 5979,
+    "finish_reason": "stop",
+    "usage": {
+     "prompt_tokens": 5561,
+     "completion_tokens": 785,
+     "total_tokens": 6346,
+     "prompt_tokens_details": {
+      "cached_tokens": 1792
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 484
+     }
+    },
+    "cost_usd": null,
+    "cost_source": "unknown",
+    "billing_state": "unbounded_unknown",
+    "reserved_usd": 0.0,
+    "provider_error_code": null,
+    "provider_request_id": null,
+    "retryable": false,
+    "retry_after_s": null,
+    "request_id": 6
+   },
+   {
+    "stage": "translate",
+    "lane": "primary",
+    "route_role": "vision",
+    "route_generation": 0,
+    "provider": "river",
+    "provider_base": "https://api.river.ai/v1",
+    "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "routed_provider": "river",
+    "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "attempt": 1,
+    "status": 200,
+    "elapsed_ms": 11984,
+    "finish_reason": "stop",
+    "usage": {
+     "prompt_tokens": 5912,
+     "completion_tokens": 2128,
+     "total_tokens": 8040,
+     "prompt_tokens_details": {
+      "cached_tokens": 2048
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 1880
+     }
+    },
+    "cost_usd": null,
+    "cost_source": "unknown",
+    "billing_state": "unbounded_unknown",
+    "reserved_usd": 0.0,
+    "provider_error_code": null,
+    "provider_request_id": null,
+    "retryable": false,
+    "retry_after_s": null,
+    "request_id": 7
+   },
+   {
+    "stage": "translate",
+    "lane": "primary",
+    "route_role": "vision",
+    "route_generation": 0,
+    "provider": "river",
+    "provider_base": "https://api.river.ai/v1",
+    "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "routed_provider": "river",
+    "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "attempt": 1,
+    "status": 200,
+    "elapsed_ms": 8042,
+    "finish_reason": "stop",
+    "usage": {
+     "prompt_tokens": 6177,
+     "completion_tokens": 1202,
+     "total_tokens": 7379,
+     "prompt_tokens_details": {
+      "cached_tokens": 2560
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 921
+     }
+    },
+    "cost_usd": null,
+    "cost_source": "unknown",
+    "billing_state": "unbounded_unknown",
+    "reserved_usd": 0.0,
+    "provider_error_code": null,
+    "provider_request_id": null,
+    "retryable": false,
+    "retry_after_s": null,
+    "request_id": 8
+   },
+   {
+    "stage": "translate",
+    "lane": "primary",
+    "route_role": "vision",
+    "route_generation": 0,
+    "provider": "river",
+    "provider_base": "https://api.river.ai/v1",
+    "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "routed_provider": "river",
+    "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "attempt": 1,
+    "status": 200,
+    "elapsed_ms": 5216,
+    "finish_reason": "stop",
+    "usage": {
+     "prompt_tokens": 6547,
+     "completion_tokens": 504,
+     "total_tokens": 7051,
+     "prompt_tokens_details": {
+      "cached_tokens": 2816
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 223
+     }
+    },
+    "cost_usd": null,
+    "cost_source": "unknown",
+    "billing_state": "unbounded_unknown",
+    "reserved_usd": 0.0,
+    "provider_error_code": null,
+    "provider_request_id": null,
+    "retryable": false,
+    "retry_after_s": null,
+    "request_id": 9
+   },
+   {
+    "stage": "translate",
+    "lane": "primary",
+    "route_role": "vision",
+    "route_generation": 0,
+    "provider": "river",
+    "provider_base": "https://api.river.ai/v1",
+    "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "routed_provider": "river",
+    "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "attempt": 1,
+    "status": 200,
+    "elapsed_ms": 6274,
+    "finish_reason": "stop",
+    "usage": {
+     "prompt_tokens": 6969,
+     "completion_tokens": 770,
+     "total_tokens": 7739,
+     "prompt_tokens_details": {
+      "cached_tokens": 3328
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 345
+     }
+    },
+    "cost_usd": null,
+    "cost_source": "unknown",
+    "billing_state": "unbounded_unknown",
+    "reserved_usd": 0.0,
+    "provider_error_code": null,
+    "provider_request_id": null,
+    "retryable": false,
+    "retry_after_s": null,
+    "request_id": 10
+   },
+   {
+    "stage": "translate",
+    "lane": "primary",
+    "route_role": "vision",
+    "route_generation": 0,
+    "provider": "river",
+    "provider_base": "https://api.river.ai/v1",
+    "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "routed_provider": "river",
+    "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "attempt": 1,
+    "status": 200,
+    "elapsed_ms": 5471,
+    "finish_reason": "stop",
+    "usage": {
+     "prompt_tokens": 7455,
+     "completion_tokens": 646,
+     "total_tokens": 8101,
+     "prompt_tokens_details": {
+      "cached_tokens": 3584
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 262
+     }
+    },
+    "cost_usd": null,
+    "cost_source": "unknown",
+    "billing_state": "unbounded_unknown",
+    "reserved_usd": 0.0,
+    "provider_error_code": null,
+    "provider_request_id": null,
+    "retryable": false,
+    "retry_after_s": null,
+    "request_id": 11
+   },
+   {
+    "stage": "translate",
+    "lane": "primary",
+    "route_role": "vision",
+    "route_generation": 0,
+    "provider": "river",
+    "provider_base": "https://api.river.ai/v1",
+    "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "routed_provider": "river",
+    "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "attempt": 1,
+    "status": 200,
+    "elapsed_ms": 7049,
+    "finish_reason": "stop",
+    "usage": {
+     "prompt_tokens": 7981,
+     "completion_tokens": 902,
+     "total_tokens": 8883,
+     "prompt_tokens_details": {
+      "cached_tokens": 3840
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 506
+     }
+    },
+    "cost_usd": null,
+    "cost_source": "unknown",
+    "billing_state": "unbounded_unknown",
+    "reserved_usd": 0.0,
+    "provider_error_code": null,
+    "provider_request_id": null,
+    "retryable": false,
+    "retry_after_s": null,
+    "request_id": 12
+   },
+   {
+    "stage": "translate",
+    "lane": "primary",
+    "route_role": "vision",
+    "route_generation": 0,
+    "provider": "river",
+    "provider_base": "https://api.river.ai/v1",
+    "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "routed_provider": "river",
+    "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "attempt": 1,
+    "status": 200,
+    "elapsed_ms": 7951,
+    "finish_reason": "stop",
+    "usage": {
+     "prompt_tokens": 4473,
+     "completion_tokens": 1010,
+     "total_tokens": 5483,
+     "prompt_tokens_details": {
+      "cached_tokens": 512
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 547
+     }
+    },
+    "cost_usd": null,
+    "cost_source": "unknown",
+    "billing_state": "unbounded_unknown",
+    "reserved_usd": 0.0,
+    "provider_error_code": null,
+    "provider_request_id": null,
+    "retryable": false,
+    "retry_after_s": null,
+    "request_id": 13
+   },
+   {
+    "stage": "translate",
+    "lane": "primary",
+    "route_role": "vision",
+    "route_generation": 0,
+    "provider": "river",
+    "provider_base": "https://api.river.ai/v1",
+    "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "routed_provider": "river",
+    "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "attempt": 1,
+    "status": 200,
+    "elapsed_ms": 4484,
+    "finish_reason": "stop",
+    "usage": {
+     "prompt_tokens": 5129,
+     "completion_tokens": 309,
+     "total_tokens": 5438,
+     "prompt_tokens_details": {
+      "cached_tokens": 512
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 63
+     }
+    },
+    "cost_usd": null,
+    "cost_source": "unknown",
+    "billing_state": "unbounded_unknown",
+    "reserved_usd": 0.0,
+    "provider_error_code": null,
+    "provider_request_id": null,
+    "retryable": false,
+    "retry_after_s": null,
+    "request_id": 14
+   },
+   {
+    "stage": "translate",
+    "lane": "primary",
+    "route_role": "vision",
+    "route_generation": 0,
+    "provider": "river",
+    "provider_base": "https://api.river.ai/v1",
+    "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "routed_provider": "river",
+    "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "attempt": 1,
+    "status": 200,
+    "elapsed_ms": 5534,
+    "finish_reason": "stop",
+    "usage": {
+     "prompt_tokens": 5355,
+     "completion_tokens": 644,
+     "total_tokens": 5999,
+     "prompt_tokens_details": {
+      "cached_tokens": 1536
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 389
+     }
+    },
+    "cost_usd": null,
+    "cost_source": "unknown",
+    "billing_state": "unbounded_unknown",
+    "reserved_usd": 0.0,
+    "provider_error_code": null,
+    "provider_request_id": null,
+    "retryable": false,
+    "retry_after_s": null,
+    "request_id": 15
+   },
+   {
+    "stage": "translate",
+    "lane": "primary",
+    "route_role": "vision",
+    "route_generation": 0,
+    "provider": "river",
+    "provider_base": "https://api.river.ai/v1",
+    "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "routed_provider": "river",
+    "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "attempt": 1,
+    "status": 200,
+    "elapsed_ms": 7151,
+    "finish_reason": "stop",
+    "usage": {
+     "prompt_tokens": 5768,
+     "completion_tokens": 708,
+     "total_tokens": 6476,
+     "prompt_tokens_details": {
+      "cached_tokens": 2048
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 315
+     }
+    },
+    "cost_usd": null,
+    "cost_source": "unknown",
+    "billing_state": "unbounded_unknown",
+    "reserved_usd": 0.0,
+    "provider_error_code": null,
+    "provider_request_id": null,
+    "retryable": false,
+    "retry_after_s": null,
+    "request_id": 16
+   },
+   {
+    "stage": "translate",
+    "lane": "primary",
+    "route_role": "vision",
+    "route_generation": 0,
+    "provider": "river",
+    "provider_base": "https://api.river.ai/v1",
+    "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "routed_provider": "river",
+    "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "attempt": 1,
+    "status": 200,
+    "elapsed_ms": 7551,
+    "finish_reason": "stop",
+    "usage": {
+     "prompt_tokens": 6191,
+     "completion_tokens": 1172,
+     "total_tokens": 7363,
+     "prompt_tokens_details": {
+      "cached_tokens": 2304
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 735
+     }
+    },
+    "cost_usd": null,
+    "cost_source": "unknown",
+    "billing_state": "unbounded_unknown",
+    "reserved_usd": 0.0,
+    "provider_error_code": null,
+    "provider_request_id": null,
+    "retryable": false,
+    "retry_after_s": null,
+    "request_id": 17
+   },
+   {
+    "stage": "translate",
+    "lane": "primary",
+    "route_role": "vision",
+    "route_generation": 0,
+    "provider": "river",
+    "provider_base": "https://api.river.ai/v1",
+    "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "routed_provider": "river",
+    "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "attempt": 1,
+    "status": 200,
+    "elapsed_ms": 44117,
+    "finish_reason": "stop",
+    "usage": {
+     "prompt_tokens": 6708,
+     "completion_tokens": 9117,
+     "total_tokens": 15825,
+     "prompt_tokens_details": {
+      "cached_tokens": 2816
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 8543
+     }
+    },
+    "cost_usd": null,
+    "cost_source": "unknown",
+    "billing_state": "unbounded_unknown",
+    "reserved_usd": 0.0,
+    "provider_error_code": null,
+    "provider_request_id": null,
+    "retryable": false,
+    "retry_after_s": null,
+    "request_id": 18
+   },
+   {
+    "stage": "translate",
+    "lane": "primary",
+    "route_role": "vision",
+    "route_generation": 0,
+    "provider": "river",
+    "provider_base": "https://api.river.ai/v1",
+    "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "routed_provider": "river",
+    "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "attempt": 1,
+    "status": 200,
+    "elapsed_ms": 5093,
+    "finish_reason": "stop",
+    "usage": {
+     "prompt_tokens": 7414,
+     "completion_tokens": 417,
+     "total_tokens": 7831,
+     "prompt_tokens_details": {
+      "cached_tokens": 3328
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 191
+     }
+    },
+    "cost_usd": null,
+    "cost_source": "unknown",
+    "billing_state": "unbounded_unknown",
+    "reserved_usd": 0.0,
+    "provider_error_code": null,
+    "provider_request_id": null,
+    "retryable": false,
+    "retry_after_s": null,
+    "request_id": 19
+   },
+   {
+    "stage": "translate",
+    "lane": "primary",
+    "route_role": "vision",
+    "route_generation": 0,
+    "provider": "river",
+    "provider_base": "https://api.river.ai/v1",
+    "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "routed_provider": "river",
+    "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "attempt": 1,
+    "status": 200,
+    "elapsed_ms": 4868,
+    "finish_reason": "stop",
+    "usage": {
+     "prompt_tokens": 7593,
+     "completion_tokens": 371,
+     "total_tokens": 7964,
+     "prompt_tokens_details": {
+      "cached_tokens": 0
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 197
+     }
+    },
+    "cost_usd": null,
+    "cost_source": "unknown",
+    "billing_state": "unbounded_unknown",
+    "reserved_usd": 0.0,
+    "provider_error_code": null,
+    "provider_request_id": null,
+    "retryable": false,
+    "retry_after_s": null,
+    "request_id": 20
+   },
+   {
+    "stage": "translate",
+    "lane": "primary",
+    "route_role": "vision",
+    "route_generation": 0,
+    "provider": "river",
+    "provider_base": "https://api.river.ai/v1",
+    "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "routed_provider": "river",
+    "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "attempt": 1,
+    "status": 200,
+    "elapsed_ms": 4194,
+    "finish_reason": "stop",
+    "usage": {
+     "prompt_tokens": 7790,
+     "completion_tokens": 252,
+     "total_tokens": 8042,
+     "prompt_tokens_details": {
+      "cached_tokens": 3840
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 142
+     }
+    },
+    "cost_usd": null,
+    "cost_source": "unknown",
+    "billing_state": "unbounded_unknown",
+    "reserved_usd": 0.0,
+    "provider_error_code": null,
+    "provider_request_id": null,
+    "retryable": false,
+    "retry_after_s": null,
+    "request_id": 21
+   },
+   {
+    "stage": "translate",
+    "lane": "primary",
+    "route_role": "vision",
+    "route_generation": 0,
+    "provider": "river",
+    "provider_base": "https://api.river.ai/v1",
+    "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "routed_provider": "river",
+    "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "attempt": 1,
+    "status": 200,
+    "elapsed_ms": 5813,
+    "finish_reason": "stop",
+    "usage": {
+     "prompt_tokens": 8014,
+     "completion_tokens": 545,
+     "total_tokens": 8559,
+     "prompt_tokens_details": {
+      "cached_tokens": 4352
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 327
+     }
+    },
+    "cost_usd": null,
+    "cost_source": "unknown",
+    "billing_state": "unbounded_unknown",
+    "reserved_usd": 0.0,
+    "provider_error_code": null,
+    "provider_request_id": null,
+    "retryable": false,
+    "retry_after_s": null,
+    "request_id": 22
+   },
+   {
+    "stage": "translate",
+    "lane": "primary",
+    "route_role": "vision",
+    "route_generation": 0,
+    "provider": "river",
+    "provider_base": "https://api.river.ai/v1",
+    "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "routed_provider": "river",
+    "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "attempt": 1,
+    "status": 200,
+    "elapsed_ms": 5111,
+    "finish_reason": "stop",
+    "usage": {
+     "prompt_tokens": 8155,
+     "completion_tokens": 464,
+     "total_tokens": 8619,
+     "prompt_tokens_details": {
+      "cached_tokens": 4864
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 228
+     }
+    },
+    "cost_usd": null,
+    "cost_source": "unknown",
+    "billing_state": "unbounded_unknown",
+    "reserved_usd": 0.0,
+    "provider_error_code": null,
+    "provider_request_id": null,
+    "retryable": false,
+    "retry_after_s": null,
+    "request_id": 23
+   },
+   {
+    "stage": "translate",
+    "lane": "primary",
+    "route_role": "vision",
+    "route_generation": 0,
+    "provider": "river",
+    "provider_base": "https://api.river.ai/v1",
+    "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "routed_provider": "river",
+    "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "attempt": 1,
+    "status": 200,
+    "elapsed_ms": 7721,
+    "finish_reason": "stop",
+    "usage": {
+     "prompt_tokens": 8474,
+     "completion_tokens": 1179,
+     "total_tokens": 9653,
+     "prompt_tokens_details": {
+      "cached_tokens": 5120
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 729
+     }
+    },
+    "cost_usd": null,
+    "cost_source": "unknown",
+    "billing_state": "unbounded_unknown",
+    "reserved_usd": 0.0,
+    "provider_error_code": null,
+    "provider_request_id": null,
+    "retryable": false,
+    "retry_after_s": null,
+    "request_id": 24
+   },
+   {
+    "stage": "translate",
+    "lane": "primary",
+    "route_role": "vision",
+    "route_generation": 0,
+    "provider": "river",
+    "provider_base": "https://api.river.ai/v1",
+    "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "routed_provider": "river",
+    "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "attempt": 1,
+    "status": 200,
+    "elapsed_ms": 12037,
+    "finish_reason": "stop",
+    "usage": {
+     "prompt_tokens": 4493,
+     "completion_tokens": 2047,
+     "total_tokens": 6540,
+     "prompt_tokens_details": {
+      "cached_tokens": 0
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 1645
+     }
+    },
+    "cost_usd": null,
+    "cost_source": "unknown",
+    "billing_state": "unbounded_unknown",
+    "reserved_usd": 0.0,
+    "provider_error_code": null,
+    "provider_request_id": null,
+    "retryable": false,
+    "retry_after_s": null,
+    "request_id": 25
+   },
+   {
+    "stage": "translate",
+    "lane": "primary",
+    "route_role": "vision",
+    "route_generation": 0,
+    "provider": "river",
+    "provider_base": "https://api.river.ai/v1",
+    "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "routed_provider": "river",
+    "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "attempt": 1,
+    "status": 200,
+    "elapsed_ms": 7167,
+    "finish_reason": "stop",
+    "usage": {
+     "prompt_tokens": 4975,
+     "completion_tokens": 953,
+     "total_tokens": 5928,
+     "prompt_tokens_details": {
+      "cached_tokens": 512
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 785
+     }
+    },
+    "cost_usd": null,
+    "cost_source": "unknown",
+    "billing_state": "unbounded_unknown",
+    "reserved_usd": 0.0,
+    "provider_error_code": null,
+    "provider_request_id": null,
+    "retryable": false,
+    "retry_after_s": null,
+    "request_id": 26
+   },
+   {
+    "stage": "translate",
+    "lane": "primary",
+    "route_role": "vision",
+    "route_generation": 0,
+    "provider": "river",
+    "provider_base": "https://api.river.ai/v1",
+    "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "routed_provider": "river",
+    "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "attempt": 1,
+    "status": 200,
+    "elapsed_ms": 8740,
+    "finish_reason": "stop",
+    "usage": {
+     "prompt_tokens": 5012,
+     "completion_tokens": 660,
+     "total_tokens": 5672,
+     "prompt_tokens_details": {
+      "cached_tokens": 1536
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 403
+     }
+    },
+    "cost_usd": null,
+    "cost_source": "unknown",
+    "billing_state": "unbounded_unknown",
+    "reserved_usd": 0.0,
+    "provider_error_code": null,
+    "provider_request_id": null,
+    "retryable": false,
+    "retry_after_s": null,
+    "request_id": 27
+   },
+   {
+    "stage": "translate",
+    "lane": "primary",
+    "route_role": "vision",
+    "route_generation": 0,
+    "provider": "river",
+    "provider_base": "https://api.river.ai/v1",
+    "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "routed_provider": "river",
+    "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "attempt": 1,
+    "status": 200,
+    "elapsed_ms": 5274,
+    "finish_reason": "stop",
+    "usage": {
+     "prompt_tokens": 5610,
+     "completion_tokens": 499,
+     "total_tokens": 6109,
+     "prompt_tokens_details": {
+      "cached_tokens": 2048
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 270
+     }
+    },
+    "cost_usd": null,
+    "cost_source": "unknown",
+    "billing_state": "unbounded_unknown",
+    "reserved_usd": 0.0,
+    "provider_error_code": null,
+    "provider_request_id": null,
+    "retryable": false,
+    "retry_after_s": null,
+    "request_id": 28
+   },
+   {
+    "stage": "translate",
+    "lane": "primary",
+    "route_role": "vision",
+    "route_generation": 0,
+    "provider": "river",
+    "provider_base": "https://api.river.ai/v1",
+    "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "routed_provider": "river",
+    "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "attempt": 1,
+    "status": 200,
+    "elapsed_ms": 8854,
+    "finish_reason": "stop",
+    "usage": {
+     "prompt_tokens": 5700,
+     "completion_tokens": 1546,
+     "total_tokens": 7246,
+     "prompt_tokens_details": {
+      "cached_tokens": 2048
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 1250
+     }
+    },
+    "cost_usd": null,
+    "cost_source": "unknown",
+    "billing_state": "unbounded_unknown",
+    "reserved_usd": 0.0,
+    "provider_error_code": null,
+    "provider_request_id": null,
+    "retryable": false,
+    "retry_after_s": null,
+    "request_id": 29
+   },
+   {
+    "stage": "translate",
+    "lane": "primary",
+    "route_role": "vision",
+    "route_generation": 0,
+    "provider": "river",
+    "provider_base": "https://api.river.ai/v1",
+    "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "routed_provider": "river",
+    "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "attempt": 1,
+    "status": 200,
+    "elapsed_ms": 2399,
+    "finish_reason": "stop",
+    "usage": {
+     "prompt_tokens": 3777,
+     "completion_tokens": 153,
+     "total_tokens": 3930,
+     "prompt_tokens_details": {
+      "cached_tokens": 0
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 43
+     }
+    },
+    "cost_usd": null,
+    "cost_source": "unknown",
+    "billing_state": "unbounded_unknown",
+    "reserved_usd": 0.0,
+    "provider_error_code": null,
+    "provider_request_id": null,
+    "retryable": false,
+    "retry_after_s": null,
+    "request_id": 30
+   },
+   {
+    "stage": "translate",
+    "lane": "primary",
+    "route_role": "text",
+    "route_generation": 0,
+    "provider": "river",
+    "provider_base": "https://api.river.ai/v1",
+    "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "routed_provider": "river",
+    "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "attempt": 1,
+    "status": 200,
+    "elapsed_ms": 20937,
+    "finish_reason": "stop",
+    "usage": {
+     "prompt_tokens": 3251,
+     "completion_tokens": 5057,
+     "total_tokens": 8308,
+     "prompt_tokens_details": {
+      "cached_tokens": 0
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 3919
+     }
+    },
+    "cost_usd": null,
+    "cost_source": "unknown",
+    "billing_state": "unbounded_unknown",
+    "reserved_usd": 0.0,
+    "provider_error_code": null,
+    "provider_request_id": null,
+    "retryable": false,
+    "retry_after_s": null,
+    "request_id": 31
+   },
+   {
+    "stage": "translate",
+    "lane": "primary",
+    "route_role": "text",
+    "route_generation": 0,
+    "provider": "river",
+    "provider_base": "https://api.river.ai/v1",
+    "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "routed_provider": "river",
+    "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "attempt": 1,
+    "status": 200,
+    "elapsed_ms": 2255,
+    "finish_reason": "stop",
+    "usage": {
+     "prompt_tokens": 3322,
+     "completion_tokens": 159,
+     "total_tokens": 3481,
+     "prompt_tokens_details": {
+      "cached_tokens": 3072
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 118
+     }
+    },
+    "cost_usd": null,
+    "cost_source": "unknown",
+    "billing_state": "unbounded_unknown",
+    "reserved_usd": 0.0,
+    "provider_error_code": null,
+    "provider_request_id": null,
+    "retryable": false,
+    "retry_after_s": null,
+    "request_id": 32
+   },
+   {
+    "stage": "translate",
+    "lane": "primary",
+    "route_role": "text",
+    "route_generation": 0,
+    "provider": "river",
+    "provider_base": "https://api.river.ai/v1",
+    "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "routed_provider": "river",
+    "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "attempt": 1,
+    "status": 200,
+    "elapsed_ms": 10326,
+    "finish_reason": "stop",
+    "usage": {
+     "prompt_tokens": 6508,
+     "completion_tokens": 2504,
+     "total_tokens": 9012,
+     "prompt_tokens_details": {
+      "cached_tokens": 3072
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 1294
+     }
+    },
+    "cost_usd": null,
+    "cost_source": "unknown",
+    "billing_state": "unbounded_unknown",
+    "reserved_usd": 0.0,
+    "provider_error_code": null,
+    "provider_request_id": null,
+    "retryable": false,
+    "retry_after_s": null,
+    "request_id": 33
+   },
+   {
+    "stage": "translate",
+    "lane": "primary",
+    "route_role": "text",
+    "route_generation": 0,
+    "provider": "river",
+    "provider_base": "https://api.river.ai/v1",
+    "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "routed_provider": "river",
+    "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "attempt": 1,
+    "status": 200,
+    "elapsed_ms": 6594,
+    "finish_reason": "stop",
+    "usage": {
+     "prompt_tokens": 9602,
+     "completion_tokens": 1440,
+     "total_tokens": 11042,
+     "prompt_tokens_details": {
+      "cached_tokens": 6400
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 15
+     }
+    },
+    "cost_usd": null,
+    "cost_source": "unknown",
+    "billing_state": "unbounded_unknown",
+    "reserved_usd": 0.0,
+    "provider_error_code": null,
+    "provider_request_id": null,
+    "retryable": false,
+    "retry_after_s": null,
+    "request_id": 34
+   },
+   {
+    "stage": "translate",
+    "lane": "primary",
+    "route_role": "text",
+    "route_generation": 0,
+    "provider": "river",
+    "provider_base": "https://api.river.ai/v1",
+    "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "routed_provider": "river",
+    "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "attempt": 1,
+    "status": 200,
+    "elapsed_ms": 10009,
+    "finish_reason": "stop",
+    "usage": {
+     "prompt_tokens": 12771,
+     "completion_tokens": 2459,
+     "total_tokens": 15230,
+     "prompt_tokens_details": {
+      "cached_tokens": 9472
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 894
+     }
+    },
+    "cost_usd": null,
+    "cost_source": "unknown",
+    "billing_state": "unbounded_unknown",
+    "reserved_usd": 0.0,
+    "provider_error_code": null,
+    "provider_request_id": null,
+    "retryable": false,
+    "retry_after_s": null,
+    "request_id": 35
+   },
+   {
+    "stage": "translate",
+    "lane": "primary",
+    "route_role": "text",
+    "route_generation": 0,
+    "provider": "river",
+    "provider_base": "https://api.river.ai/v1",
+    "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "routed_provider": "river",
+    "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "attempt": 1,
+    "status": 200,
+    "elapsed_ms": 7873,
+    "finish_reason": "stop",
+    "usage": {
+     "prompt_tokens": 16025,
+     "completion_tokens": 1723,
+     "total_tokens": 17748,
+     "prompt_tokens_details": {
+      "cached_tokens": 12544
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 203
+     }
+    },
+    "cost_usd": null,
+    "cost_source": "unknown",
+    "billing_state": "unbounded_unknown",
+    "reserved_usd": 0.0,
+    "provider_error_code": null,
+    "provider_request_id": null,
+    "retryable": false,
+    "retry_after_s": null,
+    "request_id": 36
+   },
+   {
+    "stage": "translate",
+    "lane": "primary",
+    "route_role": "text",
+    "route_generation": 0,
+    "provider": "river",
+    "provider_base": "https://api.river.ai/v1",
+    "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "routed_provider": "river",
+    "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "attempt": 1,
+    "status": 200,
+    "elapsed_ms": 9004,
+    "finish_reason": "stop",
+    "usage": {
+     "prompt_tokens": 19296,
+     "completion_tokens": 2219,
+     "total_tokens": 21515,
+     "prompt_tokens_details": {
+      "cached_tokens": 15872
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 576
+     }
+    },
+    "cost_usd": null,
+    "cost_source": "unknown",
+    "billing_state": "unbounded_unknown",
+    "reserved_usd": 0.0,
+    "provider_error_code": null,
+    "provider_request_id": null,
+    "retryable": false,
+    "retry_after_s": null,
+    "request_id": 37
+   },
+   {
+    "stage": "translate",
+    "lane": "primary",
+    "route_role": "text",
+    "route_generation": 0,
+    "provider": "river",
+    "provider_base": "https://api.river.ai/v1",
+    "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "routed_provider": "river",
+    "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "attempt": 1,
+    "status": 200,
+    "elapsed_ms": 4228,
+    "finish_reason": "stop",
+    "usage": {
+     "prompt_tokens": 21154,
+     "completion_tokens": 967,
+     "total_tokens": 22121,
+     "prompt_tokens_details": {
+      "cached_tokens": 19200
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 25
+     }
+    },
+    "cost_usd": null,
+    "cost_source": "unknown",
+    "billing_state": "unbounded_unknown",
+    "reserved_usd": 0.0,
+    "provider_error_code": null,
+    "provider_request_id": null,
+    "retryable": false,
+    "retry_after_s": null,
+    "request_id": 38
+   }
+  ],
+  "limits": {
+   "budget_usd": 0.3,
+   "total": 122,
+   "tracks_cost": false,
+   "enforce_budget": false,
+   "recovery_total": 176
+  },
+  "carried_over_requests": 0,
+  "lane_requests": {
+   "primary": 38,
+   "recovery": 0
+  },
+  "denied_requests": {},
+  "admitted_requests": 38,
+  "remaining_requests": 84,
+  "remaining_recovery_requests": 176,
+  "closed": true
+ },
+ "execution_mode": "reader_first",
+ "cancel_requested": false,
+ "error": null,
+ "report": {
+  "page_numbering": "1-based",
+  "repainted_regions": 0,
+  "repaint_pages": [],
+  "qc_flagged": 0,
+  "qc_errors": [
+   "Lát 36: Page must be active and processed before review fixes"
+  ],
+  "translated": 180,
+  "unreadable": 0,
+  "review_flags": 0,
+  "translate_errors": [],
+  "render_errors": [],
+  "clean_errors": [],
+  "editorial_blockers": 39,
+  "editorial_blocker_details": [
+   {
+    "kind": "seam_mirror_unaccounted",
+    "page_index": 7,
+    "object_id": "text_24a95612fcc94373",
+    "reason": "skipped seam mirror is not traceable: seam mirror owner is itself inactive"
+   },
+   {
+    "kind": "post_inpaint_text_residue",
+    "page_index": 7,
+    "box_id": "box_7078267b8be44977",
+    "region": {
+     "x1": 820,
+     "y1": 821,
+     "x2": 900,
+     "y2": 1146
+    },
+    "confidence": 0.6553943753242493,
+    "semantic_type": "free_text",
+    "deferred_reason": null,
+    "object_id": "text_7078267b8be44977",
+    "reason": "retained source ink remains unresolved after clean",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink_outside_box"
+    ]
+   },
+   {
+    "kind": "post_inpaint_text_residue",
+    "page_index": 8,
+    "box_id": "box_d60ef88fd5844820",
+    "region": {
+     "x1": 75,
+     "y1": 820,
+     "x2": 814,
+     "y2": 1296
+    },
+    "confidence": 0.5374630689620972,
+    "semantic_type": "free_text",
+    "deferred_reason": null,
+    "object_id": "text_d60ef88fd5844820",
+    "reason": "retained source ink remains unresolved after clean",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "post_inpaint_text_residue",
+    "page_index": 8,
+    "box_id": "box_7b426fdc2d2040cc",
+    "region": {
+     "x1": 32,
+     "y1": 2996,
+     "x2": 710,
+     "y2": 3302
+    },
+    "confidence": 0.620230495929718,
+    "semantic_type": "free_text",
+    "deferred_reason": null,
+    "object_id": "text_7b426fdc2d2040cc",
+    "reason": "retained source ink remains unresolved after clean",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "post_inpaint_text_residue",
+    "page_index": 18,
+    "box_id": "box_ddd8f1fc789648df",
+    "region": {
+     "x1": 449,
+     "y1": 2608,
+     "x2": 754,
+     "y2": 2881
+    },
+    "confidence": 0.5234802961349487,
+    "semantic_type": "free_text",
+    "deferred_reason": null,
+    "object_id": "text_ddd8f1fc789648df",
+    "reason": "retained source ink remains unresolved after clean",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "post_inpaint_text_residue",
+    "page_index": 18,
+    "box_id": "box_b90fdeb307d94b23",
+    "region": {
+     "x1": 522,
+     "y1": 1676,
+     "x2": 747,
+     "y2": 2135
+    },
+    "confidence": 0.24154183268547058,
+    "semantic_type": "free_text",
+    "deferred_reason": null,
+    "object_id": "text_b90fdeb307d94b23",
+    "reason": "retained source ink remains unresolved after clean",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "post_inpaint_text_residue",
+    "page_index": 25,
+    "box_id": "box_340f7ac904164cb1",
+    "region": {
+     "x1": 761,
+     "y1": 811,
+     "x2": 862,
+     "y2": 908
+    },
+    "confidence": 0.21502912044525146,
+    "semantic_type": "free_text",
+    "deferred_reason": null,
+    "object_id": "text_340f7ac904164cb1",
+    "reason": "retained source ink remains unresolved after clean",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "post_inpaint_text_residue",
+    "page_index": 27,
+    "box_id": "box_067dba04cde24380",
+    "region": {
+     "x1": 246,
+     "y1": 1078,
+     "x2": 474,
+     "y2": 1192
+    },
+    "confidence": 0.3763599693775177,
+    "semantic_type": "free_text",
+    "deferred_reason": null,
+    "object_id": "text_067dba04cde24380",
+    "reason": "retained source ink remains unresolved after clean",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink_outside_box"
+    ]
+   },
+   {
+    "kind": "post_inpaint_text_residue",
+    "page_index": 34,
+    "box_id": "box_0247af4614f7432f",
+    "region": {
+     "x1": 344,
+     "y1": 2359,
+     "x2": 837,
+     "y2": 2786
+    },
+    "confidence": 0.5475102663040161,
+    "semantic_type": "free_text",
+    "deferred_reason": null,
+    "object_id": "text_0247af4614f7432f",
+    "reason": "retained source ink remains unresolved after clean",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "untranslated_object",
+    "page_index": 35,
+    "object_id": "text_321466133fad435d",
+    "reason": "text object was never translated (e.g. the slice ran out of budget); translate it or set a reviewed disposition before export"
+   },
+   {
+    "kind": "untranslated_object",
+    "page_index": 38,
+    "object_id": "text_2706a3057124443a",
+    "reason": "text object was never translated (e.g. the slice ran out of budget); translate it or set a reviewed disposition before export"
+   },
+   {
+    "kind": "untranslated_object",
+    "page_index": 38,
+    "object_id": "text_a9de6a41b4654c92",
+    "reason": "text object was never translated (e.g. the slice ran out of budget); translate it or set a reviewed disposition before export"
+   },
+   {
+    "kind": "untranslated_object",
+    "page_index": 39,
+    "object_id": "text_2b7bc5cf67f24630",
+    "reason": "text object was never translated (e.g. the slice ran out of budget); translate it or set a reviewed disposition before export"
+   },
+   {
+    "kind": "untranslated_object",
+    "page_index": 45,
+    "object_id": "text_06ca29cc42f44d43",
+    "reason": "text object was never translated (e.g. the slice ran out of budget); translate it or set a reviewed disposition before export"
+   },
+   {
+    "kind": "untranslated_object",
+    "page_index": 46,
+    "object_id": "text_ae267815ba2846e2",
+    "reason": "text object was never translated (e.g. the slice ran out of budget); translate it or set a reviewed disposition before export"
+   },
+   {
+    "kind": "untranslated_object",
+    "page_index": 46,
+    "object_id": "text_581f70cc01914a13",
+    "reason": "text object was never translated (e.g. the slice ran out of budget); translate it or set a reviewed disposition before export"
+   },
+   {
+    "kind": "untranslated_object",
+    "page_index": 46,
+    "object_id": "text_c68f1e066c204d5c",
+    "reason": "text object was never translated (e.g. the slice ran out of budget); translate it or set a reviewed disposition before export"
+   },
+   {
+    "kind": "post_inpaint_text_residue",
+    "page_index": 48,
+    "box_id": "box_c488cdc1098a4a21",
+    "region": {
+     "x1": 371,
+     "y1": 985,
+     "x2": 825,
+     "y2": 1421
+    },
+    "confidence": 0.5673494935035706,
+    "semantic_type": "free_text",
+    "deferred_reason": null,
+    "object_id": "text_c488cdc1098a4a21",
+    "reason": "retained source ink remains unresolved after clean",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "untranslated_object",
+    "page_index": 53,
+    "object_id": "text_731dc922ee434d82",
+    "reason": "text object was never translated (e.g. the slice ran out of budget); translate it or set a reviewed disposition before export"
+   },
+   {
+    "kind": "untranslated_object",
+    "page_index": 53,
+    "object_id": "text_550a603366374204",
+    "reason": "text object was never translated (e.g. the slice ran out of budget); translate it or set a reviewed disposition before export"
+   },
+   {
+    "kind": "untranslated_object",
+    "page_index": 53,
+    "object_id": "text_9b409397253b4ca5",
+    "reason": "text object was never translated (e.g. the slice ran out of budget); translate it or set a reviewed disposition before export"
+   },
+   {
+    "kind": "untranslated_object",
+    "page_index": 53,
+    "object_id": "text_64707cd0ee184009",
+    "reason": "text object was never translated (e.g. the slice ran out of budget); translate it or set a reviewed disposition before export"
+   },
+   {
+    "kind": "untranslated_object",
+    "page_index": 53,
+    "object_id": "text_0e8c5df917c44219",
+    "reason": "text object was never translated (e.g. the slice ran out of budget); translate it or set a reviewed disposition before export"
+   },
+   {
+    "kind": "untranslated_object",
+    "page_index": 53,
+    "object_id": "text_ea50155c9df04f3b",
+    "reason": "text object was never translated (e.g. the slice ran out of budget); translate it or set a reviewed disposition before export"
+   },
+   {
+    "kind": "post_inpaint_text_residue",
+    "page_index": 53,
+    "box_id": "box_fd21a37d35cb4abb",
+    "region": {
+     "x1": 221,
+     "y1": 1472,
+     "x2": 839,
+     "y2": 1997
+    },
+    "confidence": 0.6029058694839478,
+    "semantic_type": "free_text",
+    "deferred_reason": null,
+    "object_id": "text_fd21a37d35cb4abb",
+    "reason": "retained source ink remains unresolved after clean",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "post_inpaint_text_residue",
+    "page_index": 59,
+    "box_id": "box_d38fefa2e81341d8",
+    "region": {
+     "x1": 466,
+     "y1": 1123,
+     "x2": 849,
+     "y2": 1480
+    },
+    "confidence": 0.6021687388420105,
+    "semantic_type": "free_text",
+    "deferred_reason": null,
+    "object_id": "text_d38fefa2e81341d8",
+    "reason": "retained source ink remains unresolved after clean",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "untranslated_object",
+    "page_index": 60,
+    "object_id": "text_42d30a70d8d34749",
+    "reason": "text object was never translated (e.g. the slice ran out of budget); translate it or set a reviewed disposition before export"
+   },
+   {
+    "kind": "post_inpaint_text_residue",
+    "page_index": 62,
+    "box_id": "box_51696422eaba495b",
+    "region": {
+     "x1": 68,
+     "y1": 1592,
+     "x2": 587,
+     "y2": 1986
+    },
+    "confidence": 0.521210789680481,
+    "semantic_type": "free_text",
+    "deferred_reason": null,
+    "object_id": "text_51696422eaba495b",
+    "reason": "retained source ink remains unresolved after clean",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "untranslated_object",
+    "page_index": 63,
+    "object_id": "text_43b911401efa4918",
+    "reason": "text object was never translated (e.g. the slice ran out of budget); translate it or set a reviewed disposition before export"
+   },
+   {
+    "kind": "untranslated_object",
+    "page_index": 64,
+    "object_id": "text_87f6c7fbb6e14736",
+    "reason": "text object was never translated (e.g. the slice ran out of budget); translate it or set a reviewed disposition before export"
+   },
+   {
+    "kind": "untranslated_object",
+    "page_index": 64,
+    "object_id": "text_60466035ab164bd2",
+    "reason": "text object was never translated (e.g. the slice ran out of budget); translate it or set a reviewed disposition before export"
+   },
+   {
+    "kind": "untranslated_object",
+    "page_index": 64,
+    "object_id": "text_bbde3c4c34c047e5",
+    "reason": "text object was never translated (e.g. the slice ran out of budget); translate it or set a reviewed disposition before export"
+   },
+   {
+    "kind": "post_inpaint_text_residue",
+    "page_index": 69,
+    "box_id": "box_111e0e06dbf74ec0",
+    "region": {
+     "x1": 540,
+     "y1": 1084,
+     "x2": 733,
+     "y2": 1180
+    },
+    "confidence": 0.44053706526756287,
+    "semantic_type": "free_text",
+    "deferred_reason": null,
+    "object_id": "text_111e0e06dbf74ec0",
+    "reason": "retained source ink remains unresolved after clean",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink_outside_box"
+    ]
+   },
+   {
+    "kind": "untranslated_object",
+    "page_index": 75,
+    "object_id": "text_73d7d326576749e3",
+    "reason": "text object was never translated (e.g. the slice ran out of budget); translate it or set a reviewed disposition before export"
+   },
+   {
+    "kind": "post_inpaint_text_residue",
+    "page_index": 79,
+    "box_id": "box_b0bf327820af43e6",
+    "region": {
+     "x1": 13,
+     "y1": 1913,
+     "x2": 390,
+     "y2": 2369
+    },
+    "confidence": 0.46903038024902344,
+    "semantic_type": "free_text",
+    "deferred_reason": null,
+    "object_id": "text_b0bf327820af43e6",
+    "reason": "retained source ink remains unresolved after clean",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "post_inpaint_text_residue",
+    "page_index": 80,
+    "box_id": "box_e416f4b53e6d4144",
+    "region": {
+     "x1": 347,
+     "y1": 3064,
+     "x2": 870,
+     "y2": 3790
+    },
+    "confidence": 0.4251363277435303,
+    "semantic_type": "free_text",
+    "deferred_reason": null,
+    "object_id": "text_e416f4b53e6d4144",
+    "reason": "retained source ink remains unresolved after clean",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "post_inpaint_text_residue",
+    "page_index": 80,
+    "region": {
+     "x1": 0,
+     "y1": 902,
+     "x2": 240,
+     "y2": 1178
+    },
+    "confidence": null,
+    "semantic_type": null,
+    "deferred_reason": null,
+    "reason": "post-clean residue remains unresolved (no detector box)"
+   },
+   {
+    "kind": "post_inpaint_text_residue",
+    "page_index": 83,
+    "box_id": "box_59b8d04a08944dcc",
+    "region": {
+     "x1": 31,
+     "y1": 1497,
+     "x2": 400,
+     "y2": 1936
+    },
+    "confidence": 0.36374610662460327,
+    "semantic_type": "free_text",
+    "deferred_reason": null,
+    "object_id": "text_59b8d04a08944dcc",
+    "reason": "retained source ink remains unresolved after clean",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "post_inpaint_text_residue",
+    "page_index": 85,
+    "box_id": "box_24e555c44db64613",
+    "region": {
+     "x1": 430,
+     "y1": 2372,
+     "x2": 787,
+     "y2": 2645
+    },
+    "confidence": 0.5009548664093018,
+    "semantic_type": "free_text",
+    "deferred_reason": null,
+    "object_id": "text_24e555c44db64613",
+    "reason": "retained source ink remains unresolved after clean",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   }
+  ],
+  "blocker_samples": [
+   {
+    "kind": "seam_mirror_unaccounted",
+    "page": 8,
+    "reason": "skipped seam mirror is not traceable: seam mirror owner is itself inactive"
+   },
+   {
+    "kind": "post_inpaint_text_residue",
+    "page": 8,
+    "reason": "retained source ink remains unresolved after clean"
+   },
+   {
+    "kind": "post_inpaint_text_residue",
+    "page": 9,
+    "reason": "retained source ink remains unresolved after clean"
+   },
+   {
+    "kind": "post_inpaint_text_residue",
+    "page": 9,
+    "reason": "retained source ink remains unresolved after clean"
+   },
+   {
+    "kind": "post_inpaint_text_residue",
+    "page": 19,
+    "reason": "retained source ink remains unresolved after clean"
+   },
+   {
+    "kind": "post_inpaint_text_residue",
+    "page": 19,
+    "reason": "retained source ink remains unresolved after clean"
+   },
+   {
+    "kind": "post_inpaint_text_residue",
+    "page": 26,
+    "reason": "retained source ink remains unresolved after clean"
+   },
+   {
+    "kind": "post_inpaint_text_residue",
+    "page": 28,
+    "reason": "retained source ink remains unresolved after clean"
+   },
+   {
+    "kind": "post_inpaint_text_residue",
+    "page": 35,
+    "reason": "retained source ink remains unresolved after clean"
+   },
+   {
+    "kind": "untranslated_object",
+    "page": 36,
+    "reason": "text object was never translated (e.g. the slice ran out of budget); translate it or set a reviewed disposition before export"
+   }
+  ],
+  "source_lang": "auto",
+  "restored_regions": 0,
+  "review_list": [
+   {
+    "page": 44,
+    "id": "text_b6653129048a4e69",
+    "issue_type": "low_render_contrast",
+    "reason": "Chữ kết xuất có độ tương phản quá thấp so với nền, cần kiểm tra màu chữ hoặc nền."
+   },
+   {
+    "page": 54,
+    "id": "text_241f7ddfe61443a2",
+    "issue_type": "uncleaned_source_box",
+    "reason": "Vùng chữ gốc chưa được tẩy sạch nên tạm bỏ qua kết xuất đè, cần tẩy lại hoặc giữ ảnh gốc."
+   },
+   {
+    "page": 62,
+    "id": "text_bf427fffcac74f90",
+    "issue_type": "low_render_contrast",
+    "reason": "Chữ kết xuất có độ tương phản quá thấp so với nền, cần kiểm tra màu chữ hoặc nền."
+   },
+   {
+    "page": 80,
+    "id": "text_b0bf327820af43e6",
+    "issue_type": "uncleaned_source_box",
+    "reason": "Vùng chữ gốc chưa được tẩy sạch nên tạm bỏ qua kết xuất đè, cần tẩy lại hoặc giữ ảnh gốc."
+   },
+   {
+    "page": 81,
+    "id": "text_e416f4b53e6d4144",
+    "issue_type": "low_render_contrast",
+    "reason": "Chữ kết xuất có độ tương phản quá thấp so với nền, cần kiểm tra màu chữ hoặc nền."
+   },
+   {
+    "page": 81,
+    "id": "text_651830131a0249be",
+    "issue_type": "uncleaned_source_box",
+    "reason": "Vùng chữ gốc chưa được tẩy sạch nên tạm bỏ qua kết xuất đè, cần tẩy lại hoặc giữ ảnh gốc."
+   }
+  ],
+  "repaint_retried": 9,
+  "residue_left": [
+   {
+    "page": 9,
+    "rect": [
+     75,
+     820,
+     814,
+     1296
+    ]
+   },
+   {
+    "page": 9,
+    "rect": [
+     32,
+     2996,
+     710,
+     3302
+    ]
+   },
+   {
+    "page": 19,
+    "rect": [
+     449,
+     2608,
+     754,
+     2881
+    ]
+   },
+   {
+    "page": 19,
+    "rect": [
+     522,
+     1676,
+     747,
+     2135
+    ]
+   },
+   {
+    "page": 26,
+    "rect": [
+     761,
+     811,
+     862,
+     908
+    ]
+   },
+   {
+    "page": 35,
+    "rect": [
+     344,
+     2359,
+     837,
+     2786
+    ]
+   },
+   {
+    "page": 49,
+    "rect": [
+     371,
+     985,
+     825,
+     1421
+    ]
+   },
+   {
+    "page": 54,
+    "rect": [
+     221,
+     1472,
+     839,
+     1997
+    ]
+   },
+   {
+    "page": 60,
+    "rect": [
+     466,
+     1123,
+     849,
+     1480
+    ]
+   },
+   {
+    "page": 63,
+    "rect": [
+     68,
+     1592,
+     587,
+     1986
+    ]
+   },
+   {
+    "page": 80,
+    "rect": [
+     13,
+     1913,
+     390,
+     2369
+    ]
+   },
+   {
+    "page": 81,
+    "rect": [
+     347,
+     3064,
+     870,
+     3790
+    ]
+   },
+   {
+    "page": 81,
+    "rect": [
+     0,
+     902,
+     240,
+     1178
+    ]
+   },
+   {
+    "page": 81,
+    "rect": [
+     415,
+     3055,
+     900,
+     3422
+    ]
+   },
+   {
+    "page": 84,
+    "rect": [
+     31,
+     1497,
+     400,
+     1936
+    ]
+   },
+   {
+    "page": 86,
+    "rect": [
+     430,
+     2372,
+     787,
+     2645
+    ]
+   }
+  ],
+  "render_fit_blockers": 6,
+  "render_layout_blockers": 6,
+  "render_layout_details": [
+   {
+    "page": 44,
+    "id": "text_b6653129048a4e69",
+    "issue_type": "low_render_contrast",
+    "reason": "Chữ kết xuất có độ tương phản quá thấp so với nền, cần kiểm tra màu chữ hoặc nền."
+   },
+   {
+    "page": 54,
+    "id": "text_241f7ddfe61443a2",
+    "issue_type": "uncleaned_source_box",
+    "reason": "Vùng chữ gốc chưa được tẩy sạch nên tạm bỏ qua kết xuất đè, cần tẩy lại hoặc giữ ảnh gốc."
+   },
+   {
+    "page": 62,
+    "id": "text_bf427fffcac74f90",
+    "issue_type": "low_render_contrast",
+    "reason": "Chữ kết xuất có độ tương phản quá thấp so với nền, cần kiểm tra màu chữ hoặc nền."
+   },
+   {
+    "page": 80,
+    "id": "text_b0bf327820af43e6",
+    "issue_type": "uncleaned_source_box",
+    "reason": "Vùng chữ gốc chưa được tẩy sạch nên tạm bỏ qua kết xuất đè, cần tẩy lại hoặc giữ ảnh gốc."
+   },
+   {
+    "page": 81,
+    "id": "text_e416f4b53e6d4144",
+    "issue_type": "low_render_contrast",
+    "reason": "Chữ kết xuất có độ tương phản quá thấp so với nền, cần kiểm tra màu chữ hoặc nền."
+   },
+   {
+    "page": 81,
+    "id": "text_651830131a0249be",
+    "issue_type": "uncleaned_source_box",
+    "reason": "Vùng chữ gốc chưa được tẩy sạch nên tạm bỏ qua kết xuất đè, cần tẩy lại hoặc giữ ảnh gốc."
+   }
+  ],
+  "finish_blockers": [
+   {
+    "kind": "translation_language",
+    "page_index": 3,
+    "object_id": "text_b5409cfd54204a57",
+    "reason": "translation failed target-language validation (re-derived)"
+   },
+   {
+    "kind": "translation_language",
+    "page_index": 4,
+    "object_id": "text_192aab162f7c4ba2",
+    "reason": "translation failed target-language validation (re-derived)"
+   },
+   {
+    "kind": "retained_source_ink",
+    "page_index": 7,
+    "object_id": "text_7078267b8be44977",
+    "reason": "retained source ink under rendered translation",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink_outside_box"
+    ]
+   },
+   {
+    "kind": "retained_source_ink",
+    "page_index": 8,
+    "object_id": "text_d60ef88fd5844820",
+    "reason": "retained source ink under rendered translation",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "retained_source_ink",
+    "page_index": 8,
+    "object_id": "text_7b426fdc2d2040cc",
+    "reason": "retained source ink under rendered translation",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "retained_source_ink",
+    "page_index": 18,
+    "object_id": "text_ddd8f1fc789648df",
+    "reason": "retained source ink under rendered translation",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "retained_source_ink",
+    "page_index": 18,
+    "object_id": "text_b90fdeb307d94b23",
+    "reason": "retained source ink under rendered translation",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "retained_source_ink",
+    "page_index": 25,
+    "object_id": "text_340f7ac904164cb1",
+    "reason": "retained source ink under rendered translation",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "retained_source_ink",
+    "page_index": 27,
+    "object_id": "text_067dba04cde24380",
+    "reason": "retained source ink under rendered translation",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink_outside_box"
+    ]
+   },
+   {
+    "kind": "retained_source_ink",
+    "page_index": 34,
+    "object_id": "text_0247af4614f7432f",
+    "reason": "retained source ink under rendered translation",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "process_required",
+    "page_index": 35,
+    "reason": "page_not_processed"
+   },
+   {
+    "kind": "dialogue_missing_translation",
+    "page_index": 35,
+    "object_id": "text_321466133fad435d",
+    "reason": "bubble dialogue has source text/ink but empty translation (I-T3)"
+   },
+   {
+    "kind": "render_fit",
+    "page_index": 43,
+    "object_id": "text_b6653129048a4e69",
+    "reason": "low_render_contrast"
+   },
+   {
+    "kind": "dialogue_missing_translation",
+    "page_index": 46,
+    "object_id": "text_ae267815ba2846e2",
+    "reason": "bubble dialogue has source text/ink but empty translation (I-T3)"
+   },
+   {
+    "kind": "dialogue_missing_translation",
+    "page_index": 46,
+    "object_id": "text_581f70cc01914a13",
+    "reason": "bubble dialogue has source text/ink but empty translation (I-T3)"
+   },
+   {
+    "kind": "retained_source_ink",
+    "page_index": 48,
+    "object_id": "text_c488cdc1098a4a21",
+    "reason": "retained source ink under rendered translation",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "title_policy_pending",
+    "page_index": 49,
+    "object_id": "text_87eed4df0d754e34",
+    "reason": "readable chapter title kept as source art pending a lettering policy decision (B3a)"
+   },
+   {
+    "kind": "render_fit",
+    "page_index": 53,
+    "object_id": "text_241f7ddfe61443a2",
+    "reason": "uncleaned_source_box"
+   },
+   {
+    "kind": "preserve_conflict",
+    "page_index": 53,
+    "object_id": "text_bfff80f573b04100",
+    "reason": "speech_object_inside_preserve_region"
+   },
+   {
+    "kind": "preserve_conflict",
+    "page_index": 53,
+    "object_id": "text_dddd314236e84fbb",
+    "reason": "speech_object_inside_preserve_region"
+   },
+   {
+    "kind": "dialogue_missing_translation",
+    "page_index": 53,
+    "object_id": "text_731dc922ee434d82",
+    "reason": "bubble dialogue has source text/ink but empty translation (I-T3)"
+   },
+   {
+    "kind": "retained_source_ink",
+    "page_index": 53,
+    "object_id": "text_fd21a37d35cb4abb",
+    "reason": "retained source ink under rendered translation",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "retained_source_ink",
+    "page_index": 59,
+    "object_id": "text_d38fefa2e81341d8",
+    "reason": "retained source ink under rendered translation",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "render_fit",
+    "page_index": 61,
+    "object_id": "text_bf427fffcac74f90",
+    "reason": "low_render_contrast"
+   },
+   {
+    "kind": "retained_source_ink",
+    "page_index": 62,
+    "object_id": "text_51696422eaba495b",
+    "reason": "retained source ink under rendered translation",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "retained_source_ink",
+    "page_index": 69,
+    "object_id": "text_111e0e06dbf74ec0",
+    "reason": "retained source ink under rendered translation",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink_outside_box"
+    ]
+   },
+   {
+    "kind": "dialogue_missing_translation",
+    "page_index": 75,
+    "object_id": "text_73d7d326576749e3",
+    "reason": "bubble dialogue has source text/ink but empty translation (I-T3)"
+   },
+   {
+    "kind": "render_fit",
+    "page_index": 79,
+    "object_id": "text_b0bf327820af43e6",
+    "reason": "uncleaned_source_box"
+   },
+   {
+    "kind": "retained_source_ink",
+    "page_index": 79,
+    "object_id": "text_b0bf327820af43e6",
+    "reason": "retained source ink under rendered translation",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "render_fit",
+    "page_index": 80,
+    "object_id": "text_651830131a0249be",
+    "reason": "uncleaned_source_box"
+   },
+   {
+    "kind": "render_fit",
+    "page_index": 80,
+    "object_id": "text_e416f4b53e6d4144",
+    "reason": "low_render_contrast"
+   },
+   {
+    "kind": "retained_source_ink",
+    "page_index": 80,
+    "object_id": "text_e416f4b53e6d4144",
+    "reason": "retained source ink under rendered translation",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "retained_source_ink",
+    "page_index": 83,
+    "object_id": "text_59b8d04a08944dcc",
+    "reason": "retained source ink under rendered translation",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "retained_source_ink",
+    "page_index": 85,
+    "object_id": "text_24e555c44db64613",
+    "reason": "retained source ink under rendered translation",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   }
+  ],
+  "finish_blocked": true,
+  "i_t2_dropped": 0,
+  "overlaps_dropped": 0,
+  "geometry_fragments_dropped": 25,
+  "duplicated_leading_trimmed": 0,
+  "hallucinations_blocked": 6,
+  "intentional_blanks": 17,
+  "blanks_settled": 20,
+  "balloon_objects_merged": 0,
+  "seam_copies": 5,
+  "seam_mirrors_created": 0,
+  "clean_rescue_ai": 0,
+  "clean_rescue_lama": 5,
+  "execution_mode": "reader_first",
+  "routes": {
+   "roles": {
+    "vision": {
+     "provider": "river",
+     "provider_label": "River",
+     "provider_base": "https://api.river.ai/v1",
+     "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "generation": 0,
+     "fallback": null,
+     "fallback_active": false,
+     "circuit_open": false,
+     "circuit_retry_in_s": 0.0,
+     "failure_class": "transient",
+     "consecutive_transient_failures": 0,
+     "last_status": 200,
+     "last_error": ""
+    },
+    "text": {
+     "provider": "river",
+     "provider_label": "River",
+     "provider_base": "https://api.river.ai/v1",
+     "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "generation": 0,
+     "fallback": null,
+     "fallback_active": false,
+     "circuit_open": false,
+     "circuit_retry_in_s": 0.0,
+     "failure_class": "transient",
+     "consecutive_transient_failures": 0,
+     "last_status": 200,
+     "last_error": ""
+    }
+   },
+   "text_explicit": false,
+   "history": []
+  },
+  "secondary_translation_policy": "reader_first_2pass",
+  "polish_policy": "reader_first_chapter_context",
+  "setting": "Thế giới game/học viện fantasy, có Học viện phép thuật và Hiệp hội mạo hiểm",
+  "characters": [
+   {
+    "name": "Jihyeok",
+    "note": "nam tóc đen, nhân vật chính"
+   },
+   {
+    "name": "Han Suyeong",
+    "note": "nữ thiên tài Đại Pháp Sư"
+   },
+   {
+    "name": "Choi Hyeonu",
+    "note": "nam Kiếm Thánh"
+   },
+   {
+    "name": "Silver-haired man",
+    "note": "người đàn ông tóc bạc, bạn cũ của sư phụ"
+   },
+   {
+    "name": "Amelda Risnerger",
+    "note": "học viên trao đổi, thân phận Esmeralda"
+   },
+   {
+    "name": "Director",
+    "note": "Giám đốc Học viện"
+   },
+   {
+    "name": "Staff member",
+    "note": "nhân viên Học viện"
+   },
+   {
+    "name": "Manager Jang",
+    "note": "quản lý Jang, làm việc lâu năm với Giám đốc"
+   },
+   {
+    "name": "Officer",
+    "note": "điều tra viên"
+   }
+  ],
+  "address": [
+   {
+    "pair": "silver-haired man -> han suyeong",
+    "pronouns": "tôi/cháu"
+   },
+   {
+    "pair": "han suyeong -> silver-haired man",
+    "pronouns": "cháu/chú"
+   },
+   {
+    "pair": "silver-haired man -> choi hyeonu",
+    "pronouns": "tôi/cháu"
+   },
+   {
+    "pair": "choi hyeonu -> silver-haired man",
+    "pronouns": "cháu/chú"
+   },
+   {
+    "pair": "choi hyeonu -> han suyeong",
+    "pronouns": "tôi/cậu"
+   },
+   {
+    "pair": "han suyeong -> choi hyeonu",
+    "pronouns": "tôi/cậu"
+   },
+   {
+    "pair": "jihyeok -> han suyeong",
+    "pronouns": "tôi/cô"
+   },
+   {
+    "pair": "jihyeok -> choi hyeonu",
+    "pronouns": "tôi/cậu"
+   },
+   {
+    "pair": "choi hyeonu -> jihyeok",
+    "pronouns": "tôi/cậu"
+   },
+   {
+    "pair": "jihyeok -> amelda risnerger",
+    "pronouns": "tôi/cô"
+   },
+   {
+    "pair": "amelda risnerger -> jihyeok",
+    "pronouns": "tôi/anh"
+   },
+   {
+    "pair": "amelda -> director",
+    "pronouns": "tôi/ngài"
+   },
+   {
+    "pair": "director -> amelda",
+    "pronouns": "tôi/cô"
+   },
+   {
+    "pair": "director -> black-haired man",
+    "pronouns": "tôi/cậu"
+   },
+   {
+    "pair": "choi hyeonu -> director",
+    "pronouns": "tôi/ngài"
+   },
+   {
+    "pair": "staff member -> director",
+    "pronouns": "tôi/ngài"
+   },
+   {
+    "pair": "staff member -> choi hyeonu",
+    "pronouns": "tôi/cậu"
+   },
+   {
+    "pair": "manager jang -> director",
+    "pronouns": "tôi/ngài"
+   },
+   {
+    "pair": "director -> manager jang",
+    "pronouns": "tôi/cậu"
+   },
+   {
+    "pair": "choi hyeonu -> manager jang",
+    "pronouns": "cháu/chú"
+   },
+   {
+    "pair": "manager jang -> choi hyeonu",
+    "pronouns": "tôi/cậu"
+   },
+   {
+    "pair": "silver-haired man -> manager jang",
+    "pronouns": "tôi/cậu"
+   },
+   {
+    "pair": "amelda -> han suyeong",
+    "pronouns": "tôi/cậu"
+   },
+   {
+    "pair": "jihyeok -> all",
+    "pronouns": "tôi/mọi người"
+   }
+  ],
+  "glossary": {
+   "names": [
+    {
+     "source": "Jihyeok",
+     "target": "Jihyeok",
+     "note": "nam tóc đen, nhân vật chính"
+    },
+    {
+     "source": "Han Suyeong",
+     "target": "Han Suyeong",
+     "note": "nữ thiên tài Đại Pháp Sư"
+    },
+    {
+     "source": "Choi Hyeonu",
+     "target": "Choi Hyeonu",
+     "note": "nam Kiếm Thánh"
+    },
+    {
+     "source": "Silver-haired man",
+     "target": "Silver-haired man",
+     "note": "người đàn ông tóc bạc, bạn cũ của sư phụ"
+    },
+    {
+     "source": "Amelda Risnerger",
+     "target": "Amelda Risnerger",
+     "note": "học viên trao đổi, thân phận Esmeralda"
+    },
+    {
+     "source": "Director",
+     "target": "Giám đốc",
+     "note": "Giám đốc Học viện"
+    },
+    {
+     "source": "Staff member",
+     "target": "Staff member",
+     "note": "nhân viên Học viện"
+    },
+    {
+     "source": "Manager Jang",
+     "target": "quản lý Jang",
+     "note": "quản lý Jang, làm việc lâu năm với Giám đốc"
+    },
+    {
+     "source": "Officer",
+     "target": "Officer",
+     "note": "điều tra viên"
+    }
+   ],
+   "terms": [
+    {
+     "source": "artifact",
+     "target": "di vật"
+    },
+    {
+     "source": "Academy",
+     "target": "Học viện"
+    },
+    {
+     "source": "Association branch",
+     "target": "chi nhánh Hiệp hội"
+    },
+    {
+     "source": "master",
+     "target": "sư phụ"
+    },
+    {
+     "source": "monster",
+     "target": "quái vật"
+    },
+    {
+     "source": "entrance exam",
+     "target": "kỳ thi đầu vào"
+    },
+    {
+     "source": "capital",
+     "target": "kinh đô"
+    },
+    {
+     "source": "game's story",
+     "target": "cốt truyện của game"
+    },
+    {
+     "source": "Director",
+     "target": "Giám đốc"
+    },
+    {
+     "source": "original story",
+     "target": "cốt truyện gốc"
+    },
+    {
+     "source": "Orhe Academy",
+     "target": "Học viện Orhe"
+    },
+    {
+     "source": "protagonist",
+     "target": "nhân vật chính"
+    },
+    {
+     "source": "Manager Jang",
+     "target": "quản lý Jang"
+    },
+    {
+     "source": "Staff lounge",
+     "target": "Phòng nghỉ nhân viên"
+    },
+    {
+     "source": "quest",
+     "target": "nhiệm vụ"
+    },
+    {
+     "source": "clear their names",
+     "target": "rửa sạch danh tiếng"
+    },
+    {
+     "source": "Management room",
+     "target": "Phòng quản lý"
+    },
+    {
+     "source": "CCTV footage",
+     "target": "đoạn ghi hình camera"
+    },
+    {
+     "source": "culprit",
+     "target": "hung thủ"
+    },
+    {
+     "source": "affinity",
+     "target": "độ thân thiết"
+    },
+    {
+     "source": "solitary confinement",
+     "target": "phòng biệt giam"
+    },
+    {
+     "source": "surveillance",
+     "target": "diện theo dõi"
+    },
+    {
+     "source": "hunter",
+     "target": "thợ săn"
+    },
+    {
+     "source": "agent",
+     "target": "đặc vụ"
+    }
+   ]
+  },
+  "waterfall": {
+   "blocker_count": 0,
+   "peek_pages": [],
+   "l5_fixes": 0,
+   "l5_fix_samples": [],
+   "stages": {
+    "reader_first": {
+     "session_mode": true,
+     "sheets": 30,
+     "script_lines": 180,
+     "translated": 180,
+     "wall_s": 388.58,
+     "pass1_items": 198,
+     "pass1_read": 198,
+     "pass1_recall": 1.0,
+     "pass1_missing_after_rescue": 0,
+     "pass2_translated": 180,
+     "pass2_missing_after_rescue": 0,
+     "pass2_total": 180,
+     "routes": {
+      "roles": {
+       "vision": {
+        "provider": "river",
+        "provider_label": "River",
+        "provider_base": "https://api.river.ai/v1",
+        "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+        "generation": 0,
+        "fallback": null,
+        "fallback_active": false,
+        "circuit_open": false,
+        "circuit_retry_in_s": 0.0,
+        "failure_class": "transient",
+        "consecutive_transient_failures": 0,
+        "last_status": 200,
+        "last_error": ""
+       },
+       "text": {
+        "provider": "river",
+        "provider_label": "River",
+        "provider_base": "https://api.river.ai/v1",
+        "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+        "generation": 0,
+        "fallback": null,
+        "fallback_active": false,
+        "circuit_open": false,
+        "circuit_retry_in_s": 0.0,
+        "failure_class": "transient",
+        "consecutive_transient_failures": 0,
+        "last_status": 200,
+        "last_error": ""
+       }
+      },
+      "text_explicit": false,
+      "history": []
+     },
+     "pass1_route_lines": 198,
+     "pass2_route_lines": 180,
+     "code_1_flags": [],
+     "pass2_raw_chunks": [
+      {
+       "chunk_ids": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25,
+        27,
+        28,
+        29,
+        30,
+        31,
+        32
+       ],
+       "parsed_ids": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        7,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25,
+        27,
+        28,
+        29,
+        30,
+        31,
+        32
+       ],
+       "missing_ids": [
+        6,
+        8
+       ],
+       "raw": "{\"translations\":[{\"id\":1,\"text\":\"Tôi xác nhận đã nhận được món đồ.\"},{\"id\":2,\"text\":\"Cạch\"},{\"id\":3,\"text\":\"Của cháu đây.\"},{\"id\":4,\"text\":\"Cảm ơn chú.\"},{\"id\":5,\"text\":\"Cuối cùng cũng xong.\"},{\"id\":6,\"text\":\"HAN SUYEONG\"},{\"id\":7,\"text\":\"Ừ, vừa rồi suýt nữa thì toi.\"},{\"id\":8,\"text\":\"CHOI HYEONU\"},{\"id\":9,\"text\":\"Thế lại là lỗi của ai hả?!\"},{\"id\":10,\"text\":\"Rùng mình\"},{\"id\":11,\"text\":\"Ha ha\"},{\"id\":12,\"text\":\"Xin lỗi, xin lỗi... Nhưng không thể bỏ mặc họ ở đó được, phải không?\"},{\"id\":13,\"text\":\"...Đã lặn lội đến tận kinh đô, hay là đi ngắm cảnh chút trước khi về nhé?\"},{\"id\":14,\"text\":\"Chúng ta có thể đi mua loại bánh cậu thích nữa.\"},{\"id\":16,\"text\":\"Nghe nói hai người đó thân như người một nhà... Đúng là trông như vậy thật.\"},{\"id\":17,\"text\":\"Lý do họ đến muộn nằm trong cốt truyện của game.\"},{\"id\":18,\"text\":\"Trên đường giao di vật, Choi Hyeonu gặp những người đang gặp nguy vì quái vật và không thể làm ngơ.\"},{\"id\":19,\"text\":\"Còn Han Suyeong thì không đời nào để cậu ấy một mình đối đầu.\"},{\"id\":20,\"text\":\"Hai người đã dành hai tháng để giải cứu mọi người.\"},{\"id\":21,\"text\":\"Thậm chí còn lỡ kỳ thi đầu vào Học viện mà họ đã chuẩn bị rất lâu.\"},{\"id\":22,\"text\":\"Đúng là phong cách của hai người đó.\"},{\"id\":23,\"text\":\"Nhân tiện, hai cháu đã tìm được chỗ ở chưa?\"},{\"id\":24,\"text\":\"Chưa ạ, bọn cháu vừa định đi tìm. Nếu bí quá thì vẫn có chi nhánh Hiệp hội.\"},{\"id\":25,\"text\":\"Hmm... Vậy thì hai cháu ở chỗ tôi đi?\"},{\"id\":27,\"text\":\"Tôi với sư phụ của cháu là bạn cũ,\"},{\"id\":28,\"text\":\"Nên tôi có vài câu chuyện muốn kể cho cháu nghe.\"},{\"id\":29,\"text\":\"Hiếm khi tôi có khách quý như vậy. Không thể để hai cháu đi ngay được, phải không?\"},{\"id\":30,\"text\":\"......\"},{\"id\":31,\"text\":\"Bọn cháu cảm ơn chú nhiều ạ!\"},{\"id\":32,\"text\":\"Vậy bọn cháu xin nhận lời.\"}],\"setting\":\"Thế giới game/học viện fantasy, có Học viện phép thuật và Hiệp hội mạo hiểm\",\"characters\":{\"Jihyeok\":\"nam tóc đen, nhân vật chính\",\"Han Suyeong\":\"nữ thiên tài Đại Pháp Sư\",\"Choi Hyeonu\":\"nam Kiếm Thánh\",\"Silver-haired man\":\"người đàn ông tóc bạc, bạn cũ của sư phụ\",\"Amelda Risnerger\":\"học viên trao đổi, thân phận Esmeralda\"},\"address_matrix\":{\"Silver-haired man -> Han Suyeong\":\"tôi/cháu\",\"Han Suyeong -> Silver-haired man\":\"cháu/chú\",\"Silver-haired man -> Choi Hyeonu\":\"tôi/cháu\",\"Choi Hyeonu -> Silver-haired man\":\"cháu/chú\",\"Choi Hyeonu -> Han Suyeong\":\"tôi/cậu\",\"Han Suyeong -> Choi Hyeonu\":\"tôi/cậu\",\"Jihyeok -> Han Suyeong\":\"tôi/cô\",\"Jihyeok -> Choi Hyeonu\":\"tôi/cậu\",\"Choi Hyeonu -> Jihyeok\":\"tôi/cậu\",\"Jihyeok -> Amelda Risnerger\":\"tôi/cô\",\"Amelda Risnerger -> Jihyeok\":\"tôi/anh\"},\"glossary\":{\"artifact\":\"di vật\",\"Academy\":\"Học viện\",\"Association branch\":\"chi nhánh Hiệp hội\",\"master\":\"sư phụ\",\"monster\":\"quái vật\",\"entrance exam\":\"kỳ thi đầu vào\",\"capital\":\"kinh đô\",\"game's story\":\"cốt truyện của game\"}}"
+      }
+     ]
+    }
+   },
+   "routes": {
+    "roles": {
+     "vision": {
+      "provider": "river",
+      "provider_label": "River",
+      "provider_base": "https://api.river.ai/v1",
+      "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+      "generation": 0,
+      "fallback": null,
+      "fallback_active": false,
+      "circuit_open": false,
+      "circuit_retry_in_s": 0.0,
+      "failure_class": "transient",
+      "consecutive_transient_failures": 0,
+      "last_status": 200,
+      "last_error": ""
+     },
+     "text": {
+      "provider": "river",
+      "provider_label": "River",
+      "provider_base": "https://api.river.ai/v1",
+      "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+      "generation": 0,
+      "fallback": null,
+      "fallback_active": false,
+      "circuit_open": false,
+      "circuit_retry_in_s": 0.0,
+      "failure_class": "transient",
+      "consecutive_transient_failures": 0,
+      "last_status": 200,
+      "last_error": ""
+     }
+    },
+    "text_explicit": false,
+    "history": []
+   },
+   "route_provenance_lines": 198
+  },
+  "waterfall_l0": {
+   "raw_objects": 225,
+   "core_dropped": 0,
+   "iou_dropped": 25,
+   "speck_dropped": 0,
+   "kept": 198
+  },
+  "waterfall_blockers": [],
+  "postprocess_tools": {},
+  "prompt_cache": {
+   "prompt_tokens": 270983,
+   "cached_tokens": 133120,
+   "cache_creation_tokens": 0,
+   "hit_pct": 49.1,
+   "calls": 38,
+   "calls_with_hit": 33,
+   "translate": {
+    "calls": 38,
+    "prompt_tokens": 270983,
+    "cached_tokens": 133120,
+    "cache_creation_tokens": 0,
+    "hit_pct": 49.1,
+    "calls_with_hit": 33
+   },
+   "postprocess": {
+    "calls": 0,
+    "prompt_tokens": 0,
+    "cached_tokens": 0,
+    "cache_creation_tokens": 0,
+    "hit_pct": 0.0,
+    "calls_with_hit": 0
+   },
+   "overall": {
+    "calls": 38,
+    "prompt_tokens": 270983,
+    "cached_tokens": 133120,
+    "cache_creation_tokens": 0,
+    "hit_pct": 49.1,
+    "calls_with_hit": 33
+   },
+   "stages": {
+    "translate": {
+     "calls": 38,
+     "prompt_tokens": 270983,
+     "cached_tokens": 133120,
+     "cache_creation_tokens": 0,
+     "hit_pct": 49.1,
+     "calls_with_hit": 33
+    }
+   },
+   "pass1": {
+    "calls": 30,
+    "prompt_tokens": 179054,
+    "cached_tokens": 63488,
+    "cache_creation_tokens": 0,
+    "hit_pct": 35.5,
+    "calls_with_hit": 26
+   },
+   "pass2": {
+    "calls": 7,
+    "prompt_tokens": 91929,
+    "cached_tokens": 69632,
+    "cache_creation_tokens": 0,
+    "hit_pct": 75.7,
+    "calls_with_hit": 7
+   }
+  },
+  "request_ledger": {
+   "requests": 38,
+   "unknown_cost_requests": 38,
+   "known_cost_usd": 0.0,
+   "reserved_unknown_usd": 0.0,
+   "reserved_estimated_usd": 0.0,
+   "unbounded_unknown_requests": 38,
+   "budget_committed_usd": 0.0,
+   "budget_exceeded": false,
+   "total_cost_usd": null,
+   "prompt_cache": {
+    "prompt_tokens": 270983,
+    "cached_tokens": 133120,
+    "cache_creation_tokens": 0,
+    "hit_pct": 49.1,
+    "calls": 38,
+    "calls_with_hit": 33,
+    "translate": {
+     "calls": 38,
+     "prompt_tokens": 270983,
+     "cached_tokens": 133120,
+     "cache_creation_tokens": 0,
+     "hit_pct": 49.1,
+     "calls_with_hit": 33
+    },
+    "postprocess": {
+     "calls": 0,
+     "prompt_tokens": 0,
+     "cached_tokens": 0,
+     "cache_creation_tokens": 0,
+     "hit_pct": 0.0,
+     "calls_with_hit": 0
+    },
+    "overall": {
+     "calls": 38,
+     "prompt_tokens": 270983,
+     "cached_tokens": 133120,
+     "cache_creation_tokens": 0,
+     "hit_pct": 49.1,
+     "calls_with_hit": 33
+    },
+    "stages": {
+     "translate": {
+      "calls": 38,
+      "prompt_tokens": 270983,
+      "cached_tokens": 133120,
+      "cache_creation_tokens": 0,
+      "hit_pct": 49.1,
+      "calls_with_hit": 33
+     }
+    }
+   },
+   "stages": {
+    "translate": {
+     "requests": 38,
+     "unknown_cost_requests": 38,
+     "known_cost_usd": 0.0,
+     "usage": {
+      "prompt_tokens": 270983,
+      "completion_tokens": 54359,
+      "total_tokens": 325342,
+      "prompt_tokens_details": {
+       "cached_tokens": 133120
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 35766
+      }
+     }
+    }
+   },
+   "routes": {
+    "vision:river:deepseek-ai/DeepSeek-V4.1-Flash-1214": {
+     "route_role": "vision",
+     "provider": "river",
+     "provider_base": "https://api.river.ai/v1",
+     "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "requests": 30,
+     "ok_requests": 30,
+     "known_cost_usd": 0.0,
+     "usage": {
+      "prompt_tokens": 179054,
+      "completion_tokens": 37831,
+      "total_tokens": 216885,
+      "prompt_tokens_details": {
+       "cached_tokens": 63488
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 28722
+      }
+     }
+    },
+    "text:river:deepseek-ai/DeepSeek-V4.1-Flash-1214": {
+     "route_role": "text",
+     "provider": "river",
+     "provider_base": "https://api.river.ai/v1",
+     "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "requests": 8,
+     "ok_requests": 8,
+     "known_cost_usd": 0.0,
+     "usage": {
+      "prompt_tokens": 91929,
+      "completion_tokens": 16528,
+      "total_tokens": 108457,
+      "prompt_tokens_details": {
+       "cached_tokens": 69632
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 7044
+      }
+     }
+    }
+   },
+   "attempts": [
+    {
+     "stage": "translate",
+     "lane": "primary",
+     "route_role": "vision",
+     "route_generation": 0,
+     "provider": "river",
+     "provider_base": "https://api.river.ai/v1",
+     "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "routed_provider": "river",
+     "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "attempt": 1,
+     "status": 200,
+     "elapsed_ms": 24982,
+     "finish_reason": "stop",
+     "usage": {
+      "prompt_tokens": 3595,
+      "completion_tokens": 5300,
+      "total_tokens": 8895,
+      "prompt_tokens_details": {
+       "cached_tokens": 3584
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 5123
+      }
+     },
+     "cost_usd": null,
+     "cost_source": "unknown",
+     "billing_state": "unbounded_unknown",
+     "reserved_usd": 0.0,
+     "provider_error_code": null,
+     "provider_request_id": null,
+     "retryable": false,
+     "retry_after_s": null,
+     "request_id": 1
+    },
+    {
+     "stage": "translate",
+     "lane": "primary",
+     "route_role": "vision",
+     "route_generation": 0,
+     "provider": "river",
+     "provider_base": "https://api.river.ai/v1",
+     "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "routed_provider": "river",
+     "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "attempt": 1,
+     "status": 200,
+     "elapsed_ms": 8770,
+     "finish_reason": "stop",
+     "usage": {
+      "prompt_tokens": 3907,
+      "completion_tokens": 1035,
+      "total_tokens": 4942,
+      "prompt_tokens_details": {
+       "cached_tokens": 0
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 578
+      }
+     },
+     "cost_usd": null,
+     "cost_source": "unknown",
+     "billing_state": "unbounded_unknown",
+     "reserved_usd": 0.0,
+     "provider_error_code": null,
+     "provider_request_id": null,
+     "retryable": false,
+     "retry_after_s": null,
+     "request_id": 2
+    },
+    {
+     "stage": "translate",
+     "lane": "primary",
+     "route_role": "vision",
+     "route_generation": 0,
+     "provider": "river",
+     "provider_base": "https://api.river.ai/v1",
+     "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "routed_provider": "river",
+     "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "attempt": 1,
+     "status": 200,
+     "elapsed_ms": 7364,
+     "finish_reason": "stop",
+     "usage": {
+      "prompt_tokens": 4344,
+      "completion_tokens": 524,
+      "total_tokens": 4868,
+      "prompt_tokens_details": {
+       "cached_tokens": 512
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 177
+      }
+     },
+     "cost_usd": null,
+     "cost_source": "unknown",
+     "billing_state": "unbounded_unknown",
+     "reserved_usd": 0.0,
+     "provider_error_code": null,
+     "provider_request_id": null,
+     "retryable": false,
+     "retry_after_s": null,
+     "request_id": 3
+    },
+    {
+     "stage": "translate",
+     "lane": "primary",
+     "route_role": "vision",
+     "route_generation": 0,
+     "provider": "river",
+     "provider_base": "https://api.river.ai/v1",
+     "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "routed_provider": "river",
+     "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "attempt": 1,
+     "status": 200,
+     "elapsed_ms": 9171,
+     "finish_reason": "stop",
+     "usage": {
+      "prompt_tokens": 4808,
+      "completion_tokens": 1413,
+      "total_tokens": 6221,
+      "prompt_tokens_details": {
+       "cached_tokens": 768
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 1157
+      }
+     },
+     "cost_usd": null,
+     "cost_source": "unknown",
+     "billing_state": "unbounded_unknown",
+     "reserved_usd": 0.0,
+     "provider_error_code": null,
+     "provider_request_id": null,
+     "retryable": false,
+     "retry_after_s": null,
+     "request_id": 4
+    },
+    {
+     "stage": "translate",
+     "lane": "primary",
+     "route_role": "vision",
+     "route_generation": 0,
+     "provider": "river",
+     "provider_base": "https://api.river.ai/v1",
+     "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "routed_provider": "river",
+     "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "attempt": 1,
+     "status": 200,
+     "elapsed_ms": 6718,
+     "finish_reason": "stop",
+     "usage": {
+      "prompt_tokens": 5167,
+      "completion_tokens": 576,
+      "total_tokens": 5743,
+      "prompt_tokens_details": {
+       "cached_tokens": 1280
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 264
+      }
+     },
+     "cost_usd": null,
+     "cost_source": "unknown",
+     "billing_state": "unbounded_unknown",
+     "reserved_usd": 0.0,
+     "provider_error_code": null,
+     "provider_request_id": null,
+     "retryable": false,
+     "retry_after_s": null,
+     "request_id": 5
+    },
+    {
+     "stage": "translate",
+     "lane": "primary",
+     "route_role": "vision",
+     "route_generation": 0,
+     "provider": "river",
+     "provider_base": "https://api.river.ai/v1",
+     "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "routed_provider": "river",
+     "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "attempt": 1,
+     "status": 200,
+     "elapsed_ms": 5979,
+     "finish_reason": "stop",
+     "usage": {
+      "prompt_tokens": 5561,
+      "completion_tokens": 785,
+      "total_tokens": 6346,
+      "prompt_tokens_details": {
+       "cached_tokens": 1792
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 484
+      }
+     },
+     "cost_usd": null,
+     "cost_source": "unknown",
+     "billing_state": "unbounded_unknown",
+     "reserved_usd": 0.0,
+     "provider_error_code": null,
+     "provider_request_id": null,
+     "retryable": false,
+     "retry_after_s": null,
+     "request_id": 6
+    },
+    {
+     "stage": "translate",
+     "lane": "primary",
+     "route_role": "vision",
+     "route_generation": 0,
+     "provider": "river",
+     "provider_base": "https://api.river.ai/v1",
+     "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "routed_provider": "river",
+     "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "attempt": 1,
+     "status": 200,
+     "elapsed_ms": 11984,
+     "finish_reason": "stop",
+     "usage": {
+      "prompt_tokens": 5912,
+      "completion_tokens": 2128,
+      "total_tokens": 8040,
+      "prompt_tokens_details": {
+       "cached_tokens": 2048
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 1880
+      }
+     },
+     "cost_usd": null,
+     "cost_source": "unknown",
+     "billing_state": "unbounded_unknown",
+     "reserved_usd": 0.0,
+     "provider_error_code": null,
+     "provider_request_id": null,
+     "retryable": false,
+     "retry_after_s": null,
+     "request_id": 7
+    },
+    {
+     "stage": "translate",
+     "lane": "primary",
+     "route_role": "vision",
+     "route_generation": 0,
+     "provider": "river",
+     "provider_base": "https://api.river.ai/v1",
+     "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "routed_provider": "river",
+     "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "attempt": 1,
+     "status": 200,
+     "elapsed_ms": 8042,
+     "finish_reason": "stop",
+     "usage": {
+      "prompt_tokens": 6177,
+      "completion_tokens": 1202,
+      "total_tokens": 7379,
+      "prompt_tokens_details": {
+       "cached_tokens": 2560
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 921
+      }
+     },
+     "cost_usd": null,
+     "cost_source": "unknown",
+     "billing_state": "unbounded_unknown",
+     "reserved_usd": 0.0,
+     "provider_error_code": null,
+     "provider_request_id": null,
+     "retryable": false,
+     "retry_after_s": null,
+     "request_id": 8
+    },
+    {
+     "stage": "translate",
+     "lane": "primary",
+     "route_role": "vision",
+     "route_generation": 0,
+     "provider": "river",
+     "provider_base": "https://api.river.ai/v1",
+     "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "routed_provider": "river",
+     "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "attempt": 1,
+     "status": 200,
+     "elapsed_ms": 5216,
+     "finish_reason": "stop",
+     "usage": {
+      "prompt_tokens": 6547,
+      "completion_tokens": 504,
+      "total_tokens": 7051,
+      "prompt_tokens_details": {
+       "cached_tokens": 2816
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 223
+      }
+     },
+     "cost_usd": null,
+     "cost_source": "unknown",
+     "billing_state": "unbounded_unknown",
+     "reserved_usd": 0.0,
+     "provider_error_code": null,
+     "provider_request_id": null,
+     "retryable": false,
+     "retry_after_s": null,
+     "request_id": 9
+    },
+    {
+     "stage": "translate",
+     "lane": "primary",
+     "route_role": "vision",
+     "route_generation": 0,
+     "provider": "river",
+     "provider_base": "https://api.river.ai/v1",
+     "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "routed_provider": "river",
+     "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "attempt": 1,
+     "status": 200,
+     "elapsed_ms": 6274,
+     "finish_reason": "stop",
+     "usage": {
+      "prompt_tokens": 6969,
+      "completion_tokens": 770,
+      "total_tokens": 7739,
+      "prompt_tokens_details": {
+       "cached_tokens": 3328
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 345
+      }
+     },
+     "cost_usd": null,
+     "cost_source": "unknown",
+     "billing_state": "unbounded_unknown",
+     "reserved_usd": 0.0,
+     "provider_error_code": null,
+     "provider_request_id": null,
+     "retryable": false,
+     "retry_after_s": null,
+     "request_id": 10
+    },
+    {
+     "stage": "translate",
+     "lane": "primary",
+     "route_role": "vision",
+     "route_generation": 0,
+     "provider": "river",
+     "provider_base": "https://api.river.ai/v1",
+     "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "routed_provider": "river",
+     "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "attempt": 1,
+     "status": 200,
+     "elapsed_ms": 5471,
+     "finish_reason": "stop",
+     "usage": {
+      "prompt_tokens": 7455,
+      "completion_tokens": 646,
+      "total_tokens": 8101,
+      "prompt_tokens_details": {
+       "cached_tokens": 3584
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 262
+      }
+     },
+     "cost_usd": null,
+     "cost_source": "unknown",
+     "billing_state": "unbounded_unknown",
+     "reserved_usd": 0.0,
+     "provider_error_code": null,
+     "provider_request_id": null,
+     "retryable": false,
+     "retry_after_s": null,
+     "request_id": 11
+    },
+    {
+     "stage": "translate",
+     "lane": "primary",
+     "route_role": "vision",
+     "route_generation": 0,
+     "provider": "river",
+     "provider_base": "https://api.river.ai/v1",
+     "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "routed_provider": "river",
+     "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "attempt": 1,
+     "status": 200,
+     "elapsed_ms": 7049,
+     "finish_reason": "stop",
+     "usage": {
+      "prompt_tokens": 7981,
+      "completion_tokens": 902,
+      "total_tokens": 8883,
+      "prompt_tokens_details": {
+       "cached_tokens": 3840
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 506
+      }
+     },
+     "cost_usd": null,
+     "cost_source": "unknown",
+     "billing_state": "unbounded_unknown",
+     "reserved_usd": 0.0,
+     "provider_error_code": null,
+     "provider_request_id": null,
+     "retryable": false,
+     "retry_after_s": null,
+     "request_id": 12
+    },
+    {
+     "stage": "translate",
+     "lane": "primary",
+     "route_role": "vision",
+     "route_generation": 0,
+     "provider": "river",
+     "provider_base": "https://api.river.ai/v1",
+     "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "routed_provider": "river",
+     "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "attempt": 1,
+     "status": 200,
+     "elapsed_ms": 7951,
+     "finish_reason": "stop",
+     "usage": {
+      "prompt_tokens": 4473,
+      "completion_tokens": 1010,
+      "total_tokens": 5483,
+      "prompt_tokens_details": {
+       "cached_tokens": 512
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 547
+      }
+     },
+     "cost_usd": null,
+     "cost_source": "unknown",
+     "billing_state": "unbounded_unknown",
+     "reserved_usd": 0.0,
+     "provider_error_code": null,
+     "provider_request_id": null,
+     "retryable": false,
+     "retry_after_s": null,
+     "request_id": 13
+    },
+    {
+     "stage": "translate",
+     "lane": "primary",
+     "route_role": "vision",
+     "route_generation": 0,
+     "provider": "river",
+     "provider_base": "https://api.river.ai/v1",
+     "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "routed_provider": "river",
+     "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "attempt": 1,
+     "status": 200,
+     "elapsed_ms": 4484,
+     "finish_reason": "stop",
+     "usage": {
+      "prompt_tokens": 5129,
+      "completion_tokens": 309,
+      "total_tokens": 5438,
+      "prompt_tokens_details": {
+       "cached_tokens": 512
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 63
+      }
+     },
+     "cost_usd": null,
+     "cost_source": "unknown",
+     "billing_state": "unbounded_unknown",
+     "reserved_usd": 0.0,
+     "provider_error_code": null,
+     "provider_request_id": null,
+     "retryable": false,
+     "retry_after_s": null,
+     "request_id": 14
+    },
+    {
+     "stage": "translate",
+     "lane": "primary",
+     "route_role": "vision",
+     "route_generation": 0,
+     "provider": "river",
+     "provider_base": "https://api.river.ai/v1",
+     "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "routed_provider": "river",
+     "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "attempt": 1,
+     "status": 200,
+     "elapsed_ms": 5534,
+     "finish_reason": "stop",
+     "usage": {
+      "prompt_tokens": 5355,
+      "completion_tokens": 644,
+      "total_tokens": 5999,
+      "prompt_tokens_details": {
+       "cached_tokens": 1536
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 389
+      }
+     },
+     "cost_usd": null,
+     "cost_source": "unknown",
+     "billing_state": "unbounded_unknown",
+     "reserved_usd": 0.0,
+     "provider_error_code": null,
+     "provider_request_id": null,
+     "retryable": false,
+     "retry_after_s": null,
+     "request_id": 15
+    },
+    {
+     "stage": "translate",
+     "lane": "primary",
+     "route_role": "vision",
+     "route_generation": 0,
+     "provider": "river",
+     "provider_base": "https://api.river.ai/v1",
+     "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "routed_provider": "river",
+     "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "attempt": 1,
+     "status": 200,
+     "elapsed_ms": 7151,
+     "finish_reason": "stop",
+     "usage": {
+      "prompt_tokens": 5768,
+      "completion_tokens": 708,
+      "total_tokens": 6476,
+      "prompt_tokens_details": {
+       "cached_tokens": 2048
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 315
+      }
+     },
+     "cost_usd": null,
+     "cost_source": "unknown",
+     "billing_state": "unbounded_unknown",
+     "reserved_usd": 0.0,
+     "provider_error_code": null,
+     "provider_request_id": null,
+     "retryable": false,
+     "retry_after_s": null,
+     "request_id": 16
+    },
+    {
+     "stage": "translate",
+     "lane": "primary",
+     "route_role": "vision",
+     "route_generation": 0,
+     "provider": "river",
+     "provider_base": "https://api.river.ai/v1",
+     "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "routed_provider": "river",
+     "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "attempt": 1,
+     "status": 200,
+     "elapsed_ms": 7551,
+     "finish_reason": "stop",
+     "usage": {
+      "prompt_tokens": 6191,
+      "completion_tokens": 1172,
+      "total_tokens": 7363,
+      "prompt_tokens_details": {
+       "cached_tokens": 2304
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 735
+      }
+     },
+     "cost_usd": null,
+     "cost_source": "unknown",
+     "billing_state": "unbounded_unknown",
+     "reserved_usd": 0.0,
+     "provider_error_code": null,
+     "provider_request_id": null,
+     "retryable": false,
+     "retry_after_s": null,
+     "request_id": 17
+    },
+    {
+     "stage": "translate",
+     "lane": "primary",
+     "route_role": "vision",
+     "route_generation": 0,
+     "provider": "river",
+     "provider_base": "https://api.river.ai/v1",
+     "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "routed_provider": "river",
+     "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "attempt": 1,
+     "status": 200,
+     "elapsed_ms": 44117,
+     "finish_reason": "stop",
+     "usage": {
+      "prompt_tokens": 6708,
+      "completion_tokens": 9117,
+      "total_tokens": 15825,
+      "prompt_tokens_details": {
+       "cached_tokens": 2816
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 8543
+      }
+     },
+     "cost_usd": null,
+     "cost_source": "unknown",
+     "billing_state": "unbounded_unknown",
+     "reserved_usd": 0.0,
+     "provider_error_code": null,
+     "provider_request_id": null,
+     "retryable": false,
+     "retry_after_s": null,
+     "request_id": 18
+    },
+    {
+     "stage": "translate",
+     "lane": "primary",
+     "route_role": "vision",
+     "route_generation": 0,
+     "provider": "river",
+     "provider_base": "https://api.river.ai/v1",
+     "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "routed_provider": "river",
+     "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "attempt": 1,
+     "status": 200,
+     "elapsed_ms": 5093,
+     "finish_reason": "stop",
+     "usage": {
+      "prompt_tokens": 7414,
+      "completion_tokens": 417,
+      "total_tokens": 7831,
+      "prompt_tokens_details": {
+       "cached_tokens": 3328
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 191
+      }
+     },
+     "cost_usd": null,
+     "cost_source": "unknown",
+     "billing_state": "unbounded_unknown",
+     "reserved_usd": 0.0,
+     "provider_error_code": null,
+     "provider_request_id": null,
+     "retryable": false,
+     "retry_after_s": null,
+     "request_id": 19
+    },
+    {
+     "stage": "translate",
+     "lane": "primary",
+     "route_role": "vision",
+     "route_generation": 0,
+     "provider": "river",
+     "provider_base": "https://api.river.ai/v1",
+     "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "routed_provider": "river",
+     "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "attempt": 1,
+     "status": 200,
+     "elapsed_ms": 4868,
+     "finish_reason": "stop",
+     "usage": {
+      "prompt_tokens": 7593,
+      "completion_tokens": 371,
+      "total_tokens": 7964,
+      "prompt_tokens_details": {
+       "cached_tokens": 0
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 197
+      }
+     },
+     "cost_usd": null,
+     "cost_source": "unknown",
+     "billing_state": "unbounded_unknown",
+     "reserved_usd": 0.0,
+     "provider_error_code": null,
+     "provider_request_id": null,
+     "retryable": false,
+     "retry_after_s": null,
+     "request_id": 20
+    },
+    {
+     "stage": "translate",
+     "lane": "primary",
+     "route_role": "vision",
+     "route_generation": 0,
+     "provider": "river",
+     "provider_base": "https://api.river.ai/v1",
+     "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "routed_provider": "river",
+     "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "attempt": 1,
+     "status": 200,
+     "elapsed_ms": 4194,
+     "finish_reason": "stop",
+     "usage": {
+      "prompt_tokens": 7790,
+      "completion_tokens": 252,
+      "total_tokens": 8042,
+      "prompt_tokens_details": {
+       "cached_tokens": 3840
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 142
+      }
+     },
+     "cost_usd": null,
+     "cost_source": "unknown",
+     "billing_state": "unbounded_unknown",
+     "reserved_usd": 0.0,
+     "provider_error_code": null,
+     "provider_request_id": null,
+     "retryable": false,
+     "retry_after_s": null,
+     "request_id": 21
+    },
+    {
+     "stage": "translate",
+     "lane": "primary",
+     "route_role": "vision",
+     "route_generation": 0,
+     "provider": "river",
+     "provider_base": "https://api.river.ai/v1",
+     "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "routed_provider": "river",
+     "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "attempt": 1,
+     "status": 200,
+     "elapsed_ms": 5813,
+     "finish_reason": "stop",
+     "usage": {
+      "prompt_tokens": 8014,
+      "completion_tokens": 545,
+      "total_tokens": 8559,
+      "prompt_tokens_details": {
+       "cached_tokens": 4352
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 327
+      }
+     },
+     "cost_usd": null,
+     "cost_source": "unknown",
+     "billing_state": "unbounded_unknown",
+     "reserved_usd": 0.0,
+     "provider_error_code": null,
+     "provider_request_id": null,
+     "retryable": false,
+     "retry_after_s": null,
+     "request_id": 22
+    },
+    {
+     "stage": "translate",
+     "lane": "primary",
+     "route_role": "vision",
+     "route_generation": 0,
+     "provider": "river",
+     "provider_base": "https://api.river.ai/v1",
+     "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "routed_provider": "river",
+     "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "attempt": 1,
+     "status": 200,
+     "elapsed_ms": 5111,
+     "finish_reason": "stop",
+     "usage": {
+      "prompt_tokens": 8155,
+      "completion_tokens": 464,
+      "total_tokens": 8619,
+      "prompt_tokens_details": {
+       "cached_tokens": 4864
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 228
+      }
+     },
+     "cost_usd": null,
+     "cost_source": "unknown",
+     "billing_state": "unbounded_unknown",
+     "reserved_usd": 0.0,
+     "provider_error_code": null,
+     "provider_request_id": null,
+     "retryable": false,
+     "retry_after_s": null,
+     "request_id": 23
+    },
+    {
+     "stage": "translate",
+     "lane": "primary",
+     "route_role": "vision",
+     "route_generation": 0,
+     "provider": "river",
+     "provider_base": "https://api.river.ai/v1",
+     "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "routed_provider": "river",
+     "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "attempt": 1,
+     "status": 200,
+     "elapsed_ms": 7721,
+     "finish_reason": "stop",
+     "usage": {
+      "prompt_tokens": 8474,
+      "completion_tokens": 1179,
+      "total_tokens": 9653,
+      "prompt_tokens_details": {
+       "cached_tokens": 5120
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 729
+      }
+     },
+     "cost_usd": null,
+     "cost_source": "unknown",
+     "billing_state": "unbounded_unknown",
+     "reserved_usd": 0.0,
+     "provider_error_code": null,
+     "provider_request_id": null,
+     "retryable": false,
+     "retry_after_s": null,
+     "request_id": 24
+    },
+    {
+     "stage": "translate",
+     "lane": "primary",
+     "route_role": "vision",
+     "route_generation": 0,
+     "provider": "river",
+     "provider_base": "https://api.river.ai/v1",
+     "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "routed_provider": "river",
+     "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "attempt": 1,
+     "status": 200,
+     "elapsed_ms": 12037,
+     "finish_reason": "stop",
+     "usage": {
+      "prompt_tokens": 4493,
+      "completion_tokens": 2047,
+      "total_tokens": 6540,
+      "prompt_tokens_details": {
+       "cached_tokens": 0
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 1645
+      }
+     },
+     "cost_usd": null,
+     "cost_source": "unknown",
+     "billing_state": "unbounded_unknown",
+     "reserved_usd": 0.0,
+     "provider_error_code": null,
+     "provider_request_id": null,
+     "retryable": false,
+     "retry_after_s": null,
+     "request_id": 25
+    },
+    {
+     "stage": "translate",
+     "lane": "primary",
+     "route_role": "vision",
+     "route_generation": 0,
+     "provider": "river",
+     "provider_base": "https://api.river.ai/v1",
+     "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "routed_provider": "river",
+     "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "attempt": 1,
+     "status": 200,
+     "elapsed_ms": 7167,
+     "finish_reason": "stop",
+     "usage": {
+      "prompt_tokens": 4975,
+      "completion_tokens": 953,
+      "total_tokens": 5928,
+      "prompt_tokens_details": {
+       "cached_tokens": 512
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 785
+      }
+     },
+     "cost_usd": null,
+     "cost_source": "unknown",
+     "billing_state": "unbounded_unknown",
+     "reserved_usd": 0.0,
+     "provider_error_code": null,
+     "provider_request_id": null,
+     "retryable": false,
+     "retry_after_s": null,
+     "request_id": 26
+    },
+    {
+     "stage": "translate",
+     "lane": "primary",
+     "route_role": "vision",
+     "route_generation": 0,
+     "provider": "river",
+     "provider_base": "https://api.river.ai/v1",
+     "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "routed_provider": "river",
+     "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "attempt": 1,
+     "status": 200,
+     "elapsed_ms": 8740,
+     "finish_reason": "stop",
+     "usage": {
+      "prompt_tokens": 5012,
+      "completion_tokens": 660,
+      "total_tokens": 5672,
+      "prompt_tokens_details": {
+       "cached_tokens": 1536
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 403
+      }
+     },
+     "cost_usd": null,
+     "cost_source": "unknown",
+     "billing_state": "unbounded_unknown",
+     "reserved_usd": 0.0,
+     "provider_error_code": null,
+     "provider_request_id": null,
+     "retryable": false,
+     "retry_after_s": null,
+     "request_id": 27
+    },
+    {
+     "stage": "translate",
+     "lane": "primary",
+     "route_role": "vision",
+     "route_generation": 0,
+     "provider": "river",
+     "provider_base": "https://api.river.ai/v1",
+     "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "routed_provider": "river",
+     "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "attempt": 1,
+     "status": 200,
+     "elapsed_ms": 5274,
+     "finish_reason": "stop",
+     "usage": {
+      "prompt_tokens": 5610,
+      "completion_tokens": 499,
+      "total_tokens": 6109,
+      "prompt_tokens_details": {
+       "cached_tokens": 2048
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 270
+      }
+     },
+     "cost_usd": null,
+     "cost_source": "unknown",
+     "billing_state": "unbounded_unknown",
+     "reserved_usd": 0.0,
+     "provider_error_code": null,
+     "provider_request_id": null,
+     "retryable": false,
+     "retry_after_s": null,
+     "request_id": 28
+    },
+    {
+     "stage": "translate",
+     "lane": "primary",
+     "route_role": "vision",
+     "route_generation": 0,
+     "provider": "river",
+     "provider_base": "https://api.river.ai/v1",
+     "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "routed_provider": "river",
+     "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "attempt": 1,
+     "status": 200,
+     "elapsed_ms": 8854,
+     "finish_reason": "stop",
+     "usage": {
+      "prompt_tokens": 5700,
+      "completion_tokens": 1546,
+      "total_tokens": 7246,
+      "prompt_tokens_details": {
+       "cached_tokens": 2048
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 1250
+      }
+     },
+     "cost_usd": null,
+     "cost_source": "unknown",
+     "billing_state": "unbounded_unknown",
+     "reserved_usd": 0.0,
+     "provider_error_code": null,
+     "provider_request_id": null,
+     "retryable": false,
+     "retry_after_s": null,
+     "request_id": 29
+    },
+    {
+     "stage": "translate",
+     "lane": "primary",
+     "route_role": "vision",
+     "route_generation": 0,
+     "provider": "river",
+     "provider_base": "https://api.river.ai/v1",
+     "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "routed_provider": "river",
+     "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "attempt": 1,
+     "status": 200,
+     "elapsed_ms": 2399,
+     "finish_reason": "stop",
+     "usage": {
+      "prompt_tokens": 3777,
+      "completion_tokens": 153,
+      "total_tokens": 3930,
+      "prompt_tokens_details": {
+       "cached_tokens": 0
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 43
+      }
+     },
+     "cost_usd": null,
+     "cost_source": "unknown",
+     "billing_state": "unbounded_unknown",
+     "reserved_usd": 0.0,
+     "provider_error_code": null,
+     "provider_request_id": null,
+     "retryable": false,
+     "retry_after_s": null,
+     "request_id": 30
+    },
+    {
+     "stage": "translate",
+     "lane": "primary",
+     "route_role": "text",
+     "route_generation": 0,
+     "provider": "river",
+     "provider_base": "https://api.river.ai/v1",
+     "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "routed_provider": "river",
+     "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "attempt": 1,
+     "status": 200,
+     "elapsed_ms": 20937,
+     "finish_reason": "stop",
+     "usage": {
+      "prompt_tokens": 3251,
+      "completion_tokens": 5057,
+      "total_tokens": 8308,
+      "prompt_tokens_details": {
+       "cached_tokens": 0
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 3919
+      }
+     },
+     "cost_usd": null,
+     "cost_source": "unknown",
+     "billing_state": "unbounded_unknown",
+     "reserved_usd": 0.0,
+     "provider_error_code": null,
+     "provider_request_id": null,
+     "retryable": false,
+     "retry_after_s": null,
+     "request_id": 31
+    },
+    {
+     "stage": "translate",
+     "lane": "primary",
+     "route_role": "text",
+     "route_generation": 0,
+     "provider": "river",
+     "provider_base": "https://api.river.ai/v1",
+     "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "routed_provider": "river",
+     "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "attempt": 1,
+     "status": 200,
+     "elapsed_ms": 2255,
+     "finish_reason": "stop",
+     "usage": {
+      "prompt_tokens": 3322,
+      "completion_tokens": 159,
+      "total_tokens": 3481,
+      "prompt_tokens_details": {
+       "cached_tokens": 3072
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 118
+      }
+     },
+     "cost_usd": null,
+     "cost_source": "unknown",
+     "billing_state": "unbounded_unknown",
+     "reserved_usd": 0.0,
+     "provider_error_code": null,
+     "provider_request_id": null,
+     "retryable": false,
+     "retry_after_s": null,
+     "request_id": 32
+    },
+    {
+     "stage": "translate",
+     "lane": "primary",
+     "route_role": "text",
+     "route_generation": 0,
+     "provider": "river",
+     "provider_base": "https://api.river.ai/v1",
+     "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "routed_provider": "river",
+     "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "attempt": 1,
+     "status": 200,
+     "elapsed_ms": 10326,
+     "finish_reason": "stop",
+     "usage": {
+      "prompt_tokens": 6508,
+      "completion_tokens": 2504,
+      "total_tokens": 9012,
+      "prompt_tokens_details": {
+       "cached_tokens": 3072
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 1294
+      }
+     },
+     "cost_usd": null,
+     "cost_source": "unknown",
+     "billing_state": "unbounded_unknown",
+     "reserved_usd": 0.0,
+     "provider_error_code": null,
+     "provider_request_id": null,
+     "retryable": false,
+     "retry_after_s": null,
+     "request_id": 33
+    },
+    {
+     "stage": "translate",
+     "lane": "primary",
+     "route_role": "text",
+     "route_generation": 0,
+     "provider": "river",
+     "provider_base": "https://api.river.ai/v1",
+     "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "routed_provider": "river",
+     "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "attempt": 1,
+     "status": 200,
+     "elapsed_ms": 6594,
+     "finish_reason": "stop",
+     "usage": {
+      "prompt_tokens": 9602,
+      "completion_tokens": 1440,
+      "total_tokens": 11042,
+      "prompt_tokens_details": {
+       "cached_tokens": 6400
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 15
+      }
+     },
+     "cost_usd": null,
+     "cost_source": "unknown",
+     "billing_state": "unbounded_unknown",
+     "reserved_usd": 0.0,
+     "provider_error_code": null,
+     "provider_request_id": null,
+     "retryable": false,
+     "retry_after_s": null,
+     "request_id": 34
+    },
+    {
+     "stage": "translate",
+     "lane": "primary",
+     "route_role": "text",
+     "route_generation": 0,
+     "provider": "river",
+     "provider_base": "https://api.river.ai/v1",
+     "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "routed_provider": "river",
+     "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "attempt": 1,
+     "status": 200,
+     "elapsed_ms": 10009,
+     "finish_reason": "stop",
+     "usage": {
+      "prompt_tokens": 12771,
+      "completion_tokens": 2459,
+      "total_tokens": 15230,
+      "prompt_tokens_details": {
+       "cached_tokens": 9472
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 894
+      }
+     },
+     "cost_usd": null,
+     "cost_source": "unknown",
+     "billing_state": "unbounded_unknown",
+     "reserved_usd": 0.0,
+     "provider_error_code": null,
+     "provider_request_id": null,
+     "retryable": false,
+     "retry_after_s": null,
+     "request_id": 35
+    },
+    {
+     "stage": "translate",
+     "lane": "primary",
+     "route_role": "text",
+     "route_generation": 0,
+     "provider": "river",
+     "provider_base": "https://api.river.ai/v1",
+     "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "routed_provider": "river",
+     "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "attempt": 1,
+     "status": 200,
+     "elapsed_ms": 7873,
+     "finish_reason": "stop",
+     "usage": {
+      "prompt_tokens": 16025,
+      "completion_tokens": 1723,
+      "total_tokens": 17748,
+      "prompt_tokens_details": {
+       "cached_tokens": 12544
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 203
+      }
+     },
+     "cost_usd": null,
+     "cost_source": "unknown",
+     "billing_state": "unbounded_unknown",
+     "reserved_usd": 0.0,
+     "provider_error_code": null,
+     "provider_request_id": null,
+     "retryable": false,
+     "retry_after_s": null,
+     "request_id": 36
+    },
+    {
+     "stage": "translate",
+     "lane": "primary",
+     "route_role": "text",
+     "route_generation": 0,
+     "provider": "river",
+     "provider_base": "https://api.river.ai/v1",
+     "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "routed_provider": "river",
+     "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "attempt": 1,
+     "status": 200,
+     "elapsed_ms": 9004,
+     "finish_reason": "stop",
+     "usage": {
+      "prompt_tokens": 19296,
+      "completion_tokens": 2219,
+      "total_tokens": 21515,
+      "prompt_tokens_details": {
+       "cached_tokens": 15872
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 576
+      }
+     },
+     "cost_usd": null,
+     "cost_source": "unknown",
+     "billing_state": "unbounded_unknown",
+     "reserved_usd": 0.0,
+     "provider_error_code": null,
+     "provider_request_id": null,
+     "retryable": false,
+     "retry_after_s": null,
+     "request_id": 37
+    },
+    {
+     "stage": "translate",
+     "lane": "primary",
+     "route_role": "text",
+     "route_generation": 0,
+     "provider": "river",
+     "provider_base": "https://api.river.ai/v1",
+     "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "routed_provider": "river",
+     "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "attempt": 1,
+     "status": 200,
+     "elapsed_ms": 4228,
+     "finish_reason": "stop",
+     "usage": {
+      "prompt_tokens": 21154,
+      "completion_tokens": 967,
+      "total_tokens": 22121,
+      "prompt_tokens_details": {
+       "cached_tokens": 19200
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 25
+      }
+     },
+     "cost_usd": null,
+     "cost_source": "unknown",
+     "billing_state": "unbounded_unknown",
+     "reserved_usd": 0.0,
+     "provider_error_code": null,
+     "provider_request_id": null,
+     "retryable": false,
+     "retry_after_s": null,
+     "request_id": 38
+    }
+   ],
+   "limits": {
+    "budget_usd": 0.3,
+    "total": 122,
+    "tracks_cost": false,
+    "enforce_budget": false,
+    "recovery_total": 176
+   },
+   "carried_over_requests": 0,
+   "lane_requests": {
+    "primary": 38,
+    "recovery": 0
+   },
+   "denied_requests": {},
+   "admitted_requests": 38,
+   "remaining_requests": 84,
+   "remaining_recovery_requests": 176,
+   "closed": true
+  },
+  "review_sheets": 0,
+  "review_strategy": "local_mask_and_ctd",
+  "series_memory_deferred": "Chưa học bộ nhớ truyện: 39 blocker editorial và 6 lỗi layout; 0 lát chưa kiểm tra coverage, 0 lát chưa phục hồi xong.",
+  "chapter_budget_exceeded": false,
+  "budget_warning": false,
+  "qc_error_count": 1,
+  "render_error_count": 0,
+  "chapter_local_qc_pending": [
+   3,
+   4,
+   8,
+   9,
+   19,
+   26,
+   28,
+   35,
+   36,
+   37,
+   49,
+   54,
+   60,
+   63,
+   66,
+   70,
+   80,
+   81,
+   84,
+   86
+  ],
+  "chapter_recovery_pending": [],
+  "chapter_requests_remaining": 84,
+  "chapter_requests_used": 38,
+  "chapter_unchecked_slices": [],
+  "manifest": "data/processed/ef282f25/manifest.json",
+  "review_checkpoint": {
+   "hits": 0,
+   "misses": 20,
+   "saved": 20
+  },
+  "render_checkpoint": {
+   "hits": 0,
+   "adopted": 0,
+   "misses": 88,
+   "saved": 88
+  },
+  "blocker_ledger": [
+   {
+    "page_index": 2,
+    "object_id": null,
+    "box_id": null,
+    "root_kind": "local_qc_pending",
+    "kinds": [
+     "local_qc_pending"
+    ],
+    "sources": [
+     "local_qc"
+    ],
+    "reasons": [],
+    "object_ids": [],
+    "severity": "queue"
+   },
+   {
+    "page_index": 3,
+    "object_id": null,
+    "box_id": null,
+    "root_kind": "local_qc_pending",
+    "kinds": [
+     "local_qc_pending"
+    ],
+    "sources": [
+     "local_qc"
+    ],
+    "reasons": [],
+    "object_ids": [],
+    "severity": "queue"
+   },
+   {
+    "page_index": 3,
+    "object_id": "text_b5409cfd54204a57",
+    "box_id": null,
+    "root_kind": "translation_language",
+    "kinds": [
+     "translation_language"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "translation failed target-language validation (re-derived)"
+    ],
+    "object_ids": [
+     "text_b5409cfd54204a57"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 4,
+    "object_id": "text_192aab162f7c4ba2",
+    "box_id": null,
+    "root_kind": "translation_language",
+    "kinds": [
+     "translation_language"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "translation failed target-language validation (re-derived)"
+    ],
+    "object_ids": [
+     "text_192aab162f7c4ba2"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 7,
+    "object_id": null,
+    "box_id": null,
+    "root_kind": "local_qc_pending",
+    "kinds": [
+     "local_qc_pending"
+    ],
+    "sources": [
+     "local_qc"
+    ],
+    "reasons": [],
+    "object_ids": [],
+    "severity": "queue"
+   },
+   {
+    "page_index": 7,
+    "object_id": "text_7078267b8be44977",
+    "box_id": "box_7078267b8be44977",
+    "root_kind": "retained_ink",
+    "kinds": [
+     "post_inpaint_text_residue",
+     "retained_source_ink"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "retained source ink remains unresolved after clean",
+     "retained source ink under rendered translation"
+    ],
+    "object_ids": [
+     "text_7078267b8be44977"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 7,
+    "object_id": "text_24a95612fcc94373",
+    "box_id": null,
+    "root_kind": "seam_mirror_unaccounted",
+    "kinds": [
+     "seam_mirror_unaccounted"
+    ],
+    "sources": [
+     "editorial"
+    ],
+    "reasons": [
+     "skipped seam mirror is not traceable: seam mirror owner is itself inactive"
+    ],
+    "object_ids": [
+     "text_24a95612fcc94373"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 8,
+    "object_id": null,
+    "box_id": null,
+    "root_kind": "local_qc_pending",
+    "kinds": [
+     "local_qc_pending"
+    ],
+    "sources": [
+     "local_qc"
+    ],
+    "reasons": [],
+    "object_ids": [],
+    "severity": "queue"
+   },
+   {
+    "page_index": 8,
+    "object_id": "text_7b426fdc2d2040cc",
+    "box_id": "box_7b426fdc2d2040cc",
+    "root_kind": "retained_ink",
+    "kinds": [
+     "post_inpaint_text_residue",
+     "retained_source_ink"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "retained source ink remains unresolved after clean",
+     "retained source ink under rendered translation"
+    ],
+    "object_ids": [
+     "text_7b426fdc2d2040cc"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 8,
+    "object_id": "text_d60ef88fd5844820",
+    "box_id": "box_d60ef88fd5844820",
+    "root_kind": "retained_ink",
+    "kinds": [
+     "post_inpaint_text_residue",
+     "retained_source_ink"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "retained source ink remains unresolved after clean",
+     "retained source ink under rendered translation"
+    ],
+    "object_ids": [
+     "text_d60ef88fd5844820"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 18,
+    "object_id": null,
+    "box_id": null,
+    "root_kind": "local_qc_pending",
+    "kinds": [
+     "local_qc_pending"
+    ],
+    "sources": [
+     "local_qc"
+    ],
+    "reasons": [],
+    "object_ids": [],
+    "severity": "queue"
+   },
+   {
+    "page_index": 18,
+    "object_id": "text_b90fdeb307d94b23",
+    "box_id": "box_b90fdeb307d94b23",
+    "root_kind": "retained_ink",
+    "kinds": [
+     "post_inpaint_text_residue",
+     "retained_source_ink"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "retained source ink remains unresolved after clean",
+     "retained source ink under rendered translation"
+    ],
+    "object_ids": [
+     "text_b90fdeb307d94b23"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 18,
+    "object_id": "text_ddd8f1fc789648df",
+    "box_id": "box_ddd8f1fc789648df",
+    "root_kind": "retained_ink",
+    "kinds": [
+     "post_inpaint_text_residue",
+     "retained_source_ink"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "retained source ink remains unresolved after clean",
+     "retained source ink under rendered translation"
+    ],
+    "object_ids": [
+     "text_ddd8f1fc789648df"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 25,
+    "object_id": null,
+    "box_id": null,
+    "root_kind": "local_qc_pending",
+    "kinds": [
+     "local_qc_pending"
+    ],
+    "sources": [
+     "local_qc"
+    ],
+    "reasons": [],
+    "object_ids": [],
+    "severity": "queue"
+   },
+   {
+    "page_index": 25,
+    "object_id": "text_340f7ac904164cb1",
+    "box_id": "box_340f7ac904164cb1",
+    "root_kind": "retained_ink",
+    "kinds": [
+     "post_inpaint_text_residue",
+     "retained_source_ink"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "retained source ink remains unresolved after clean",
+     "retained source ink under rendered translation"
+    ],
+    "object_ids": [
+     "text_340f7ac904164cb1"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 27,
+    "object_id": null,
+    "box_id": null,
+    "root_kind": "local_qc_pending",
+    "kinds": [
+     "local_qc_pending"
+    ],
+    "sources": [
+     "local_qc"
+    ],
+    "reasons": [],
+    "object_ids": [],
+    "severity": "queue"
+   },
+   {
+    "page_index": 27,
+    "object_id": "text_067dba04cde24380",
+    "box_id": "box_067dba04cde24380",
+    "root_kind": "retained_ink",
+    "kinds": [
+     "post_inpaint_text_residue",
+     "retained_source_ink"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "retained source ink remains unresolved after clean",
+     "retained source ink under rendered translation"
+    ],
+    "object_ids": [
+     "text_067dba04cde24380"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 34,
+    "object_id": null,
+    "box_id": null,
+    "root_kind": "local_qc_pending",
+    "kinds": [
+     "local_qc_pending"
+    ],
+    "sources": [
+     "local_qc"
+    ],
+    "reasons": [],
+    "object_ids": [],
+    "severity": "queue"
+   },
+   {
+    "page_index": 34,
+    "object_id": "text_0247af4614f7432f",
+    "box_id": "box_0247af4614f7432f",
+    "root_kind": "retained_ink",
+    "kinds": [
+     "post_inpaint_text_residue",
+     "retained_source_ink"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "retained source ink remains unresolved after clean",
+     "retained source ink under rendered translation"
+    ],
+    "object_ids": [
+     "text_0247af4614f7432f"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 35,
+    "object_id": null,
+    "box_id": null,
+    "root_kind": "local_qc_pending",
+    "kinds": [
+     "local_qc_pending"
+    ],
+    "sources": [
+     "local_qc"
+    ],
+    "reasons": [],
+    "object_ids": [],
+    "severity": "queue"
+   },
+   {
+    "page_index": 35,
+    "object_id": "text_321466133fad435d",
+    "box_id": null,
+    "root_kind": "missing_translation",
+    "kinds": [
+     "untranslated_object",
+     "dialogue_missing_translation"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "text object was never translated (e.g. the slice ran out of budget); translate it or set a reviewed disposition before export",
+     "bubble dialogue has source text/ink but empty translation (I-T3)"
+    ],
+    "object_ids": [
+     "text_321466133fad435d"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 35,
+    "object_id": null,
+    "box_id": null,
+    "root_kind": "page_not_processed",
+    "kinds": [
+     "process_required"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "page_not_processed"
+    ],
+    "object_ids": [],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 36,
+    "object_id": null,
+    "box_id": null,
+    "root_kind": "local_qc_pending",
+    "kinds": [
+     "local_qc_pending"
+    ],
+    "sources": [
+     "local_qc"
+    ],
+    "reasons": [],
+    "object_ids": [],
+    "severity": "queue"
+   },
+   {
+    "page_index": 38,
+    "object_id": "text_2706a3057124443a",
+    "box_id": null,
+    "root_kind": "missing_translation",
+    "kinds": [
+     "untranslated_object"
+    ],
+    "sources": [
+     "editorial"
+    ],
+    "reasons": [
+     "text object was never translated (e.g. the slice ran out of budget); translate it or set a reviewed disposition before export"
+    ],
+    "object_ids": [
+     "text_2706a3057124443a"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 38,
+    "object_id": "text_a9de6a41b4654c92",
+    "box_id": null,
+    "root_kind": "missing_translation",
+    "kinds": [
+     "untranslated_object"
+    ],
+    "sources": [
+     "editorial"
+    ],
+    "reasons": [
+     "text object was never translated (e.g. the slice ran out of budget); translate it or set a reviewed disposition before export"
+    ],
+    "object_ids": [
+     "text_a9de6a41b4654c92"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 39,
+    "object_id": "text_2b7bc5cf67f24630",
+    "box_id": null,
+    "root_kind": "missing_translation",
+    "kinds": [
+     "untranslated_object"
+    ],
+    "sources": [
+     "editorial"
+    ],
+    "reasons": [
+     "text object was never translated (e.g. the slice ran out of budget); translate it or set a reviewed disposition before export"
+    ],
+    "object_ids": [
+     "text_2b7bc5cf67f24630"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 43,
+    "object_id": "text_b6653129048a4e69",
+    "box_id": null,
+    "root_kind": "render_fit",
+    "kinds": [
+     "render_fit",
+     "low_render_contrast"
+    ],
+    "sources": [
+     "finish",
+     "layout"
+    ],
+    "reasons": [
+     "low_render_contrast",
+     "Chữ kết xuất có độ tương phản quá thấp so với nền, cần kiểm tra màu chữ hoặc nền."
+    ],
+    "object_ids": [
+     "text_b6653129048a4e69"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 45,
+    "object_id": "text_06ca29cc42f44d43",
+    "box_id": null,
+    "root_kind": "missing_translation",
+    "kinds": [
+     "untranslated_object"
+    ],
+    "sources": [
+     "editorial"
+    ],
+    "reasons": [
+     "text object was never translated (e.g. the slice ran out of budget); translate it or set a reviewed disposition before export"
+    ],
+    "object_ids": [
+     "text_06ca29cc42f44d43"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 46,
+    "object_id": "text_581f70cc01914a13",
+    "box_id": null,
+    "root_kind": "missing_translation",
+    "kinds": [
+     "untranslated_object",
+     "dialogue_missing_translation"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "text object was never translated (e.g. the slice ran out of budget); translate it or set a reviewed disposition before export",
+     "bubble dialogue has source text/ink but empty translation (I-T3)"
+    ],
+    "object_ids": [
+     "text_581f70cc01914a13"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 46,
+    "object_id": "text_ae267815ba2846e2",
+    "box_id": null,
+    "root_kind": "missing_translation",
+    "kinds": [
+     "untranslated_object",
+     "dialogue_missing_translation"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "text object was never translated (e.g. the slice ran out of budget); translate it or set a reviewed disposition before export",
+     "bubble dialogue has source text/ink but empty translation (I-T3)"
+    ],
+    "object_ids": [
+     "text_ae267815ba2846e2"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 46,
+    "object_id": "text_c68f1e066c204d5c",
+    "box_id": null,
+    "root_kind": "missing_translation",
+    "kinds": [
+     "untranslated_object"
+    ],
+    "sources": [
+     "editorial"
+    ],
+    "reasons": [
+     "text object was never translated (e.g. the slice ran out of budget); translate it or set a reviewed disposition before export"
+    ],
+    "object_ids": [
+     "text_c68f1e066c204d5c"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 48,
+    "object_id": null,
+    "box_id": null,
+    "root_kind": "local_qc_pending",
+    "kinds": [
+     "local_qc_pending"
+    ],
+    "sources": [
+     "local_qc"
+    ],
+    "reasons": [],
+    "object_ids": [],
+    "severity": "queue"
+   },
+   {
+    "page_index": 48,
+    "object_id": "text_c488cdc1098a4a21",
+    "box_id": "box_c488cdc1098a4a21",
+    "root_kind": "retained_ink",
+    "kinds": [
+     "post_inpaint_text_residue",
+     "retained_source_ink"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "retained source ink remains unresolved after clean",
+     "retained source ink under rendered translation"
+    ],
+    "object_ids": [
+     "text_c488cdc1098a4a21"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 49,
+    "object_id": "text_87eed4df0d754e34",
+    "box_id": null,
+    "root_kind": "title_policy_pending",
+    "kinds": [
+     "title_policy_pending"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "readable chapter title kept as source art pending a lettering policy decision (B3a)"
+    ],
+    "object_ids": [
+     "text_87eed4df0d754e34"
+    ],
+    "severity": "policy_pending"
+   },
+   {
+    "page_index": 53,
+    "object_id": null,
+    "box_id": null,
+    "root_kind": "local_qc_pending",
+    "kinds": [
+     "local_qc_pending"
+    ],
+    "sources": [
+     "local_qc"
+    ],
+    "reasons": [],
+    "object_ids": [],
+    "severity": "queue"
+   },
+   {
+    "page_index": 53,
+    "object_id": "text_0e8c5df917c44219",
+    "box_id": null,
+    "root_kind": "missing_translation",
+    "kinds": [
+     "untranslated_object"
+    ],
+    "sources": [
+     "editorial"
+    ],
+    "reasons": [
+     "text object was never translated (e.g. the slice ran out of budget); translate it or set a reviewed disposition before export"
+    ],
+    "object_ids": [
+     "text_0e8c5df917c44219"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 53,
+    "object_id": "text_550a603366374204",
+    "box_id": null,
+    "root_kind": "missing_translation",
+    "kinds": [
+     "untranslated_object"
+    ],
+    "sources": [
+     "editorial"
+    ],
+    "reasons": [
+     "text object was never translated (e.g. the slice ran out of budget); translate it or set a reviewed disposition before export"
+    ],
+    "object_ids": [
+     "text_550a603366374204"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 53,
+    "object_id": "text_64707cd0ee184009",
+    "box_id": null,
+    "root_kind": "missing_translation",
+    "kinds": [
+     "untranslated_object"
+    ],
+    "sources": [
+     "editorial"
+    ],
+    "reasons": [
+     "text object was never translated (e.g. the slice ran out of budget); translate it or set a reviewed disposition before export"
+    ],
+    "object_ids": [
+     "text_64707cd0ee184009"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 53,
+    "object_id": "text_731dc922ee434d82",
+    "box_id": null,
+    "root_kind": "missing_translation",
+    "kinds": [
+     "untranslated_object",
+     "dialogue_missing_translation"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "text object was never translated (e.g. the slice ran out of budget); translate it or set a reviewed disposition before export",
+     "bubble dialogue has source text/ink but empty translation (I-T3)"
+    ],
+    "object_ids": [
+     "text_731dc922ee434d82"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 53,
+    "object_id": "text_9b409397253b4ca5",
+    "box_id": null,
+    "root_kind": "missing_translation",
+    "kinds": [
+     "untranslated_object"
+    ],
+    "sources": [
+     "editorial"
+    ],
+    "reasons": [
+     "text object was never translated (e.g. the slice ran out of budget); translate it or set a reviewed disposition before export"
+    ],
+    "object_ids": [
+     "text_9b409397253b4ca5"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 53,
+    "object_id": "text_ea50155c9df04f3b",
+    "box_id": null,
+    "root_kind": "missing_translation",
+    "kinds": [
+     "untranslated_object"
+    ],
+    "sources": [
+     "editorial"
+    ],
+    "reasons": [
+     "text object was never translated (e.g. the slice ran out of budget); translate it or set a reviewed disposition before export"
+    ],
+    "object_ids": [
+     "text_ea50155c9df04f3b"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 53,
+    "object_id": "text_bfff80f573b04100",
+    "box_id": null,
+    "root_kind": "preserve_conflict",
+    "kinds": [
+     "preserve_conflict"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "speech_object_inside_preserve_region"
+    ],
+    "object_ids": [
+     "text_bfff80f573b04100"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 53,
+    "object_id": "text_dddd314236e84fbb",
+    "box_id": null,
+    "root_kind": "preserve_conflict",
+    "kinds": [
+     "preserve_conflict"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "speech_object_inside_preserve_region"
+    ],
+    "object_ids": [
+     "text_dddd314236e84fbb"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 53,
+    "object_id": "text_241f7ddfe61443a2",
+    "box_id": null,
+    "root_kind": "render_fit",
+    "kinds": [
+     "render_fit",
+     "uncleaned_source_box"
+    ],
+    "sources": [
+     "finish",
+     "layout"
+    ],
+    "reasons": [
+     "uncleaned_source_box",
+     "Vùng chữ gốc chưa được tẩy sạch nên tạm bỏ qua kết xuất đè, cần tẩy lại hoặc giữ ảnh gốc."
+    ],
+    "object_ids": [
+     "text_241f7ddfe61443a2"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 53,
+    "object_id": "text_fd21a37d35cb4abb",
+    "box_id": "box_fd21a37d35cb4abb",
+    "root_kind": "retained_ink",
+    "kinds": [
+     "post_inpaint_text_residue",
+     "retained_source_ink"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "retained source ink remains unresolved after clean",
+     "retained source ink under rendered translation"
+    ],
+    "object_ids": [
+     "text_fd21a37d35cb4abb"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 59,
+    "object_id": null,
+    "box_id": null,
+    "root_kind": "local_qc_pending",
+    "kinds": [
+     "local_qc_pending"
+    ],
+    "sources": [
+     "local_qc"
+    ],
+    "reasons": [],
+    "object_ids": [],
+    "severity": "queue"
+   },
+   {
+    "page_index": 59,
+    "object_id": "text_d38fefa2e81341d8",
+    "box_id": "box_d38fefa2e81341d8",
+    "root_kind": "retained_ink",
+    "kinds": [
+     "post_inpaint_text_residue",
+     "retained_source_ink"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "retained source ink remains unresolved after clean",
+     "retained source ink under rendered translation"
+    ],
+    "object_ids": [
+     "text_d38fefa2e81341d8"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 60,
+    "object_id": "text_42d30a70d8d34749",
+    "box_id": null,
+    "root_kind": "missing_translation",
+    "kinds": [
+     "untranslated_object"
+    ],
+    "sources": [
+     "editorial"
+    ],
+    "reasons": [
+     "text object was never translated (e.g. the slice ran out of budget); translate it or set a reviewed disposition before export"
+    ],
+    "object_ids": [
+     "text_42d30a70d8d34749"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 61,
+    "object_id": "text_bf427fffcac74f90",
+    "box_id": null,
+    "root_kind": "render_fit",
+    "kinds": [
+     "render_fit",
+     "low_render_contrast"
+    ],
+    "sources": [
+     "finish",
+     "layout"
+    ],
+    "reasons": [
+     "low_render_contrast",
+     "Chữ kết xuất có độ tương phản quá thấp so với nền, cần kiểm tra màu chữ hoặc nền."
+    ],
+    "object_ids": [
+     "text_bf427fffcac74f90"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 62,
+    "object_id": null,
+    "box_id": null,
+    "root_kind": "local_qc_pending",
+    "kinds": [
+     "local_qc_pending"
+    ],
+    "sources": [
+     "local_qc"
+    ],
+    "reasons": [],
+    "object_ids": [],
+    "severity": "queue"
+   },
+   {
+    "page_index": 62,
+    "object_id": "text_51696422eaba495b",
+    "box_id": "box_51696422eaba495b",
+    "root_kind": "retained_ink",
+    "kinds": [
+     "post_inpaint_text_residue",
+     "retained_source_ink"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "retained source ink remains unresolved after clean",
+     "retained source ink under rendered translation"
+    ],
+    "object_ids": [
+     "text_51696422eaba495b"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 63,
+    "object_id": "text_43b911401efa4918",
+    "box_id": null,
+    "root_kind": "missing_translation",
+    "kinds": [
+     "untranslated_object"
+    ],
+    "sources": [
+     "editorial"
+    ],
+    "reasons": [
+     "text object was never translated (e.g. the slice ran out of budget); translate it or set a reviewed disposition before export"
+    ],
+    "object_ids": [
+     "text_43b911401efa4918"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 64,
+    "object_id": "text_60466035ab164bd2",
+    "box_id": null,
+    "root_kind": "missing_translation",
+    "kinds": [
+     "untranslated_object"
+    ],
+    "sources": [
+     "editorial"
+    ],
+    "reasons": [
+     "text object was never translated (e.g. the slice ran out of budget); translate it or set a reviewed disposition before export"
+    ],
+    "object_ids": [
+     "text_60466035ab164bd2"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 64,
+    "object_id": "text_87f6c7fbb6e14736",
+    "box_id": null,
+    "root_kind": "missing_translation",
+    "kinds": [
+     "untranslated_object"
+    ],
+    "sources": [
+     "editorial"
+    ],
+    "reasons": [
+     "text object was never translated (e.g. the slice ran out of budget); translate it or set a reviewed disposition before export"
+    ],
+    "object_ids": [
+     "text_87f6c7fbb6e14736"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 64,
+    "object_id": "text_bbde3c4c34c047e5",
+    "box_id": null,
+    "root_kind": "missing_translation",
+    "kinds": [
+     "untranslated_object"
+    ],
+    "sources": [
+     "editorial"
+    ],
+    "reasons": [
+     "text object was never translated (e.g. the slice ran out of budget); translate it or set a reviewed disposition before export"
+    ],
+    "object_ids": [
+     "text_bbde3c4c34c047e5"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 65,
+    "object_id": null,
+    "box_id": null,
+    "root_kind": "local_qc_pending",
+    "kinds": [
+     "local_qc_pending"
+    ],
+    "sources": [
+     "local_qc"
+    ],
+    "reasons": [],
+    "object_ids": [],
+    "severity": "queue"
+   },
+   {
+    "page_index": 69,
+    "object_id": null,
+    "box_id": null,
+    "root_kind": "local_qc_pending",
+    "kinds": [
+     "local_qc_pending"
+    ],
+    "sources": [
+     "local_qc"
+    ],
+    "reasons": [],
+    "object_ids": [],
+    "severity": "queue"
+   },
+   {
+    "page_index": 69,
+    "object_id": "text_111e0e06dbf74ec0",
+    "box_id": "box_111e0e06dbf74ec0",
+    "root_kind": "retained_ink",
+    "kinds": [
+     "post_inpaint_text_residue",
+     "retained_source_ink"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "retained source ink remains unresolved after clean",
+     "retained source ink under rendered translation"
+    ],
+    "object_ids": [
+     "text_111e0e06dbf74ec0"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 75,
+    "object_id": "text_73d7d326576749e3",
+    "box_id": null,
+    "root_kind": "missing_translation",
+    "kinds": [
+     "untranslated_object",
+     "dialogue_missing_translation"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "text object was never translated (e.g. the slice ran out of budget); translate it or set a reviewed disposition before export",
+     "bubble dialogue has source text/ink but empty translation (I-T3)"
+    ],
+    "object_ids": [
+     "text_73d7d326576749e3"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 79,
+    "object_id": null,
+    "box_id": null,
+    "root_kind": "local_qc_pending",
+    "kinds": [
+     "local_qc_pending"
+    ],
+    "sources": [
+     "local_qc"
+    ],
+    "reasons": [],
+    "object_ids": [],
+    "severity": "queue"
+   },
+   {
+    "page_index": 79,
+    "object_id": "text_b0bf327820af43e6",
+    "box_id": null,
+    "root_kind": "render_fit",
+    "kinds": [
+     "render_fit",
+     "uncleaned_source_box"
+    ],
+    "sources": [
+     "finish",
+     "layout"
+    ],
+    "reasons": [
+     "uncleaned_source_box",
+     "Vùng chữ gốc chưa được tẩy sạch nên tạm bỏ qua kết xuất đè, cần tẩy lại hoặc giữ ảnh gốc."
+    ],
+    "object_ids": [
+     "text_b0bf327820af43e6"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 79,
+    "object_id": "text_b0bf327820af43e6",
+    "box_id": "box_b0bf327820af43e6",
+    "root_kind": "retained_ink",
+    "kinds": [
+     "post_inpaint_text_residue",
+     "retained_source_ink"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "retained source ink remains unresolved after clean",
+     "retained source ink under rendered translation"
+    ],
+    "object_ids": [
+     "text_b0bf327820af43e6"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 80,
+    "object_id": null,
+    "box_id": null,
+    "root_kind": "local_qc_pending",
+    "kinds": [
+     "local_qc_pending"
+    ],
+    "sources": [
+     "local_qc"
+    ],
+    "reasons": [],
+    "object_ids": [],
+    "severity": "queue"
+   },
+   {
+    "page_index": 80,
+    "object_id": "text_651830131a0249be",
+    "box_id": null,
+    "root_kind": "render_fit",
+    "kinds": [
+     "render_fit",
+     "uncleaned_source_box"
+    ],
+    "sources": [
+     "finish",
+     "layout"
+    ],
+    "reasons": [
+     "uncleaned_source_box",
+     "Vùng chữ gốc chưa được tẩy sạch nên tạm bỏ qua kết xuất đè, cần tẩy lại hoặc giữ ảnh gốc."
+    ],
+    "object_ids": [
+     "text_651830131a0249be"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 80,
+    "object_id": "text_e416f4b53e6d4144",
+    "box_id": null,
+    "root_kind": "render_fit",
+    "kinds": [
+     "render_fit",
+     "low_render_contrast"
+    ],
+    "sources": [
+     "finish",
+     "layout"
+    ],
+    "reasons": [
+     "low_render_contrast",
+     "Chữ kết xuất có độ tương phản quá thấp so với nền, cần kiểm tra màu chữ hoặc nền."
+    ],
+    "object_ids": [
+     "text_e416f4b53e6d4144"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 80,
+    "object_id": null,
+    "box_id": null,
+    "root_kind": "retained_ink",
+    "kinds": [
+     "post_inpaint_text_residue"
+    ],
+    "sources": [
+     "editorial"
+    ],
+    "reasons": [
+     "post-clean residue remains unresolved (no detector box)"
+    ],
+    "object_ids": [],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 80,
+    "object_id": "text_e416f4b53e6d4144",
+    "box_id": "box_e416f4b53e6d4144",
+    "root_kind": "retained_ink",
+    "kinds": [
+     "post_inpaint_text_residue",
+     "retained_source_ink"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "retained source ink remains unresolved after clean",
+     "retained source ink under rendered translation"
+    ],
+    "object_ids": [
+     "text_e416f4b53e6d4144"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 83,
+    "object_id": null,
+    "box_id": null,
+    "root_kind": "local_qc_pending",
+    "kinds": [
+     "local_qc_pending"
+    ],
+    "sources": [
+     "local_qc"
+    ],
+    "reasons": [],
+    "object_ids": [],
+    "severity": "queue"
+   },
+   {
+    "page_index": 83,
+    "object_id": "text_59b8d04a08944dcc",
+    "box_id": "box_59b8d04a08944dcc",
+    "root_kind": "retained_ink",
+    "kinds": [
+     "post_inpaint_text_residue",
+     "retained_source_ink"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "retained source ink remains unresolved after clean",
+     "retained source ink under rendered translation"
+    ],
+    "object_ids": [
+     "text_59b8d04a08944dcc"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 85,
+    "object_id": null,
+    "box_id": null,
+    "root_kind": "local_qc_pending",
+    "kinds": [
+     "local_qc_pending"
+    ],
+    "sources": [
+     "local_qc"
+    ],
+    "reasons": [],
+    "object_ids": [],
+    "severity": "queue"
+   },
+   {
+    "page_index": 85,
+    "object_id": "text_24e555c44db64613",
+    "box_id": "box_24e555c44db64613",
+    "root_kind": "retained_ink",
+    "kinds": [
+     "post_inpaint_text_residue",
+     "retained_source_ink"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "retained source ink remains unresolved after clean",
+     "retained source ink under rendered translation"
+    ],
+    "object_ids": [
+     "text_24e555c44db64613"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": null,
+    "object_id": null,
+    "box_id": null,
+    "root_kind": "qc_error",
+    "kinds": [
+     "qc_error"
+    ],
+    "sources": [
+     "qc_errors"
+    ],
+    "reasons": [
+     "Lát 36: Page must be active and processed before review fixes"
+    ],
+    "object_ids": [],
+    "severity": "blocker"
+   }
+  ],
+  "unique_blocker_count": 51,
+  "policy_pending_count": 1,
+  "qc_queue_count": 20,
+  "blockers_by_root_kind": {
+   "missing_translation": 20,
+   "page_not_processed": 1,
+   "preserve_conflict": 2,
+   "qc_error": 1,
+   "render_fit": 6,
+   "retained_ink": 18,
+   "seam_mirror_unaccounted": 1,
+   "translation_language": 2
+  }
+ },
+ "created_at": 1798635708.399535,
+ "updated_at": 1798637788.2201054
+}

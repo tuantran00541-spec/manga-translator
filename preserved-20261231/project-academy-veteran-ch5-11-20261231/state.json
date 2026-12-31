@@ -1,0 +1,160 @@
+{
+ "lane": "river",
+ "lane_switches": [
+  {
+   "chapter": 1,
+   "ts": "2026-12-30T02:54:12+0000",
+   "from": "tokenrouter/moonshotai/kimi-k3.2-flash",
+   "to": "river/deepseek-ai/DeepSeek-V4.1-Flash-1214",
+   "river_requests_seen": 1
+  },
+  {
+   "chapter": 5,
+   "ts": "2026-12-30T08:51:03+0000",
+   "from": "tokenrouter/moonshotai/kimi-k3.2-flash",
+   "to": "river/deepseek-ai/DeepSeek-V4.1-Flash-1214",
+   "river_requests_seen": 2
+  }
+ ],
+ "project_id": "2d94ad7dccba",
+ "ch1": {
+  "source_chapter_id": "ed6cccb8",
+  "project_chapter_id": "27b55e0c7df9",
+  "source_images": 30,
+  "slices": 97,
+  "state": "done",
+  "chapter_id": "ed6cccb8",
+  "job_id": "3a7be3595e9d4a21a8a6a9cf6f8370b8",
+  "error": "",
+  "warning": "Hoàn tất với cảnh báo QC: editorial_blockers=84, finish_blockers=116, render_fit_blockers=2, render_layout_blockers=4, translate_errors=11, waterfall_blockers=1, chapter_unchecked_slices=2, chapter_local_qc_pending=64",
+  "wall_s": 2538
+ },
+ "ch2": {
+  "source_chapter_id": "15488a46",
+  "project_chapter_id": "dc5e1a108b67",
+  "source_images": 24,
+  "slices": 108,
+  "state": "done",
+  "chapter_id": "15488a46",
+  "job_id": "0d8a5454ce0b4f18af8a11e2d0563cae",
+  "error": "",
+  "warning": "Hoàn tất với cảnh báo QC: editorial_blockers=89, finish_blockers=136, render_fit_blockers=9, render_layout_blockers=10, translate_errors=7, waterfall_blockers=1, chapter_unchecked_slices=6, chapter_local_qc_pending=64",
+  "wall_s": 5300
+ },
+ "ch3": {
+  "source_chapter_id": "cba419e7",
+  "project_chapter_id": "8479523de919",
+  "source_images": 33,
+  "slices": 104,
+  "state": "done",
+  "chapter_id": "cba419e7",
+  "job_id": "da59df566e1e4f2eb679350e51d270c7",
+  "error": "",
+  "warning": "Hoàn tất với cảnh báo QC: editorial_blockers=78, finish_blockers=114, render_fit_blockers=3, render_layout_blockers=5, translate_errors=2, render_errors=1, chapter_unchecked_slices=1, chapter_local_qc_pending=65",
+  "wall_s": 6667
+ },
+ "ch4": {
+  "source_chapter_id": "d83387f7",
+  "project_chapter_id": "3f6ff78a3a63",
+  "source_images": 31,
+  "slices": 96,
+  "state": "done",
+  "chapter_id": "d83387f7",
+  "job_id": "cf60ec03c286474ab7a592bc8583e9e0",
+  "error": "",
+  "warning": "Hoàn tất với cảnh báo QC: editorial_blockers=90, finish_blockers=127, render_fit_blockers=6, render_layout_blockers=9, translate_errors=12, qc_errors=1, chapter_unchecked_slices=1, chapter_local_qc_pending=61",
+  "wall_s": 2872
+ },
+ "lane_resets": [
+  {
+   "chapter": 5,
+   "reason": "user order ch5-8 Kimi TokenRouter first, fallback River"
+  }
+ ],
+ "ch5": {
+  "source_chapter_id": "5d5ae09b",
+  "project_chapter_id": "919b860b2dd3",
+  "source_images": 19,
+  "slices": 87,
+  "state": "done",
+  "chapter_id": "5d5ae09b",
+  "job_id": "039000f54b54458483129274834254e6",
+  "error": "",
+  "warning": "Hoàn tất với cảnh báo QC: unique_blockers=94, by_kind=coverage_unchecked:3,missing_translation:6,render_fit:1,retained_ink:82,story_object_missing_ocr:1,waterfall_blocker:1, policy_pending=1, qc_queue=52",
+  "wall_s": 2059
+ },
+ "ch6": {
+  "source_chapter_id": "ef282f25",
+  "project_chapter_id": "c7a227f0cb55",
+  "source_images": 26,
+  "slices": 88,
+  "state": "done",
+  "chapter_id": "ef282f25",
+  "job_id": "cf54d655d894424082205830770f1fac",
+  "error": "",
+  "warning": "Hoàn tất với cảnh báo QC: unique_blockers=51, by_kind=missing_translation:20,page_not_processed:1,preserve_conflict:2,qc_error:1,render_fit:6,retained_ink:18,seam_mirror_unaccounted:1,translation_language:2, policy_pending=1, qc_queue=20",
+  "wall_s": 2117
+ },
+ "ch7": {
+  "source_chapter_id": "13b9bc8b",
+  "project_chapter_id": "a6f447d9f77b",
+  "source_images": 27,
+  "slices": 93,
+  "state": "done",
+  "chapter_id": "13b9bc8b",
+  "job_id": "d29b34642cf149c0be0ef3a0e807f945",
+  "error": "",
+  "warning": "Hoàn tất với cảnh báo QC: unique_blockers=103, by_kind=coverage_unchecked:1,missing_translation:26,overlap_drop_unaccounted:3,page_not_processed:4,render_fit:12,retained_ink:57, policy_pending=1, qc_queue=40",
+  "wall_s": 4071
+ },
+ "ch8": {
+  "source_chapter_id": "5826021d",
+  "project_chapter_id": "b5c9ff3a19f9",
+  "source_images": 20,
+  "slices": 88,
+  "state": "done",
+  "chapter_id": "5826021d",
+  "job_id": "cc1e6ffa2a6448a3a9bb4f2637ed219b",
+  "error": "",
+  "warning": "Hoàn tất với cảnh báo QC: unique_blockers=194, by_kind=coverage_unchecked:2,missing_translation:20,overlap_drop_unaccounted:5,page_not_processed:5,preserve_conflict:5,qc_error:2,render_fit:53,retained_ink:99,seam_mirror_unaccounted:1,translation_language:2, policy_pending=3, qc_queue=61",
+  "wall_s": 7079
+ },
+ "ch9": {
+  "source_chapter_id": "07528cdd",
+  "project_chapter_id": "c9a0aa00782e",
+  "source_images": 23,
+  "slices": 74,
+  "state": "done",
+  "chapter_id": "07528cdd",
+  "job_id": "e7da5178e124422fa0cafe00c3ce08c1",
+  "error": "",
+  "warning": "Hoàn tất với cảnh báo QC: unique_blockers=93, by_kind=coverage_unchecked:3,missing_translation:21,page_not_processed:2,preserve_conflict:12,qc_error:1,render_fit:10,retained_ink:43,story_object_missing_ocr:1, policy_pending=1, qc_queue=33",
+  "wall_s": 5653
+ },
+ "ch10": {
+  "source_chapter_id": "3660f9c3",
+  "project_chapter_id": "5edfbd4488a8",
+  "source_images": 25,
+  "slices": 84,
+  "state": "done",
+  "chapter_id": "3660f9c3",
+  "job_id": "b7a47e2dc77642e29d1fca7f8e39da07",
+  "error": "",
+  "warning": "Hoàn tất với cảnh báo QC: unique_blockers=332, by_kind=coverage_unchecked:84,missing_translation:33,overlap_drop_unaccounted:3,page_not_processed:6,preserve_conflict:7,qc_error:4,render_fit:29,retained_ink:81,seam_mirror_unaccounted:1,translation_language:2,waterfall_blocker:82, policy_pending=2, qc_queue=53",
+  "wall_s": 1342,
+  "wall_s_resume": 2389,
+  "resumed_after_runtime_restart": true
+ },
+ "ch11": {
+  "source_chapter_id": "0bf5877e",
+  "project_chapter_id": "4785ce83e03f",
+  "source_images": 18,
+  "slices": 78,
+  "state": "todo",
+  "chapter_id": "0bf5877e",
+  "job_id": "fa4dd5926d2f4749b84199f45b14ea9b",
+  "error": "",
+  "warning": "Đã dừng bởi người dùng",
+  "wall_s": 641
+ }
+}

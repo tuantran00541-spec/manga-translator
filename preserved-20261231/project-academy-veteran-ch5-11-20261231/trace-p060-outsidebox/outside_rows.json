@@ -1,0 +1,560 @@
+[
+ {
+  "page": 0,
+  "edge": "top",
+  "retained": 2042,
+  "ann_area": 80800,
+  "seed_edge_dist": 6,
+  "unchanged_share": 1.0,
+  "other_rect": 0,
+  "other_letters": 0,
+  "preserve_overlap": 0,
+  "kind": "rect",
+  "box": [
+   97,
+   581,
+   602,
+   781
+  ]
+ },
+ {
+  "page": 0,
+  "edge": "top",
+  "retained": 261,
+  "ann_area": 47432,
+  "seed_edge_dist": 15,
+  "unchanged_share": 0.929,
+  "other_rect": 29391,
+  "other_letters": 7665,
+  "preserve_overlap": 0,
+  "kind": "rect",
+  "box": [
+   757,
+   820,
+   1065,
+   912
+  ]
+ },
+ {
+  "page": 0,
+  "edge": "top",
+  "retained": 196,
+  "ann_area": 52000,
+  "seed_edge_dist": 16,
+  "unchanged_share": 0.952,
+  "other_rect": 30875,
+  "other_letters": 6660,
+  "preserve_overlap": 0,
+  "kind": "rect",
+  "box": [
+   1174,
+   819,
+   1499,
+   912
+  ]
+ },
+ {
+  "page": 0,
+  "edge": "left",
+  "retained": 597,
+  "ann_area": 4465,
+  "seed_edge_dist": 0,
+  "unchanged_share": 1.0,
+  "other_rect": 0,
+  "other_letters": 0,
+  "preserve_overlap": 0,
+  "kind": "rect",
+  "box": [
+   1174,
+   673,
+   1507,
+   768
+  ]
+ },
+ {
+  "page": 0,
+  "edge": "top",
+  "retained": 188,
+  "ann_area": 53280,
+  "seed_edge_dist": 17,
+  "unchanged_share": 0.876,
+  "other_rect": 37026,
+  "other_letters": 9491,
+  "preserve_overlap": 0,
+  "kind": "rect",
+  "box": [
+   1174,
+   673,
+   1507,
+   768
+  ]
+ },
+ {
+  "page": 8,
+  "edge": "top",
+  "retained": 754,
+  "ann_area": 77600,
+  "seed_edge_dist": 0,
+  "unchanged_share": 0.812,
+  "other_rect": 65600,
+  "other_letters": 36446,
+  "preserve_overlap": 0,
+  "kind": "bubble",
+  "box": [
+   214,
+   524,
+   699,
+   949
+  ]
+ },
+ {
+  "page": 8,
+  "edge": "left",
+  "retained": 825,
+  "ann_area": 2178,
+  "seed_edge_dist": 16,
+  "unchanged_share": 1.0,
+  "other_rect": 0,
+  "other_letters": 0,
+  "preserve_overlap": 0,
+  "kind": "rect",
+  "box": [
+   579,
+   1379,
+   743,
+   1445
+  ]
+ },
+ {
+  "page": 8,
+  "edge": "top",
+  "retained": 4050,
+  "ann_area": 13448,
+  "seed_edge_dist": 11,
+  "unchanged_share": 1.0,
+  "other_rect": 0,
+  "other_letters": 0,
+  "preserve_overlap": 0,
+  "kind": "rect",
+  "box": [
+   579,
+   1379,
+   743,
+   1445
+  ]
+ },
+ {
+  "page": 10,
+  "edge": "bottom",
+  "retained": 548,
+  "ann_area": 59200,
+  "seed_edge_dist": 6,
+  "unchanged_share": 1.0,
+  "other_rect": 0,
+  "other_letters": 0,
+  "preserve_overlap": 0,
+  "kind": "bubble",
+  "box": [
+   392,
+   111,
+   762,
+   450
+  ]
+ },
+ {
+  "page": 10,
+  "edge": "top",
+  "retained": 5042,
+  "ann_area": 62400,
+  "seed_edge_dist": 0,
+  "unchanged_share": 1.0,
+  "other_rect": 6630,
+  "other_letters": 0,
+  "preserve_overlap": 0,
+  "kind": "rect",
+  "box": [
+   391,
+   2514,
+   781,
+   2819
+  ]
+ },
+ {
+  "page": 13,
+  "edge": "bottom",
+  "retained": 740,
+  "ann_area": 73280,
+  "seed_edge_dist": 0,
+  "unchanged_share": 1.0,
+  "other_rect": 0,
+  "other_letters": 0,
+  "preserve_overlap": 0,
+  "kind": "bubble",
+  "box": [
+   324,
+   267,
+   782,
+   658
+  ]
+ },
+ {
+  "page": 18,
+  "edge": "bottom",
+  "retained": 455,
+  "ann_area": 63040,
+  "seed_edge_dist": 0,
+  "unchanged_share": 1.0,
+  "other_rect": 393,
+  "other_letters": 0,
+  "preserve_overlap": 393,
+  "kind": "bubble",
+  "box": [
+   247,
+   248,
+   641,
+   603
+  ]
+ },
+ {
+  "page": 18,
+  "edge": "top",
+  "retained": 256,
+  "ann_area": 84640,
+  "seed_edge_dist": 0,
+  "unchanged_share": 1.0,
+  "other_rect": 0,
+  "other_letters": 0,
+  "preserve_overlap": 0,
+  "kind": "bubble",
+  "box": [
+   285,
+   4441,
+   814,
+   4945
+  ]
+ },
+ {
+  "page": 30,
+  "edge": "left",
+  "retained": 770,
+  "ann_area": 59040,
+  "seed_edge_dist": 0,
+  "unchanged_share": 0.997,
+  "other_rect": 17600,
+  "other_letters": 552,
+  "preserve_overlap": 0,
+  "kind": "bubble",
+  "box": [
+   425,
+   2286,
+   878,
+   2655
+  ]
+ },
+ {
+  "page": 30,
+  "edge": "top",
+  "retained": 480,
+  "ann_area": 72480,
+  "seed_edge_dist": 0,
+  "unchanged_share": 0.753,
+  "other_rect": 54080,
+  "other_letters": 31859,
+  "preserve_overlap": 0,
+  "kind": "bubble",
+  "box": [
+   425,
+   2286,
+   878,
+   2655
+  ]
+ },
+ {
+  "page": 33,
+  "edge": "top",
+  "retained": 847,
+  "ann_area": 76000,
+  "seed_edge_dist": 0,
+  "unchanged_share": 1.0,
+  "other_rect": 0,
+  "other_letters": 0,
+  "preserve_overlap": 0,
+  "kind": "bubble",
+  "box": [
+   201,
+   1853,
+   676,
+   2258
+  ]
+ },
+ {
+  "page": 33,
+  "edge": "bottom",
+  "retained": 285,
+  "ann_area": 74240,
+  "seed_edge_dist": 0,
+  "unchanged_share": 1.0,
+  "other_rect": 0,
+  "other_letters": 0,
+  "preserve_overlap": 0,
+  "kind": "bubble",
+  "box": [
+   5,
+   207,
+   469,
+   612
+  ]
+ },
+ {
+  "page": 33,
+  "edge": "bottom",
+  "retained": 388,
+  "ann_area": 52160,
+  "seed_edge_dist": 0,
+  "unchanged_share": 1.0,
+  "other_rect": 0,
+  "other_letters": 0,
+  "preserve_overlap": 0,
+  "kind": "bubble",
+  "box": [
+   512,
+   613,
+   838,
+   916
+  ]
+ },
+ {
+  "page": 43,
+  "edge": "top",
+  "retained": 207,
+  "ann_area": 37675,
+  "seed_edge_dist": 0,
+  "unchanged_share": 1.0,
+  "other_rect": 0,
+  "other_letters": 0,
+  "preserve_overlap": 0,
+  "kind": "bubble",
+  "box": [
+   115,
+   1792,
+   390,
+   2073
+  ]
+ },
+ {
+  "page": 43,
+  "edge": "bottom",
+  "retained": 392,
+  "ann_area": 2926,
+  "seed_edge_dist": 12,
+  "unchanged_share": 1.0,
+  "other_rect": 0,
+  "other_letters": 0,
+  "preserve_overlap": 0,
+  "kind": "bubble",
+  "box": [
+   483,
+   1218,
+   560,
+   1263
+  ]
+ },
+ {
+  "page": 43,
+  "edge": "top",
+  "retained": 657,
+  "ann_area": 2926,
+  "seed_edge_dist": 11,
+  "unchanged_share": 1.0,
+  "other_rect": 0,
+  "other_letters": 0,
+  "preserve_overlap": 0,
+  "kind": "bubble",
+  "box": [
+   483,
+   1218,
+   560,
+   1263
+  ]
+ },
+ {
+  "page": 51,
+  "edge": "top",
+  "retained": 367,
+  "ann_area": 64800,
+  "seed_edge_dist": 0,
+  "unchanged_share": 1.0,
+  "other_rect": 0,
+  "other_letters": 0,
+  "preserve_overlap": 0,
+  "kind": "bubble",
+  "box": [
+   63,
+   3395,
+   468,
+   3783
+  ]
+ },
+ {
+  "page": 57,
+  "edge": "bottom",
+  "retained": 319,
+  "ann_area": 71680,
+  "seed_edge_dist": 0,
+  "unchanged_share": 1.0,
+  "other_rect": 780,
+  "other_letters": 0,
+  "preserve_overlap": 780,
+  "kind": "bubble",
+  "box": [
+   219,
+   271,
+   667,
+   663
+  ]
+ },
+ {
+  "page": 59,
+  "edge": "top",
+  "retained": 8940,
+  "ann_area": 85120,
+  "seed_edge_dist": 4,
+  "unchanged_share": 1.0,
+  "other_rect": 0,
+  "other_letters": 0,
+  "preserve_overlap": 0,
+  "kind": "rect",
+  "box": [
+   90,
+   229,
+   622,
+   776
+  ]
+ },
+ {
+  "page": 60,
+  "edge": "right",
+  "retained": 1898,
+  "ann_area": 32258,
+  "seed_edge_dist": 10,
+  "unchanged_share": 1.0,
+  "other_rect": 2275,
+  "other_letters": 0,
+  "preserve_overlap": 2275,
+  "kind": "rect",
+  "box": [
+   503,
+   2515,
+   660,
+   2769
+  ]
+ },
+ {
+  "page": 72,
+  "edge": "top",
+  "retained": 199,
+  "ann_area": 98240,
+  "seed_edge_dist": 0,
+  "unchanged_share": 0.885,
+  "other_rect": 65600,
+  "other_letters": 25123,
+  "preserve_overlap": 0,
+  "kind": "rect",
+  "box": [
+   197,
+   3846,
+   811,
+   4352
+  ]
+ },
+ {
+  "page": 78,
+  "edge": "right",
+  "retained": 10517,
+  "ann_area": 74444,
+  "seed_edge_dist": 0,
+  "unchanged_share": 1.0,
+  "other_rect": 0,
+  "other_letters": 0,
+  "preserve_overlap": 0,
+  "kind": "bubble",
+  "box": [
+   185,
+   2917,
+   752,
+   3420
+  ]
+ },
+ {
+  "page": 78,
+  "edge": "top",
+  "retained": 1407,
+  "ann_area": 90720,
+  "seed_edge_dist": 0,
+  "unchanged_share": 1.0,
+  "other_rect": 0,
+  "other_letters": 0,
+  "preserve_overlap": 0,
+  "kind": "bubble",
+  "box": [
+   185,
+   2917,
+   752,
+   3420
+  ]
+ },
+ {
+  "page": 80,
+  "edge": "top",
+  "retained": 434,
+  "ann_area": 75680,
+  "seed_edge_dist": 0,
+  "unchanged_share": 1.0,
+  "other_rect": 0,
+  "other_letters": 0,
+  "preserve_overlap": 0,
+  "kind": "bubble",
+  "box": [
+   330,
+   2725,
+   803,
+   3173
+  ]
+ },
+ {
+  "page": 80,
+  "edge": "top",
+  "retained": 936,
+  "ann_area": 96320,
+  "seed_edge_dist": 0,
+  "unchanged_share": 0.958,
+  "other_rect": 49926,
+  "other_letters": 7172,
+  "preserve_overlap": 0,
+  "kind": "bubble",
+  "box": [
+   169,
+   461,
+   771,
+   1023
+  ]
+ },
+ {
+  "page": 86,
+  "edge": "bottom",
+  "retained": 32046,
+  "ann_area": 122080,
+  "seed_edge_dist": 0,
+  "unchanged_share": 0.966,
+  "other_rect": 34710,
+  "other_letters": 5451,
+  "preserve_overlap": 0,
+  "kind": "rect",
+  "box": [
+   102,
+   3432,
+   865,
+   3693
+  ]
+ }
+]

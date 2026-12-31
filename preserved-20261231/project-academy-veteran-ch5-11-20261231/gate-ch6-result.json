@@ -1,0 +1,458 @@
+{
+ "ch6": {
+  "chapter_id": "ef282f25",
+  "pages": 88,
+  "guards": {
+   "clear": 172,
+   "ant_text": 2,
+   "mask_overflow": 2,
+   "low_render_contrast": 2,
+   "uncleaned_source_box": 4,
+   "stacked": 1
+  },
+  "residue": {
+   "retained_source_ink_outside_box": 3,
+   "retained_source_ink": 14
+  },
+  "changed_gt200": [
+   [
+    2,
+    26551
+   ],
+   [
+    3,
+    30522
+   ],
+   [
+    7,
+    58670
+   ],
+   [
+    8,
+    10470
+   ],
+   [
+    12,
+    3601
+   ],
+   [
+    13,
+    8552
+   ],
+   [
+    22,
+    1727
+   ],
+   [
+    23,
+    11820
+   ],
+   [
+    36,
+    39493
+   ],
+   [
+    37,
+    8540
+   ],
+   [
+    39,
+    20358
+   ],
+   [
+    40,
+    47474
+   ],
+   [
+    41,
+    9813
+   ],
+   [
+    45,
+    11369
+   ],
+   [
+    48,
+    3584
+   ],
+   [
+    50,
+    4549
+   ],
+   [
+    51,
+    5480
+   ],
+   [
+    54,
+    4507
+   ],
+   [
+    65,
+    17645
+   ],
+   [
+    66,
+    13705
+   ],
+   [
+    68,
+    5150
+   ],
+   [
+    70,
+    4116
+   ],
+   [
+    74,
+    5524
+   ],
+   [
+    75,
+    7560
+   ],
+   [
+    80,
+    130713
+   ],
+   [
+    85,
+    4717
+   ]
+  ],
+  "errors": [],
+  "guard_pages": {
+   "ant_text": [
+    {
+     "page": 25,
+     "id": "text_340f7ac904164cb1",
+     "size": 14,
+     "lines": 2,
+     "preferred_size": 79,
+     "contained": true,
+     "review": true
+    },
+    {
+     "page": 35,
+     "id": "text_c624b26db1e14efb",
+     "size": 41,
+     "lines": 2,
+     "preferred_size": 85,
+     "contained": true,
+     "review": true
+    }
+   ],
+   "mask_overflow": [
+    {
+     "page": 34,
+     "id": "text_0247af4614f7432f",
+     "size": 79,
+     "lines": 4,
+     "preferred_size": 81,
+     "contained": true,
+     "review": true
+    },
+    {
+     "page": 50,
+     "id": "text_f7b1dc220cb74315",
+     "size": 96,
+     "lines": 1,
+     "preferred_size": 97,
+     "contained": true,
+     "review": true
+    }
+   ],
+   "uncleaned_source_box": [
+    {
+     "page": 53,
+     "id": "text_241f7ddfe61443a2",
+     "size": null,
+     "lines": null,
+     "preferred_size": null,
+     "contained": null,
+     "review": true
+    },
+    {
+     "page": 79,
+     "id": "text_b0bf327820af43e6",
+     "size": null,
+     "lines": null,
+     "preferred_size": null,
+     "contained": null,
+     "review": true
+    },
+    {
+     "page": 80,
+     "id": "text_651830131a0249be",
+     "size": null,
+     "lines": null,
+     "preferred_size": null,
+     "contained": null,
+     "review": true
+    },
+    {
+     "page": 80,
+     "id": "text_e416f4b53e6d4144",
+     "size": null,
+     "lines": null,
+     "preferred_size": null,
+     "contained": null,
+     "review": true
+    }
+   ],
+   "low_render_contrast": [
+    {
+     "page": 43,
+     "id": "text_b6653129048a4e69",
+     "size": 28,
+     "lines": 1,
+     "preferred_size": 28,
+     "contained": true,
+     "review": true
+    },
+    {
+     "page": 61,
+     "id": "text_bf427fffcac74f90",
+     "size": 200,
+     "lines": 2,
+     "preferred_size": 200,
+     "contained": true,
+     "review": true
+    }
+   ],
+   "stacked": [
+    {
+     "page": 53,
+     "id": "text_788e1a82e08047a2",
+     "size": 41,
+     "lines": 2,
+     "preferred_size": 64,
+     "contained": true,
+     "review": null
+    }
+   ]
+  },
+  "sec": 135.6
+ },
+ "ch5": {
+  "chapter_id": "5d5ae09b",
+  "pages": 87,
+  "guards": {
+   "clear": 150,
+   "non_story_smear_preserved": 2,
+   "tiny_fragment_skipped": 1,
+   "mask_overflow": 5,
+   "uncleaned_source_box": 3,
+   "ant_text": 1
+  },
+  "residue": {
+   "retained_source_ink": 16,
+   "retained_source_ink_outside_box": 4
+  },
+  "changed_gt200": [
+   [
+    0,
+    21751
+   ],
+   [
+    6,
+    9635
+   ],
+   [
+    11,
+    2303
+   ],
+   [
+    14,
+    4696
+   ],
+   [
+    21,
+    6893
+   ],
+   [
+    24,
+    41252
+   ],
+   [
+    27,
+    6752
+   ],
+   [
+    31,
+    3253
+   ],
+   [
+    32,
+    8156
+   ],
+   [
+    48,
+    16223
+   ],
+   [
+    51,
+    17452
+   ],
+   [
+    52,
+    624
+   ],
+   [
+    53,
+    4495
+   ],
+   [
+    55,
+    5074
+   ],
+   [
+    56,
+    2220
+   ],
+   [
+    59,
+    79456
+   ],
+   [
+    64,
+    16211
+   ],
+   [
+    71,
+    25910
+   ],
+   [
+    74,
+    6418
+   ],
+   [
+    78,
+    12282
+   ],
+   [
+    82,
+    3472
+   ],
+   [
+    83,
+    21180
+   ],
+   [
+    86,
+    61462
+   ]
+  ],
+  "errors": [],
+  "guard_pages": {
+   "ant_text": [
+    {
+     "page": 86,
+     "id": "text_6a7c5ebf7f904b1a",
+     "size": 63,
+     "lines": 3,
+     "preferred_size": 200,
+     "contained": true,
+     "review": true
+    }
+   ],
+   "mask_overflow": [
+    {
+     "page": 6,
+     "id": "text_b9736847b25d459e",
+     "size": 56,
+     "lines": 3,
+     "preferred_size": 60,
+     "contained": true,
+     "review": true
+    },
+    {
+     "page": 18,
+     "id": "text_631d4dc327304ee6",
+     "size": 120,
+     "lines": 1,
+     "preferred_size": 126,
+     "contained": true,
+     "review": true
+    },
+    {
+     "page": 43,
+     "id": "text_f4414291bf8b4c48",
+     "size": 13,
+     "lines": 3,
+     "preferred_size": 32,
+     "contained": false,
+     "review": true
+    },
+    {
+     "page": 48,
+     "id": "text_5a4cbdd3304b4580",
+     "size": 95,
+     "lines": 2,
+     "preferred_size": 108,
+     "contained": true,
+     "review": true
+    },
+    {
+     "page": 85,
+     "id": "text_aa07d5ba2f554e5a",
+     "size": 60,
+     "lines": 2,
+     "preferred_size": 64,
+     "contained": true,
+     "review": true
+    }
+   ],
+   "uncleaned_source_box": [
+    {
+     "page": 48,
+     "id": "text_7995d34aa1f04ec0",
+     "size": null,
+     "lines": null,
+     "preferred_size": null,
+     "contained": null,
+     "review": true
+    },
+    {
+     "page": 59,
+     "id": "text_956f88c61f504793",
+     "size": null,
+     "lines": null,
+     "preferred_size": null,
+     "contained": null,
+     "review": true
+    },
+    {
+     "page": 71,
+     "id": "text_52306c169e2c447e",
+     "size": null,
+     "lines": null,
+     "preferred_size": null,
+     "contained": null,
+     "review": true
+    }
+   ],
+   "non_story_smear_preserved": [
+    {
+     "page": 0,
+     "id": "text_dee00b48770a401b",
+     "size": null,
+     "lines": null,
+     "preferred_size": null,
+     "contained": null,
+     "review": null
+    },
+    {
+     "page": 86,
+     "id": "text_175543381a5741e3",
+     "size": null,
+     "lines": null,
+     "preferred_size": null,
+     "contained": null,
+     "review": null
+    }
+   ]
+  },
+  "sec": 145.9
+ }
+}
