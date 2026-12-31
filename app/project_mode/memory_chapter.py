@@ -124,19 +124,39 @@ def read(project_id: str, project_name: str = "") -> str:
         return render(project_name, empty_state())
 
 
-def story_notes_context(project_id: str, base_notes: str = "", limit: int = 1500) -> str:
-    """Base story_notes + memory_chapter rules/latest, fitted to ``limit``.
+def _load_canonical_state(project_id: str) -> dict | None:
+    """Load structured chapter_log from canonical series_memory JSON first,
+    falling back to parsing legacy memory_chapter.md when no JSON log exists."""
+    from app import series_memory
 
-    This is the wiring that makes chapter N+1 actually read what chapter N
-    taught memory_chapter.md; without it the file was write-only. Memory
-    (newest rules + latest summary) is reserved space first so a long base
-    note cannot truncate it away.
+    key = series_memory.project_key(project_id)
+    if key:
+        log = series_memory.get_chapter_log(key)
+        if log:
+            return {
+                "characters": dict(log.get("characters") or {}),
+                "rules": list(log.get("rules") or []),
+                "latest_label": str(log.get("latest_label") or ""),
+                "latest_summary": str(log.get("latest_summary") or ""),
+            }
+    try:
+        return parse(memory_path(project_id).read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError):
+        return None
+
+
+def story_notes_context(project_id: str, base_notes: str = "", limit: int = 1500) -> str:
+    """Base story_notes + chapter memory rules/latest, fitted to ``limit``.
+
+    Reads structured chapter_log from canonical series_memory JSON first
+    (falling back to memory_chapter.md if present). Memory (newest rules +
+    latest summary) is reserved space first so a long base note cannot
+    truncate it away.
     """
     base = str(base_notes or "").strip()
     limit = max(0, limit)
-    try:
-        state = parse(memory_path(project_id).read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError):
+    state = _load_canonical_state(project_id)
+    if state is None:
         return base[:limit]
     rules = [r for r in state.get("rules") or [] if r and r != "(chưa có)"][-20:]
     summary_part = ""
@@ -251,6 +271,16 @@ def update_after_chapter(
         state["latest_label"] = label
         if str(latest_summary or "").strip():
             state["latest_summary"] = validate_summary(latest_summary)
+        # Single source of truth: persist structured chapter_log to canonical
+        # series_memory JSON and render memory_chapter.md as a read-only view.
+        from app import series_memory
+
+        key = series_memory.project_key(project_id)
+        if key:
+            try:
+                series_memory.save_chapter_log(key, state)
+            except Exception:
+                pass
         text = render(project_name, state)
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(".md.tmp")
@@ -407,11 +437,9 @@ def summarize_with_model(
     )
     meta: dict = {}
     try:
-        from app import api_proxy
-        from app.ai_providers import auth_headers, reasoning_payload_fields
         from app.secret_store import get_provider_api_key
         from app.translation.helpers import resolve_text_provider
-        from app.translation.request_ledger import RequestLedger, active_ledger
+        from app.translation.session_cache import post_single_completion
 
         provider = resolve_text_provider(provider_id)
         if not provider.chat_url:
@@ -420,55 +448,20 @@ def summarize_with_model(
         if not api_key:
             raise RuntimeError("no API key configured")
         model_name = model or provider.default_translation_model or provider.default_qc_model
-        payload = {
-            "model": model_name,
-            "messages": [{"role": "user", "content": prompt}],
-            "temperature": 0.3,
-            **reasoning_payload_fields(model_name, stage="translate", provider_id=provider.id),
-        }
-        # Ledger: reuse the job ledger only while it can still admit this
-        # caller. A closed ledger (job finish closes it before project
-        # memory runs) or a configured chapter plan (whose caller allowlist
-        # excludes ai_mode:memory_chapter) would deny admission and lose
-        # the summary to the extract fallback; use a fresh ledger then so
-        # cost/attempts are still accounted (bug14).
-        ledger = active_ledger.get()
-        if ledger is not None:
-            snap = ledger.snapshot()
-            if snap.get("closed") or snap.get("limits") is not None:
-                ledger = None
-        own_ledger = ledger is None
-        if own_ledger:
-            ledger = RequestLedger()
-            token = active_ledger.set(ledger)
-        try:
-            response, _final_payload, proxy_meta = api_proxy.proxy_post(
-                url=provider.chat_url,
-                headers={**auth_headers(provider, api_key), "Content-Type": "application/json"},
-                payload=payload,
-                provider=provider,
-                api_key=api_key,
-                caller="ai_mode:memory_chapter",
-                timeout=(15, 180),
-                stream=False,
-                is_gemini=False,
-                allow_local=provider.builtin,
-                cancel_check=cancel_check,
-            )
-        finally:
-            if own_ledger:
-                active_ledger.reset(token)
-        meta["proxy"] = proxy_meta
-        meta["ledger"] = ledger.snapshot()
-        try:
-            status = int(getattr(response, "status_code", 0) or 0)
-            if not api_proxy.is_success_response(response):
-                raise RuntimeError(f"HTTP {status}")
-            body = response.json()
-            content = validate_summary(body["choices"][0]["message"]["content"])
-        finally:
-            if hasattr(response, "close"):
-                response.close()
+        raw_content, call_meta = post_single_completion(
+            provider,
+            model_name,
+            api_key,
+            messages=[{"role": "user", "content": prompt}],
+            caller="ai_mode:memory_chapter",
+            temperature=0.3,
+            reasoning_stage="translate",
+            timeout=(15, 180),
+            cancel_check=cancel_check,
+            use_fresh_ledger_if_closed=True,
+        )
+        meta.update(call_meta)
+        content = validate_summary(raw_content)
         if content:
             return content, True, meta
         raise RuntimeError("empty model summary")

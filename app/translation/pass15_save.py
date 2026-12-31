@@ -169,22 +169,15 @@ def build_pass15_save_filter(
     """Build a thread-safe live Pass-1.5 vision filter for ``page_processing``.
 
     Sends ONLY surviving boxes (not already removed/skipped by Pass 1) drawn on
-    the lossless original page through ``api_proxy.proxy_post``, then maps the
-    returned 1-based candidate indices back to the caller's ``boxes`` list.
+    the lossless original page through the unified ``post_single_completion``
+    transport, then maps returned 1-based candidate indices back to original
+    positions.
     """
     import base64
     import threading
-    from app import api_proxy
-    from app.ai_providers import auth_headers, is_reasoning_model, reasoning_payload_fields
     from app.parameters import TRANSLATION_CONNECT_TIMEOUT_SECONDS
-    from app.security import validate_url
     from app.translation.lane_routing import VISION
-    from app.visual_qc.deepseek_region_client import _extract_output_text, _safe_error_detail
-    from app.visual_qc.gemini_interactions import (
-        GEMINI_INTERACTIONS_URL,
-        extract_output_text as gemini_output_text,
-        safe_error_detail as gemini_safe_error,
-    )
+    from app.translation.session_cache import post_single_completion
 
     stats_lock = threading.Lock()
     if stats is not None:
@@ -222,86 +215,38 @@ def build_pass15_save_filter(
             return []
 
         active_provider, active_model, active_key = _resolve_route()
-        if not active_key:
-            raise ValueError("Pass 1.5 save filter requires an API key")
-
         # page_processing passes OpenCV BGR ndarray; overlay_numbered expects RGB.
         rgb_img = image[:, :, ::-1] if (hasattr(image, "ndim") and image.ndim == 3 and image.shape[2] >= 3) else image
         numbered = overlay_numbered(rgb_img, [b for _, b in candidates])
         png_b64 = base64.b64encode(encode_png(numbered)).decode("ascii")
 
-        if getattr(active_provider, "protocol", "openai") == "gemini":
-            url = GEMINI_INTERACTIONS_URL
-            headers = {"Content-Type": "application/json", **auth_headers(active_provider, active_key)}
-            payload = {
-                "model": active_model,
-                "input": [
-                    {"type": "text", "text": PROMPT},
-                    {"type": "image", "data": png_b64, "mime_type": "image/png"},
-                ],
-                "generation_config": {"temperature": 0.0},
-            }
-            resp, _payload, _meta = api_proxy.proxy_post(
-                url=url,
-                headers=headers,
-                payload=payload,
-                provider=active_provider,
-                api_key=active_key,
-                caller="ai_mode:pass15_save",
-                timeout=(TRANSLATION_CONNECT_TIMEOUT_SECONDS, int(timeout_s)),
-                is_gemini=True,
-                cancel_check=cancel_check,
-            )
-            if resp.status_code >= 400:
-                raise RuntimeError(f"Pass 1.5 HTTP {resp.status_code}: {gemini_safe_error(resp, active_key)}")
-            raw_text = gemini_output_text(resp.json())
-        else:
-            url = str(getattr(active_provider, "chat_url", "") or "")
-            if not url:
-                raise ValueError("Pass 1.5 provider has no chat completions URL")
-            if not getattr(active_provider, "builtin", True):
-                validate_url(url)
-            headers = {"Content-Type": "application/json", **auth_headers(active_provider, active_key)}
-            payload: dict = {
-                "model": active_model,
-                "temperature": 0.0,
-                "max_tokens": 1024,
-                "stream": False,
-                "response_format": {"type": "json_object"},
-                "messages": [
-                    {"role": "system", "content": PROMPT},
-                    {
-                        "role": "user",
-                        "content": [
-                            {"type": "text", "text": f"Total numbered boxes: {len(candidates)}. Return JSON {{\"save\": [...]}}."},
-                            {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{png_b64}"}},
-                        ],
-                    },
-                ],
-            }
-            payload.update(active_provider.chat_completion_extras(active_model))
-            if is_reasoning_model(active_model):
-                fields = reasoning_payload_fields(
-                    active_model, stage="scan", reasoning_effort="minimal", provider_id=active_provider.id,
-                )
-                if fields:
-                    payload.pop("thinking", None)
-                    payload.pop("reasoning", None)
-                    payload.update(fields)
-            resp, _payload, _meta = api_proxy.proxy_post(
-                url=url,
-                headers=headers,
-                payload=payload,
-                provider=active_provider,
-                api_key=active_key,
-                caller="ai_mode:pass15_save",
-                timeout=(TRANSLATION_CONNECT_TIMEOUT_SECONDS, int(timeout_s)),
-                is_gemini=False,
-                cancel_check=cancel_check,
-            )
-            if resp.status_code >= 400:
-                raise RuntimeError(f"Pass 1.5 HTTP {resp.status_code}: {_safe_error_detail(resp, active_key)}")
-            raw_text = _extract_output_text(resp.json())
+        raw_text, _meta = post_single_completion(
+            active_provider,
+            active_model,
+            active_key,
+            messages=[
+                {"role": "system", "content": PROMPT},
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": f"Total numbered boxes: {len(candidates)}. Return JSON {{\"save\": [...]}}."},
+                        {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{png_b64}"}},
+                    ],
+                },
+            ],
+            gemini_input=[
+                {"type": "text", "text": PROMPT},
+                {"type": "image", "data": png_b64, "mime_type": "image/png"},
+            ],
+            caller="ai_mode:pass15_save",
+            temperature=0.0,
+            max_tokens=1024,
+            json_object=True,
+            reasoning_stage="scan",
+            reasoning_effort="minimal",
+            timeout=(TRANSLATION_CONNECT_TIMEOUT_SECONDS, int(timeout_s)),
+            cancel_check=cancel_check,
+        )
 
         saved_cand = parse_save(raw_text, len(candidates))
         mapped_orig = [candidates[c - 1][0] for c in saved_cand]

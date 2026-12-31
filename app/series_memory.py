@@ -333,7 +333,59 @@ def clean(data: dict) -> dict:
     typography = clean_typography(data.get("typography"))
     if typography:
         out["typography"] = typography
+    chapter_log = _clean_chapter_log(data.get("chapter_log"))
+    if chapter_log:
+        out["chapter_log"] = chapter_log
     return out
+
+
+def _clean_chapter_log(raw) -> dict:
+    if not isinstance(raw, dict):
+        return {}
+    chars_out: dict[str, dict[str, int]] = {}
+    for name, per_ch in (raw.get("characters") or {}).items():
+        clean_name = _field(name, 80).replace("|", "/")
+        if not clean_name or not isinstance(per_ch, dict):
+            continue
+        clean_per = {}
+        for lbl, cnt in per_ch.items():
+            cl = _field(lbl, 120)
+            if not cl:
+                continue
+            try:
+                clean_per[cl] = max(0, int(cnt))
+            except (TypeError, ValueError):
+                continue
+        if clean_per:
+            chars_out[clean_name] = clean_per
+    rules_out = [_field(r, 300) for r in (raw.get("rules") or []) if _field(r, 300)][-60:]
+    latest_label = _field(raw.get("latest_label"), 200)
+    latest_summary = str(raw.get("latest_summary") or "").strip()[:4000]
+    if not (chars_out or rules_out or latest_label or latest_summary):
+        return {}
+    return {
+        "characters": chars_out,
+        "rules": rules_out,
+        "latest_label": latest_label,
+        "latest_summary": latest_summary,
+    }
+
+
+def get_chapter_log(key: str | None) -> dict | None:
+    if not key:
+        return None
+    data = load(key)
+    log = data.get("chapter_log")
+    return dict(log) if isinstance(log, dict) and log else None
+
+
+def save_chapter_log(key: str | None, chapter_log: dict) -> dict | None:
+    if not key:
+        return None
+    cleaned = _clean_chapter_log(chapter_log)
+    if not cleaned:
+        return None
+    return update(key, lambda current: {**current, "chapter_log": cleaned})
 
 
 def typography_key(obj: dict, target_lang: str = "vi") -> str:
