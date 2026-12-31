@@ -18,7 +18,7 @@ from app.translation.types import VALID_L1_KINDS, WaterfallItem
 PAGES_PER_SHEET = 4
 SESSION_PAGES_PER_TURN = max(1, int(os.getenv("MANGA_PASS1_PAGES_PER_TURN", "3") or 3))
 PASS1_MAX_PIXELS_PER_TURN = max(
-    250_000, int(os.getenv("MANGA_PASS1_MAX_PIXELS_PER_TURN", "3600000") or 3600000)
+    250_000, int(os.getenv("MANGA_PASS1_MAX_PIXELS_PER_TURN", "9000000") or 9000000)
 )
 SESSION_MAX_ARCHIVED_TURNS = 40
 SESSION_EPOCH_TURNS = max(2, int(os.getenv("MANGA_PASS1_EPOCH_TURNS", "8") or 8))
@@ -390,9 +390,9 @@ class Pass1Mixin:
             "- `to`: listener name/label (or 'Reader' / 'All' / '?').\n"
             "- `kind`: one of speech | thought | shout | narration | ui | title | sfx | skip.\n"
             "Rules:\n"
-            "- `title`: chapter title / subtitle cards (preserve original art, do not translate).\n"
+            "- `title`: ONLY standalone series logo / chapter title cards outside speech balloons (preserve original art, do not translate). Any text inside a speech/thought/black balloon (even large dramatic closing lines) MUST be `speech`/`shout`/`thought`, NEVER `title`.\n"
             "- `sfx`: standalone sound effects drawn on art (preserved untouched as original art, NOT translated). Spoken cries inside speech/shout bubbles are `speech` or `shout`, NOT `sfx`.\n"
-            f"- `skip`: {NON_STORY_SKIP_TAXONOMY}.\n"
+            f"- `skip`: {NON_STORY_SKIP_TAXONOMY}. If a numbered box contains NO real text (only artwork, eyes, faces, or background), return `id | skip | - -> - | ` with EMPTY `src` — NEVER write bracketed image descriptions like `[eyes]`.\n"
             "- If the image has clean-up errors (leftover text/ghosting) or is blurry/hard to read, still read everything, then add a standalone line `[code 1]` at the very end.\n"
             "Return ONLY one line per box (no JSON, no markdown, no extra prose):\n"
             "id | kind | spk -> to | src\n"
@@ -463,19 +463,40 @@ class Pass1Mixin:
                 })
             messages = _build_messages(base_history, packet, content)
             from app.translation.flat_format import parse_pass1_flat_lines
+            from app.translation.token_budget import OutputTruncated
 
             expected_set = set(ids)
-            data, raw_text, usage, _ = self._call_chat_json(
-                messages,
-                reasoning_effort=self._reasoning_effort_for_stage("l1_read"),
-                max_tokens=65536,
-                reasoning_max_tokens=None,
-                stage_tag="l1_read",
-                json_mode=False,
-                parse_fn=lambda txt, truncated=False: parse_pass1_flat_lines(
-                    txt, allowed_ids=expected_set, truncated=truncated
-                ),
-            )
+            effort = self._reasoning_effort_for_stage("l1_read")
+            try:
+                data, raw_text, usage, _ = self._call_chat_json(
+                    messages,
+                    reasoning_effort=effort,
+                    max_tokens=65536,
+                    reasoning_max_tokens=None,
+                    stage_tag="l1_read",
+                    json_mode=False,
+                    parse_fn=lambda txt, truncated=False: parse_pass1_flat_lines(
+                        txt, allowed_ids=expected_set, truncated=truncated
+                    ),
+                )
+            except OutputTruncated:
+                if effort == "none":
+                    raise
+                logger.warning(
+                    "Reader-First Pass 1 turn {} hit finish_reason=length with reasoning={}; retrying with reasoning=none",
+                    turn_idx, effort,
+                )
+                data, raw_text, usage, _ = self._call_chat_json(
+                    messages,
+                    reasoning_effort="none",
+                    max_tokens=16384,
+                    reasoning_max_tokens=None,
+                    stage_tag="l1_read",
+                    json_mode=False,
+                    parse_fn=lambda txt, truncated=False: parse_pass1_flat_lines(
+                        txt, allowed_ids=expected_set, truncated=truncated
+                    ),
+                )
             raw_items = data.get("items") if isinstance(data, dict) else None
             if not isinstance(raw_items, list):
                 raw_items = []
@@ -678,28 +699,50 @@ class Pass1Mixin:
         )
         user_text = f"Expected box IDs: {ids}."
         from app.translation.flat_format import parse_pass1_flat_lines
+        from app.translation.token_budget import OutputTruncated
 
         expected_set = set(ids)
-        data, _, usage, _ = self._call_chat_json(
-            [
-                {"role": "system", "content": system_prompt},
-                {
-                    "role": "user",
-                    "content": [
-                        {"type": "text", "text": user_text},
-                        {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{b64}"}},
-                    ],
-                },
-            ],
-            reasoning_effort=self._reasoning_effort_for_stage("l1_read"),
-            max_tokens=65536,
-            reasoning_max_tokens=None,
-            stage_tag="l1_read",
-            json_mode=False,
-            parse_fn=lambda txt, truncated=False: parse_pass1_flat_lines(
-                txt, allowed_ids=expected_set, truncated=truncated
-            ),
-        )
+        effort = self._reasoning_effort_for_stage("l1_read")
+        rescue_msgs = [
+            {"role": "system", "content": system_prompt},
+            {
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": user_text},
+                    {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{b64}"}},
+                ],
+            },
+        ]
+        try:
+            data, _, usage, _ = self._call_chat_json(
+                rescue_msgs,
+                reasoning_effort=effort,
+                max_tokens=65536,
+                reasoning_max_tokens=None,
+                stage_tag="l1_read",
+                json_mode=False,
+                parse_fn=lambda txt, truncated=False: parse_pass1_flat_lines(
+                    txt, allowed_ids=expected_set, truncated=truncated
+                ),
+            )
+        except OutputTruncated:
+            if effort == "none":
+                raise
+            logger.warning(
+                "Reader-First Pass 1 rescue hit finish_reason=length with reasoning={}; retrying with reasoning=none",
+                effort,
+            )
+            data, _, usage, _ = self._call_chat_json(
+                rescue_msgs,
+                reasoning_effort="none",
+                max_tokens=16384,
+                reasoning_max_tokens=None,
+                stage_tag="l1_read",
+                json_mode=False,
+                parse_fn=lambda txt, truncated=False: parse_pass1_flat_lines(
+                    txt, allowed_ids=expected_set, truncated=truncated
+                ),
+            )
         # Defensive: only ids whose crops are in this strip may be
         # accepted. A fabricated row for another group's (or a
         # nonexistent) box must never overwrite that box's real read.

@@ -170,7 +170,7 @@ _GENRE_ALIASES = {
     "military": "apocalypse",
     "sports": "sports-game",
     "esports": "sports-game",
-    "game": "sports-game",
+    "game": "hunter-gate",
     "fantasy-isekai": "hunter-gate",
     "modern-romance-school": "modern-action",
     "cultivation": "murim",

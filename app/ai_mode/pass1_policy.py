@@ -260,44 +260,29 @@ def _collect_pass1_skip_and_preserve(items, objs_by_page, pending_set):
         if it.page_index not in pending_set:
             continue
         obj = objs_by_page.get(it.page_index, {}).get(str(it.obj_id))
-        if obj is None or not it.l1_done:
+        if obj is None:
             continue
-        kind = it.kind
-        # Strict credit/watermark read + non-dialogue Pass-1 verdict:
-        # preserve raw pixels, skip CTD/LaMa entirely. This must win
-        # over the watermark/bubble/skip-on-ink exclusions below —
-        # detector bubble outlines on credit logos (ch5 p000
-        # ASURASCANS.COM verified_balloon) and real ink are exactly
-        # what used to route credits into clean. Both flags are
-        # required: pass1_skip_clean alone would let the page-leftover
-        # pass re-detect and re-clean the intact credit ink, since it
-        # only excludes preserve_regions.
-        from app.region_policy import is_non_story_credit_text
-
-        if kind in ("skip", "sfx", "title") and is_non_story_credit_text(it.raw_text):
-            preserve = skip = True
-        elif obj.get("i_t3_skipped_ink"):
-            continue
-        elif has_bubble_evidence(obj):
-            continue
-        elif it.page_index in non_story_pages and kind in ("skip", "title", "sfx"):
-            preserve = skip = True
-        elif kind == "title":
-            preserve = True
-            skip = _looks_like_art_text(it.raw_text, kind)
-        elif kind == "sfx":
-            # Policy: standalone art SFX outside bubbles is preserved untouched
-            # (skip CTD/LaMa + preserve_regions); Pass 1.5 filters box clean.
-            preserve = skip = True
-        elif kind == "skip":
-            cur_vk = str(obj.get("vision_kind") or "").strip().lower()
-            is_dialogue_kind = cur_vk in ("speech", "dialogue", "narration", "system", "ui")
-            has_ink = has_source_ink(obj, it.raw_text)
-            if has_ink or is_dialogue_kind:
-                continue
+        # Invariant 1: never erase a box that Pass 1 failed to read (e.g. after
+        # a truncated turn), otherwise clean wipes it into a blank bubble.
+        if not it.l1_done:
             preserve = skip = True
         else:
-            continue
+            kind = it.kind
+            from app.region_policy import is_non_story_credit_text
+
+            if kind in ("skip", "sfx", "title") and is_non_story_credit_text(it.raw_text):
+                preserve = skip = True
+            elif kind == "sfx":
+                # Strict SFX policy: never clean or translate SFX regardless of
+                # background brightness / bubble_evidence false positives.
+                preserve = skip = True
+            elif kind == "skip":
+                preserve = skip = True
+            elif kind == "title":
+                preserve = True
+                skip = _looks_like_art_text(it.raw_text, kind)
+            else:
+                continue
         if skip:
             for ref in (obj.get("source_boxes") or []):
                 skip_ids_by_page.setdefault(it.page_index, set()).add(str(ref))

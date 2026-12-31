@@ -136,17 +136,36 @@ class AIModeRenderingMixin(RenderCheckpointMixin, AIModeFinishMixin):
                     if any(_page_needs_render(chapter_id, m, manifest,
                                                size_bands=_b, precomputed_fonts_rev=_f)
                            for m in members):
-                        # Pre-render rescue must cover every slice in a
-                        # global_seam group, not only rep_index (members[0]).
+                        # Pre-render rescue must cover slices in a global_seam
+                        # group that actually lack text_objects or have
+                        # uncleaned/deferred/residue translated boxes; skip
+                        # already-clean slices to avoid 113x manifest I/O.
+                        pages_live = manifest.get("pages") or []
                         for m in members:
                             if m != rep_index:
-                                self._progress(
-                                    min(done, total),
-                                    total,
-                                    f"Đang kiểm tra & làm sạch bổ sung lát {m + 1}/{total}...",
+                                pg_m = pages_live[m] if 0 <= m < len(pages_live) else {}
+                                has_objs = bool(pg_m.get("text_objects"))
+                                needs_rescue = bool(
+                                    pg_m.get("residue_regions")
+                                    or pg_m.get("deferred_regions")
+                                    or pg_m.get("unverified_regions")
+                                    or any(
+                                        isinstance(b, dict)
+                                        and not b.get("pass1_skip_clean")
+                                        and (b.get("deferred_reason") or b.get("safe_to_inpaint") is False)
+                                        for b in (pg_m.get("boxes") or [])
+                                    )
                                 )
-                                await asyncio.to_thread(self._ensure_objects, m)
-                                await asyncio.to_thread(self._recover_uncleaned_translated_regions, m)
+                                if not has_objs or needs_rescue:
+                                    self._progress(
+                                        min(done, total),
+                                        total,
+                                        f"Đang kiểm tra & làm sạch bổ sung lát {m + 1}/{total}...",
+                                    )
+                                    if not has_objs:
+                                        await asyncio.to_thread(self._ensure_objects, m)
+                                    if needs_rescue:
+                                        await asyncio.to_thread(self._recover_uncleaned_translated_regions, m)
                         self._progress(
                             min(done, total),
                             total,

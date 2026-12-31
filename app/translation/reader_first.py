@@ -154,7 +154,7 @@ class ReaderFirstClient(Pass1Mixin, Pass2Mixin, LLMTransport):
         env_global = os.getenv("MANGA_TRANSLATION_REASONING_EFFORT", "").strip().lower()
         if env_global in valid:
             return env_global
-        return "medium" if stage == "l1_read" else "low"
+        return "low"
 
 
     @staticmethod
@@ -729,46 +729,16 @@ class ReaderFirstClient(Pass1Mixin, Pass2Mixin, LLMTransport):
         _norm_ocr_re = re.compile(r"[^\w\u00c0-\u1ef9\u3040-\u30ff\u4e00-\u9fff\uac00-\ud7a3]+")
         script_lines: list[dict[str, Any]] = []
         for it in items:
-            # B2 + Group 2b: readable non-watermark text inside a bubble
-            # (even if Pass 1 tagged it sfx/title/skip) joins Pass 2 so LaMa
-            # never erases it into a blank bubble; standalone art sfx/title/skip
-            # outside bubbles stay preserved.
-            _is_bubble = (
-                getattr(it, "verified_balloon", False)
-                or getattr(it, "container_hint", "") in ("bubble", "spiky")
-            )
-            from app.region_policy import is_non_story_credit_text
-
-            _is_wm = is_non_story_credit_text(str(it.raw_text or ""))
-            # A readable sentence tagged skip is dialogue until proven
-            # otherwise, bubble evidence or not: gating on _is_bubble made
-            # skip terminal and the clean step erased the line into a
-            # blank bubble (2026-12-28 manga audit, ch1p5). Credit /
-            # watermark matter and short SFX-like reads stay skip; sfx and
-            # title keep the bubble gate.
-            _src_text = str(it.raw_text or "").strip()
-            _word_tokens = re.findall(r"[A-Za-zÀ-ỹ][A-Za-zÀ-ỹ']*", _src_text)
-            _cjk_chars = re.findall(r"[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]", _src_text)
-            _is_credit = bool(re.search(
-                r"\b(?:presented|translated|typeset|proofread|redrawn|scanlated|"
-                r"brought\s+to\s+you)\b[^.]{0,40}\bby\b"
-                r"|\b(?:www\.|https?://|discord\.gg)|\.com\b",
-                _src_text, re.I))
-            _skip_sentence = (
-                it.kind == "skip" and not _is_wm and not _is_credit
-                and (
-                    (len(_word_tokens) >= 3 and sum(len(t) for t in _word_tokens) >= 12)
-                    or len(_cjk_chars) >= 6
-                )
-            )
-            _bubble_translatable = (
-                (_is_bubble and it.kind in ("sfx", "title", "skip") and not _is_wm)
-                or _skip_sentence
-            )
-            # Policy: standalone art SFX outside bubbles stays untouched
-            # (skip/preserve, handled by Pass 1.5); only bubble-enclosed SFX
-            # or readable skip sentences enter Pass 2.
-            if (it.kind in ("sfx", "title", "skip") and not _bubble_translatable) or not it.raw_text:
+            # Strict SFX / skip / title policy: Pass 1's non-dialogue kinds
+            # NEVER leak into Pass 2 (prevents translating art SFX like
+            # 'RẦM'/'Vút'/'soạt' and junk skips like '[eyes]'/'MUNH'/credits).
+            if it.kind in ("sfx", "title", "skip") or not it.raw_text:
+                continue
+            # Also reject bracketed visual descriptions (e.g. "[eyes]") if a
+            # model ever emits them with a dialogue kind.
+            _src_clean = str(it.raw_text or "").strip()
+            if _src_clean.startswith("[") and _src_clean.endswith("]") and len(_src_clean) <= 40:
+                it.kind = "skip"
                 continue
             if is_verbatim_non_translatable(it.raw_text):
                 it.vi_text = it.raw_text

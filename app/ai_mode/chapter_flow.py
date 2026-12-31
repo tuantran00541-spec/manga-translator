@@ -59,12 +59,19 @@ from app.ai_mode.pass1_policy import (
 class ChapterFlowMixin:
     async def chapter_local_review(self):
         # Seam-mirror ink erase was queued during translate (clean did
-        # not exist yet); apply it now, before QC verifies residue.
+        # not exist yet); apply it now.
         await self._apply_pending_seam_repaints()
         indices = self._active_pages()
-        self.report["review_strategy"] = "local_mask_and_ctd"
         self.report["review_sheets"] = 0
         self.report["chapter_local_qc_pending"] = []
+        # The heavy 114-slice CPU CTD re-scan burned ~7-8 min/chapter while
+        # clean + pre-render rescue already handle dirty regions. Keep it
+        # opt-in via MANGA_LOCAL_REVIEW_CTD=1.
+        if os.getenv("MANGA_LOCAL_REVIEW_CTD", "0").strip().lower() not in {"1", "true", "yes", "on"}:
+            self.report["review_strategy"] = "seam_only_fast"
+            self._progress(len(indices), len(indices), "Bỏ qua QC CTD chậm (chỉ xử lý seam)")
+            return
+        self.report["review_strategy"] = "local_mask_and_ctd"
         manifest = self._manifest()
         pages = manifest.get("pages") or []
         # Per-page review checkpoint (night dig 2B R1): pages whose
