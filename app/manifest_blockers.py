@@ -262,28 +262,6 @@ def page_finish_blockers(
             continue
         bubble_evidence = has_bubble_evidence(obj)
         disposition = str(obj.get("editorial_disposition") or "").strip().lower()
-        # Blank SFX is missing reader content, not artwork (Academy ch5:
-        # 21/30 SFX auto-preserved blank, zero blockers). Only a human-
-        # reviewed preserve exempts; the old policy's self-signed
-        # editorial_reviewed stamp does not. Strict credit reads were
-        # already exempted above.
-        if (
-            str(obj.get("vision_kind") or "").strip().lower() == "sfx"
-            and not obj.get("human_reviewed")
-            and not str(obj.get("translation") or "").strip()
-            and (
-                str(obj.get("source_read") or obj.get("ocr_text") or "").strip()
-                or has_source_ink(obj, str(obj.get("ocr_text") or ""))
-                or bubble_evidence
-            )
-        ):
-            blockers.append({
-                "kind": "dialogue_missing_translation",
-                "page_index": int(page_index),
-                "object_id": str(obj.get("id") or ""),
-                "reason": "SFX has source text/ink but empty translation",
-            })
-            continue
         auto_exempt = bool(obj.get("hallucination_blocked")) or disposition in {
             "duplicate", "non_story", "noise", "preserve",
         }
@@ -401,11 +379,7 @@ def page_finish_blockers(
         if obj is None:
             continue
         if not str(obj.get("translation") or "").strip():
-            if not (
-                str(obj.get("vision_kind") or "").strip().lower() == "sfx"
-                and not obj.get("human_reviewed")
-            ):
-                continue
+            continue
         if obj.get("human_reviewed"):
             continue
         oid = str(obj.get("id") or "")

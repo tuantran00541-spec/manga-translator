@@ -238,11 +238,23 @@ class ChapterFlowMixin:
                 latest = load_manifest_raw(self.job.chapter_id)
                 for pi, oids in dropped_by_page.items():
                     oid_set = set(oids)
-                    for obj in latest["pages"][pi].get("text_objects") or []:
+                    page_objs = latest["pages"][pi].get("text_objects") or []
+                    surviving_box_ids = {
+                        str(ref)
+                        for o in page_objs
+                        if isinstance(o, dict) and str(o.get("id")) not in oid_set
+                        and not o.get("source_missing") and not o.get("joined_into") and not o.get("overlap_dropped")
+                        for ref in (o.get("source_boxes") or [])
+                    }
+                    orphan_skip_boxes: set[str] = set()
+                    for obj in page_objs:
                         if isinstance(obj, dict) and str(obj.get("id")) in oid_set:
                             is_bubble_obj = has_bubble_evidence(obj)
                             obj["translation"] = ""
                             obj["translation_attempted"] = True
+                            for ref in (obj.get("source_boxes") or []):
+                                if str(ref) not in surviving_box_ids:
+                                    orphan_skip_boxes.add(str(ref))
                             if is_bubble_obj:
                                 # L0 only drops a verified/bubble object when >=0.70 covered by a
                                 # surviving sibling on the same page; mark it as an explicit duplicate
@@ -255,6 +267,10 @@ class ChapterFlowMixin:
                             else:
                                 obj["vision_kind"] = "fragment"
                                 obj["typography_role"] = "sfx"
+                    if orphan_skip_boxes:
+                        for b in latest["pages"][pi].get("boxes") or []:
+                            if isinstance(b, dict) and str(b.get("id")) in orphan_skip_boxes:
+                                b["pass1_skip_clean"] = True
                 save_manifest_raw(self.job.chapter_id, latest)
 
         ledger = self.job.request_ledger
@@ -564,17 +580,15 @@ class ChapterFlowMixin:
                     self.job.chapter_id, pi, obj, page, it.raw_text, it.vi_text, raw_cache_wf,
                 )
                 _bubble_evidence = has_bubble_evidence(obj)
-                # SFX is reader content (Academy ch5 flip): a translated
-                # sfx is lettered bubble or not; a blank sfx falls to the
-                # missing_translation flag below, never self-preserved.
-                # A skip item Pass 2 actually translated is a readable
-                # sentence, lettered even without bubble evidence; title
-                # still needs the bubble to fall through.
+                # Policy: standalone art SFX outside bubbles stays untouched
+                # (preserved raw, not translated/cleaned). Bubble-enclosed SFX
+                # and title that Pass 2 translated, or readable skip sentences,
+                # are lettered normally.
                 _translated_bubble_item = bool(it.vi_text) and (
-                    it.kind in ("skip", "sfx")
-                    or (it.kind == "title" and _bubble_evidence)
+                    it.kind == "skip"
+                    or (it.kind in ("sfx", "title") and _bubble_evidence)
                 )
-                if it.kind == "title" and not hall_reason and not _translated_bubble_item:
+                if it.kind in ("sfx", "title") and not hall_reason and not _translated_bubble_item:
                     is_bubble = has_bubble_evidence(obj)
                     if (
                         it.kind == "title"

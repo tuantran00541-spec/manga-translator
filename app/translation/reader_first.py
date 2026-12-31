@@ -531,10 +531,17 @@ class ReaderFirstClient(Pass1Mixin, Pass2Mixin, LLMTransport):
                         if usage:
                             pass1_usage_records.append(usage)
                             pass1_cache_monitor.record(usage, prefix_chars=prefix_chars)
+                        turn_allowed_ids = {it.seq for it in group_items}
                         for row in rows:
                             if isinstance(row, dict) and "id" in row:
                                 try:
                                     seq = int(row["id"])
+                                    if seq not in turn_allowed_ids:
+                                        logger.warning(
+                                            "Reader-First Pass 1 session turn {} ignored out-of-turn id={}",
+                                            t_idx, seq,
+                                        )
+                                        continue
                                     pass1_by_seq[seq] = row
                                     if route_info:
                                         pass1_route_by_seq[seq] = route_info
@@ -593,10 +600,17 @@ class ReaderFirstClient(Pass1Mixin, Pass2Mixin, LLMTransport):
                                 rows, usage, route_info = fut.result()
                                 if usage:
                                     pass1_usage_records.append(usage)
+                                batch_allowed_ids = {it.seq for it in sheet_batches[idx][1]}
                                 for row in rows:
                                     if isinstance(row, dict) and "id" in row:
                                         try:
                                             seq = int(row["id"])
+                                            if seq not in batch_allowed_ids:
+                                                logger.warning(
+                                                    "Reader-First Pass 1 sheet {} ignored out-of-batch id={}",
+                                                    idx, seq,
+                                                )
+                                                continue
                                             pass1_by_seq[seq] = row
                                             if route_info:
                                                 pass1_route_by_seq[seq] = route_info
@@ -751,13 +765,10 @@ class ReaderFirstClient(Pass1Mixin, Pass2Mixin, LLMTransport):
                 (_is_bubble and it.kind in ("sfx", "title", "skip") and not _is_wm)
                 or _skip_sentence
             )
-            # SFX is reader content: it joins Pass 2 bubble or not
-            # (Academy ch5: 21/30 SFX silently preserved blank). Title/
-            # skip keep the bubble gate; a watermark read tagged sfx is
-            # credit matter and stays out (collect preserves it raw).
-            if (it.kind in ("title", "skip") and not _bubble_translatable) or not it.raw_text:
-                continue
-            if it.kind == "sfx" and _is_wm:
+            # Policy: standalone art SFX outside bubbles stays untouched
+            # (skip/preserve, handled by Pass 1.5); only bubble-enclosed SFX
+            # or readable skip sentences enter Pass 2.
+            if (it.kind in ("sfx", "title", "skip") and not _bubble_translatable) or not it.raw_text:
                 continue
             if is_verbatim_non_translatable(it.raw_text):
                 it.vi_text = it.raw_text
@@ -1046,7 +1057,15 @@ class ReaderFirstClient(Pass1Mixin, Pass2Mixin, LLMTransport):
                         for k, v in res["glossary"].items():
                             if str(k).strip() and str(v).strip():
                                 known_glossary[str(k).strip()] = str(v).strip()
-                    parsed_trans = _parse_translations(res)
+                    chunk_ids = {line["id"] for line in chunk}
+                    raw_parsed = _parse_translations(res)
+                    parsed_trans = {k: v for k, v in raw_parsed.items() if k in chunk_ids}
+                    dropped_ids = sorted(set(raw_parsed) - chunk_ids)
+                    if dropped_ids:
+                        logger.warning(
+                            "Reader-First Pass 2 chunk ignored out-of-chunk ids={}",
+                            dropped_ids[:10],
+                        )
                     trans_by_id.update(parsed_trans)
                     route_info = self._last_route_info()
                     if route_info:
@@ -1105,7 +1124,9 @@ class ReaderFirstClient(Pass1Mixin, Pass2Mixin, LLMTransport):
                             comic_format=comic_format,
                         )
                         pass2_usage_records.extend(rescue_usages)
-                        parsed_rescue = _parse_translations(rescue_res)
+                        rchunk_ids = {line["id"] for line in rchunk}
+                        raw_rescue = _parse_translations(rescue_res)
+                        parsed_rescue = {k: v for k, v in raw_rescue.items() if k in rchunk_ids}
                         trans_by_id.update(parsed_rescue)
                         route_info = self._last_route_info()
                         if route_info:

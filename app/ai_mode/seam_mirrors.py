@@ -136,6 +136,12 @@ def _owner(pages: list, page_index: int, obj: dict, *, skip_mirrors: bool = Fals
             continue
         if not _source_texts_agree(obj, best[0]):
             continue
+        # When both objects lack OCR/source_read (e.g. pre-Pass-1 fast-detect),
+        # require tighter geometry agreement so distinct adjacent bubbles near
+        # a seam are never falsely paired as mirror/owner.
+        if not _source_words(obj) and not _source_words(best[0]):
+            if _shared(rect, best[1]) < 0.75 or _rect_iou(rect, best[1]) < 0.55:
+                continue
         if _separate_lobes(_global_bubble(obj, core[0]), _global_bubble(best[0], other_core[0])):
             continue
         center = (min(rect[1], best[1][1]) + max(rect[3], best[1][3])) / 2

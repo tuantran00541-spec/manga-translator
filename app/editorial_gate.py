@@ -284,16 +284,7 @@ def editorial_preflight(
                 continue
             # A non-empty string is not proof that the requested language was produced.
             disposition = _reviewed_disposition({}, [obj])
-            # Drawn SFX is reader content: a stale auto-preserve stamp without
-            # human_reviewed must not exempt blank SFX here while finish_blockers blocks it.
-            is_unreviewed_sfx_preserve = (
-                disposition == "preserve"
-                and _norm(obj.get("vision_kind")) == "sfx"
-                and not obj.get("human_reviewed")
-                and not object_non_story_credit_text(obj)
-                and not str(obj.get("translation") or "").strip()
-            )
-            if disposition in EDITORIAL_DROP_DISPOSITIONS and not is_unreviewed_sfx_preserve:
+            if disposition in EDITORIAL_DROP_DISPOSITIONS:
                 continue
             if obj.get("translation_language_issue") and not script_review_is_current(obj):
                 from app.translation.vision import _filter_foreign_lines

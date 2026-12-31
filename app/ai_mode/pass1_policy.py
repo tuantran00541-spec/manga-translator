@@ -72,7 +72,9 @@ def _hallucination_or_watermark_reason(
     if not linked or any(b.get("manual") or b.get("origin") == "manual" for b in linked):
         return None
     if not all(
-        b.get("deferred_reason") or b.get("safe_to_inpaint") is False or float(b.get("confidence", 1.0)) < 0.72
+        b.get("deferred_reason")
+        or (b.get("safe_to_inpaint") is False and str(b.get("mask_source") or "") != "kiuyha_fast")
+        or float(b.get("confidence", 1.0)) < 0.72
         for b in linked
     ):
         return None
@@ -284,10 +286,9 @@ def _collect_pass1_skip_and_preserve(items, objs_by_page, pending_set):
             preserve = True
             skip = _looks_like_art_text(it.raw_text, kind)
         elif kind == "sfx":
-            # SFX is translated + cleaned like dialogue; never
-            # skip-clean/preserve. Strict-credit and non-story-page
-            # arms above still preserve credit matter tagged sfx.
-            continue
+            # Policy: standalone art SFX outside bubbles is preserved untouched
+            # (skip CTD/LaMa + preserve_regions); Pass 1.5 filters box clean.
+            preserve = skip = True
         elif kind == "skip":
             cur_vk = str(obj.get("vision_kind") or "").strip().lower()
             is_dialogue_kind = cur_vk in ("speech", "dialogue", "narration", "system", "ui")

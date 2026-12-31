@@ -133,6 +133,8 @@ class AIModeFinishMixin:
             # qc/render errors do (S3).
             if (self.report.get("editorial_blockers") or self.report.get("finish_blockers") or layout_reviews
                     or self.report.get("qc_errors") or self.report.get("render_errors")
+                    or self.report.get("waterfall_blockers") or self.report.get("translate_errors")
+                    or self.report.get("clean_errors")
                     or self.report.get("chapter_unchecked_slices") or self.report.get("chapter_recovery_pending")
                     or self.report.get("chapter_billing_blocker") or self.report.get("chapter_local_qc_pending")):
                 self.report["series_memory_deferred"] = (
