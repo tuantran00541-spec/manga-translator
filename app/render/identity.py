@@ -265,3 +265,27 @@ def render_artifact_is_current(
         current_signature == expected_signature
         and current_output_revision == stored_output_revision
     )
+
+def _signature_context(manifest: dict):
+    """Chapter-wide render-signature inputs, computed once per pass.
+
+    Bare per-page signature probes recompute chapter size bands (O(P*Q))
+    and the font-library revision for every page, making checkpoint /
+    finish / export loops quadratic. Compute both once and thread them.
+    Returns (size_bands, fonts_rev); either may be None on failure, in
+    which case the signature code falls back to computing it per page.
+    """
+    bands = None
+    frev = None
+    try:
+        from app.render.size_bands import chapter_size_bands
+        bands = chapter_size_bands(manifest.get("pages") or [])
+    except Exception:
+        bands = None
+    try:
+        from app.render.font_catalog import font_library_revision
+        frev = font_library_revision()
+    except Exception:
+        frev = None
+    return bands, frev
+

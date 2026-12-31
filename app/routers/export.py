@@ -26,7 +26,7 @@ from app.routers.image import _current_rendered_path, _fallback_page_path
 
 def _sig_ctx(manifest: dict):
     try:
-        from app.ai_mode.job_rendering import _signature_context
+        from app.render.identity import _signature_context
         return _signature_context(manifest)
     except Exception:
         return None, None

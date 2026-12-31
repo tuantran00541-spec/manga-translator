@@ -66,6 +66,15 @@ from app.render._page_renderer_helpers import (
     cleanup_tmp,
     render_boxes_legacy,
 )
+from app.render.render_stages import (
+    check_uncleaned_source_box,
+    dedup_render_objects,
+    is_merged_source_box,
+    recover_pca_angle_deg,
+    resolve_collision_fallback,
+    resolve_source_cap_px,
+    restore_non_story_smear,
+)
 
 # Names re-exported for routers/tests and monkeypatch points resolved through
 # this module (see _page_renderer_helpers._get_render_text_in_box).
@@ -219,57 +228,7 @@ def render_text_objects(
     chambers = _plan_balloon_lettering(
         clean, req, objects, style_maps, source_image_loader, core, anchors_by_id,
     )
-    consumed = set()
-    # If two overlapping regions on the same page carry the exact same translation,
-    # keep the larger region and drop the smaller sliver before rendering.
-    _seen_by_area = []
-    for _o in objects:
-        _tr = str(_object_translation(req, _o) or "").strip()
-        _r = _o.get("region")
-        if not _tr or not isinstance(_r, dict) or not _o.get("id"):
-            continue
-        try:
-            _rx1, _ry1, _rx2, _ry2 = int(_r["x1"]), int(_r["y1"]), int(_r["x2"]), int(_r["y2"])
-        except (KeyError, TypeError, ValueError):
-            continue
-        _area = max(0, _rx2 - _rx1) * max(0, _ry2 - _ry1)
-        _seen_by_area.append((_area, _o["id"], _tr, (_rx1, _ry1, _rx2, _ry2)))
-    _seen_by_area.sort(key=lambda item: item[0], reverse=True)
-    _kept_same_text: list[tuple[str, str, tuple[int, int, int, int]]] = []
-
-    def _norm_words(value: str) -> str:
-        return " ".join(re.findall(r"[^\W_]+", value.casefold(), flags=re.UNICODE))
-
-    for _area, _oid, _tr, _rect in _seen_by_area:
-        _norm = _norm_words(_tr)
-        if any(
-            (
-                _ktr == _tr
-                and max(_rect[0], _kr[0]) < min(_rect[2], _kr[2])
-                and max(_rect[1], _kr[1]) <= min(_rect[3], _kr[3]) + 24
-            )
-            or (
-                # Stray fragment split off a larger object ("CAN" ->
-                # "NHÌN" painted over art, 2026-12-28 manga audit): the
-                # fragment region sits inside the larger region and its
-                # words are already part of the larger translation.
-                # Contained dialogue with different words is kept.
-                _norm
-                and len(_norm) >= 2
-                and _norm != _norm_words(_ktr)
-                and f" {_norm} " in f" {_norm_words(_ktr)} "
-                and _area > 0
-                and (max(0, min(_rect[2], _kr[2]) - max(_rect[0], _kr[0]))
-                     * max(0, min(_rect[3], _kr[3]) - max(_rect[1], _kr[1])))
-                >= 0.9 * _area
-            )
-            for _koid, _ktr, _kr in _kept_same_text
-        ):
-            consumed.add(_oid)
-            if verdicts is not None:
-                verdicts.append({"id": _oid, "guard": "dedup_frame", "review": True})
-        else:
-            _kept_same_text.append((_oid, _tr, _rect))
+    consumed = dedup_render_objects(objects, req, verdicts)
     pending = deque(objects)
     while pending:
         original = obj = pending.popleft()
@@ -282,77 +241,11 @@ def render_text_objects(
         if auto_text:
             translation = collapse_repeated_lines(translation)
         if not (translation or "").strip() or str(translation).strip().lower() in PLACEHOLDER_TRANSLATIONS:
-            # Half-erased strict non-story credit (Academy ch5 p000/p086 logo:
-            # seed retained share 0.16/0.43 vs <=0.06 cleanly erased)
-            # ships as an unreadable smear. Restore the raw credit onto the
-            # output canvas only (never mutate `clean` in-memory, which would
-            # poison priority retries), and only for verified credit text.
-            from app.region_policy import object_non_story_credit_text
-
-            if (str(obj.get("editorial_disposition") or "").lower() == "non_story"
-                    and object_non_story_credit_text(obj)
-                    and source_image_loader is not None
-                    and _valid_region(obj.get("region"))):
-                _reg = obj["region"]
-                _rx1 = max(0, min(img_w, int(_reg["x1"])))
-                _ry1 = max(0, min(img_h, int(_reg["y1"])))
-                _rx2 = max(0, min(img_w, int(_reg["x2"])))
-                _ry2 = max(0, min(img_h, int(_reg["y2"])))
-                _orig_rect = (_rx1, _ry1, _rx2, _ry2)
-                # Transitive union over overlapping non-story credit fragments.
-                _merged_ids: set[int] = {id(obj)}
-                _changed = True
-                while _changed:
-                    _changed = False
-                    for _other in objects:
-                        if id(_other) in _merged_ids or not _valid_region(_other.get("region")):
-                            continue
-                        if str(_other.get("editorial_disposition") or "").lower() != "non_story":
-                            continue
-                        if str(_object_translation(req, _other) or "").strip():
-                            continue
-                        _or = _other["region"]
-                        _ox1, _oy1 = int(_or["x1"]), int(_or["y1"])
-                        _ox2, _oy2 = int(_or["x2"]), int(_or["y2"])
-                        if _rx1 < _ox2 and _ox1 < _rx2 and _ry1 < _oy2 and _oy1 < _ry2:
-                            _rx1, _ry1 = min(_rx1, _ox1), min(_ry1, _oy1)
-                            _rx2, _ry2 = max(_rx2, _ox2), max(_ry2, _oy2)
-                            _merged_ids.add(id(_other))
-                            _changed = True
-                _rx1 = max(0, min(img_w, _rx1))
-                _ry1 = max(0, min(img_h, _ry1))
-                _rx2 = max(0, min(img_w, _rx2))
-                _ry2 = max(0, min(img_h, _ry2))
-                _overlaps_placed = any(
-                    _rx1 < px2 and px1 < _rx2 and _ry1 < py2 and py1 < _ry2
-                    for px1, py1, px2, py2 in placed_boxes
-                )
-                if _rx1 < _rx2 and _ry1 < _ry2 and not _overlaps_placed:
-                    from app.inpaint.cleanup_verification import seed_retained_share
-                    from app.mask_store import decode_mask_value as _decode_mask
-
-                    _seed = _decode_mask(obj.get("letters_mask"))
-                    _raw_bgr = _get_raw_bgr()
-                    _share = (
-                        seed_retained_share(
-                            _raw_bgr, _get_clean_bgr(), _orig_rect, _seed)
-                        if _raw_bgr is not None else None
-                    )
-                    if _share is not None and _share >= 0.12:
-                        _raw_src = source_image_loader()
-                        if _raw_src is not None and _raw_src.size == image.size:
-                            _raw_rgb = (
-                                _raw_src if _raw_src.mode == image.mode
-                                else _raw_src.convert(image.mode))
-                            _patch = _raw_rgb.crop((_rx1, _ry1, _rx2, _ry2))
-                            image.paste(_patch, (_rx1, _ry1))
-                            _scratch_img[0] = None
-                            if verdicts is not None:
-                                verdicts.append({
-                                    "id": oid,
-                                    "guard": "non_story_smear_preserved",
-                                    "seed_retained_share": round(_share, 3),
-                                })
+            restore_non_story_smear(
+                obj, oid, objects, req, image, placed_boxes,
+                source_image_loader, _get_raw_bgr, _get_clean_bgr,
+                _invalidate_img_scratch, verdicts,
+            )
             continue
         # Tiny auto-generated non-dialogue skip/fragment sliver split off
         # title art (Academy ch5 p000 "Học viện" 46x34). Never drop manual
@@ -468,113 +361,35 @@ def render_text_objects(
             # the colour resample, leaving generic black-on-art renders
             # (ch4 p49 xèo).
             container = "free"
-        if (auto_text and role_key in ("dialogue", "shout", "thought", "narration")
-                and not verified_balloon
-                and container not in ("bubble", "spiky", "box", "screen")
-                and obj.get("letters_mask") and _valid_region(obj.get("letter_bounds"))):
-            # Merged source box: the letters hold the anchor cluster plus a
-            # far secondary cluster of glyph-sized components (another
-            # object's lettering, e.g. ch4 p49 SFX blob + PLEASE bubble).
-            # The translation belongs to one of them and the anchor picked
-            # the wrong surface; painting either way is a guess, so defer
-            # to review instead of painting on the blob.
-            from app.mask_store import decode_mask_value
-            import cv2 as _cv2
-
-            _letters = decode_mask_value(obj.get("letters_mask"))
-            _lb = obj["letter_bounds"]
-            if (_letters is not None
-                    and _letters.shape == (coords_raw[3] - coords_raw[1],
-                                           coords_raw[2] - coords_raw[0])):
-                _n, _lab, _stats, _cent = _cv2.connectedComponentsWithStats(
-                    (_letters > 0).astype(np.uint8), connectivity=8
-                )
-                _secondary = 0
-                _secondary_area = 0
-                for _s in _stats[1:]:
-                    if _s[4] < 400:
-                        continue
-                    _bx1, _by1 = coords_raw[0] + int(_s[0]), coords_raw[1] + int(_s[1])
-                    _bx2, _by2 = _bx1 + int(_s[2]), _by1 + int(_s[3])
-                    # Far, not just outside: other dialogue lines of the
-                    # same bubble sit within a line gap of the anchor
-                    # cluster; a merged second object is separated by a
-                    # wide empty band (p49 PLEASE gap 233px).
-                    if (_bx2 < int(_lb["x1"]) - 96 or _bx1 > int(_lb["x2"]) + 96
-                            or _by2 < int(_lb["y1"]) - 96 or _by1 > int(_lb["y2"]) + 96):
-                        _secondary += 1
-                        _secondary_area += int(_s[4])
-                if _secondary >= 3 and _secondary_area >= 2000:
-                    if verdicts is not None:
-                        verdicts.append({
-                            "id": oid, "guard": "merged_source_box", "review": True,
-                        })
-                    continue
+        if (
+            auto_text
+            and role_key in ("dialogue", "shout", "thought", "narration")
+            and not verified_balloon
+            and container not in ("bubble", "spiky", "box", "screen")
+            and obj.get("letters_mask")
+            and _valid_region(obj.get("letter_bounds"))
+            and is_merged_source_box(obj, coords_raw)
+        ):
+            if verdicts is not None:
+                verdicts.append({"id": oid, "guard": "merged_source_box", "review": True})
+            continue
         requested_size = style_get(font_sizes_dict, oid, obj_style.get("fontSize", "auto"))
         # Crossing a core boundary must not use a chapter preference on only the owner.
         crosses_core = bool(obj.get("seam_owner") or coords[1] < core[0] or coords[3] > core[1])
-        frame_cap_measured = manifest_cap is not None
-        cap_suppressed = False
-        if (auto_text and _uses_auto_geometry(obj) and _is_auto_style(requested_size)
-                and not crosses_core and source_image_loader is not None):
-            source = source_image_loader()
-            if source is not None:
-                lb = obj.get("letter_bounds")
-                region_bounds = box_bounds(obj.get("region"))
-                rect = coords_raw
-                if _valid_region(lb) and region_bounds is not None:
-                    lb_box = tuple(int(lb[k]) for k in ("x1", "y1", "x2", "y2"))
-                    if _boxes_overlap(lb_box, region_bounds):
-                        rect = lb_box
-                sx1, sy1 = max(0, min(source.width, rect[0])), max(0, min(source.height, rect[1]))
-                sx2, sy2 = max(0, min(source.width, rect[2])), max(0, min(source.height, rect[3]))
-                raw_cap = None
-                if sx2 > sx1 and sy2 > sy1:
-                    bgr = np.asarray(source.crop((sx1, sy1, sx2, sy2)).convert("RGB"))[:, :, ::-1]
-                    ocr_compact = "".join(str(obj.get("ocr_text") or "").split())
-                    short_text = len("".join(translation.split())) <= 2 or (0 < len(ocr_compact) <= 3)
-                    raw_cap = source_cap_px(
-                        bgr, (0, 0, sx2 - sx1, sy2 - sy1),
-                        min_pieces=1 if short_text else 3,
-                    )
-                    if raw_cap is None and not short_text:
-                        raw_cap = source_cap_px(bgr, (0, 0, sx2 - sx1, sy2 - sy1), min_pieces=1)
-                if raw_cap is not None:
-                    if (raw_cap >= 100
-                            and raw_cap > 0.5 * min(coords_raw[2] - coords_raw[0],
-                                                    coords_raw[3] - coords_raw[1])):
-                        # Giant SFX contamination: preserve healthy manifest_cap if present,
-                        # otherwise let the band/default cap supply a sane size.
-                        if manifest_cap is not None:
-                            effective_source_cap = manifest_cap
-                            frame_cap_measured = True
-                        else:
-                            effective_source_cap = None
-                            frame_cap_measured = False
-                            cap_suppressed = True
-                    else:
-                        effective_source_cap = raw_cap
-                        frame_cap_measured = True
-        if (not frame_cap_measured and not crosses_core and _is_auto_style(requested_size) and uses_dialogue_size(obj)
-                and isinstance(size_bands, dict) and "dialogue" in size_bands):
-            effective_source_cap = preferred_dialogue_cap(size_bands["dialogue"])
-            band_cap_applied = True
-        elif not crosses_core and effective_source_cap is None and isinstance(size_bands, dict):
-            # Source measurement failed: fall back to the chapter size band
-            # (role band, else the dialogue band) instead of box-fill sizing.
-            band = size_bands.get(role_key) or size_bands.get("dialogue")
-            if isinstance(band, (list, tuple)) and len(band) == 2:
-                effective_source_cap = preferred_dialogue_cap(band)
-        if (effective_source_cap is None and container == "free" and auto_text
-                and _uses_auto_geometry(obj) and _is_auto_style(requested_size)
-                and source_image_loader is not None):
-            source = source_image_loader()
-            if source is not None:
-                bgr = np.asarray(source.crop((x1, y1, x2, y2)).convert("RGB"))[:, :, ::-1]
-                effective_source_cap = source_cap_px(
-                    bgr, (0, 0, x2 - x1, y2 - y1),
-                    min_pieces=1 if len("".join(translation.split())) <= 2 else 3,
-                )
+        effective_source_cap = resolve_source_cap_px(
+            obj,
+            translation,
+            coords_raw,
+            (x1, y1, x2, y2),
+            requested_size=requested_size,
+            crosses_core=crosses_core,
+            auto_text=auto_text,
+            container=container,
+            role_key=role_key,
+            manifest_cap=manifest_cap,
+            size_bands=size_bands,
+            source_image_loader=source_image_loader,
+        )
         ocr_size_default = None if effective_source_cap is not None else obj.get("ocr_font_size")
         box_size = _resolve_ocr_style(
             style_get(font_sizes_dict, oid),
@@ -717,52 +532,10 @@ def render_text_objects(
                 # spilled off the panel. Recover the angle from the
                 # letters-mask PCA for ui/system signs only (dialogue
                 # bubbles never rotate); eig ratio + wide letter_bounds
-                # keep stacked two-line signs (PCA-diagonal false) out.
-                if (not style.get("angle_deg")
-                        and (role_key == "system_ui"
-                             or str(obj.get("vision_kind") or "").lower()
-                             in ("ui", "system"))
-                        and _valid_region(obj.get("letter_bounds"))):
-                    _lb = obj["letter_bounds"]
-                    _lb_w = int(_lb["x2"]) - int(_lb["x1"])
-                    _lb_h = max(1, int(_lb["y2"]) - int(_lb["y1"]))
-                    _ys, _xs = np.nonzero(decoded_letters > 0)
-                    if _lb_w >= 1.6 * _lb_h and len(_xs) >= 500:
-                        _pts = np.column_stack([_xs, _ys]).astype(float)
-                        _cov = np.cov((_pts - _pts.mean(axis=0)).T)
-                        _vals, _vecs = np.linalg.eigh(_cov)
-                        if _vals[1] >= 4.0 * max(_vals[0], 1e-9):
-                            _ang = math.degrees(math.atan2(
-                                float(_vecs[1, 1]), float(_vecs[0, 1])))
-                            _ang = ((_ang + 90.0) % 180.0) - 90.0
-                            if 8.0 <= abs(_ang) <= 35.0:
-                                style["angle_deg"] = round(_ang, 1)
-        if (not band_cap_applied and not frame_cap_measured and not cap_suppressed and auto_text
-                and _uses_auto_geometry(obj) and _is_auto_style(requested_size)
-                and not crosses_core and source_image_loader is not None):
-            current_cap = style.get("source_cap_px")
-            if current_cap is None or float(current_cap) < 48:
-                source = source_image_loader()
-                if source is not None:
-                    sx1, sy1, sx2, sy2 = style.get("source_letter_box") or (x1, y1, x2, y2)
-                    sx1 = max(0, min(source.width, int(sx1)))
-                    sy1 = max(0, min(source.height, int(sy1)))
-                    sx2 = max(0, min(source.width, int(sx2)))
-                    sy2 = max(0, min(source.height, int(sy2)))
-                    if sx2 > sx1 and sy2 > sy1:
-                        bgr = np.asarray(source.crop((sx1, sy1, sx2, sy2)).convert("RGB"))[:, :, ::-1]
-                        ocr_compact = "".join(str(obj.get("ocr_text") or "").split())
-                        short_text = len("".join(translation.split())) <= 2 or (0 < len(ocr_compact) <= 3)
-                        raw_cap = source_cap_px(
-                            bgr, (0, 0, sx2 - sx1, sy2 - sy1),
-                            min_pieces=1 if short_text else 3,
-                        )
-                        if raw_cap is None and not short_text:
-                            raw_cap = source_cap_px(bgr, (0, 0, sx2 - sx1, sy2 - sy1), min_pieces=1)
-                        if raw_cap is not None and (
-                            current_cap is None or raw_cap >= max(20, 1.65 * float(current_cap))
-                        ):
-                            style["source_cap_px"] = raw_cap
+                if not style.get("angle_deg"):
+                    _pca_ang = recover_pca_angle_deg(obj, decoded_letters, role_key)
+                    if _pca_ang is not None:
+                        style["angle_deg"] = _pca_ang
         moved_by_user = user_position(original)
         agent_contained = (
             bool(original.get("agent_bubble_contained"))
@@ -902,79 +675,21 @@ def render_text_objects(
             if probe_stats.get("lines", 0) and probe_stats["lines"] < len(render_text.splitlines()):
                 render_text = joined
         try:
-            if (
-                auto_text
-                and source_boxes is not None
-                and source_image_loader is not None
+            if check_uncleaned_source_box(
+                obj, oid, coords, style, role_key,
+                auto_text=auto_text,
+                source_boxes=source_boxes,
+                source_image_loader=source_image_loader,
+                clean=clean,
+                image=image,
+                protected_regions=protected_regions,
+                placed_boxes=placed_boxes,
+                get_raw_bgr=_get_raw_bgr,
+                get_clean_bgr=_get_clean_bgr,
+                invalidate_scratch=_invalidate_img_scratch,
+                verdicts=verdicts,
             ):
-                src_ids = source_box_ids(obj)
-                has_deferred_box = any(
-                    isinstance(source_boxes.get(sid), dict)
-                    and (source_boxes[sid].get("deferred_reason") or source_boxes[sid].get("safe_to_inpaint") is False)
-                    for sid in src_ids
-                )
-                # SFX on art (Academy ch5 p059/p048/p071): the CTD letters
-                # mask can cover only a fragment of the Kiuyha box, so
-                # clean leaves the source glyphs essentially untouched
-                # while the box stays safe_to_inpaint=True — the deferred
-                # gate never fired and Vietnamese was drawn over Korean.
-                # Judge SFX over the whole box (letter_bounds is the
-                # fragment) with a looser mean-diff bound: clean that
-                # actually erased glyphs moves the mean far more
-                # (ch5 cleaned SFX mean_diff 16.9-28.4 vs uncleaned
-                # 0.1-8.1 at retained ratio >= 0.75).
-                is_sfx_role = role_key == "sfx"
-                if has_deferred_box or is_sfx_role:
-                    raw_src = source_image_loader()
-                    if raw_src is not None and raw_src.size == clean.size:
-                        from app.inpaint.cleanup_verification import retained_source_ink_stats
-
-                        check_rect = coords if is_sfx_role else (
-                            style.get("source_letter_box") or coords)
-                        raw_bgr = _get_raw_bgr()
-                        clean_bgr = _get_clean_bgr()
-                        ink_stats = retained_source_ink_stats(
-                            raw_bgr,
-                            clean_bgr,
-                            tuple(int(v) for v in check_rect),
-                            preserve_regions=protected_regions,
-                            # A false bubble outline on SFX art (ch5 p071)
-                            # restricts ink to its interior and hides the
-                            # retained glyphs outside it.
-                            bubble_mask=None if is_sfx_role else obj.get("bubble_mask"),
-                        )
-                        if ink_stats is not None:
-                            clamped_rect, fg_mask, ink_cnt, ret_cnt, mean_diff = ink_stats
-                            if is_sfx_role and fg_mask is not None and ink_cnt > 0:
-                                _cx1, _cy1, _cx2, _cy2 = clamped_rect
-                                _ink_diff = float(np.mean(np.abs(
-                                    raw_bgr[_cy1:_cy2, _cx1:_cx2][fg_mask].astype(np.float32)
-                                    - clean_bgr[_cy1:_cy2, _cx1:_cx2][fg_mask].astype(np.float32)
-                                )))
-                            else:
-                                _ink_diff = mean_diff
-                            mean_limit = 10.0 if is_sfx_role else 2.5
-                            if ink_cnt >= 24 and ret_cnt / ink_cnt >= 0.75 and _ink_diff < mean_limit:
-                                if is_sfx_role:
-                                    # Restore raw SFX onto the output canvas only;
-                                    # never mutate `clean` in-memory (breaks retries).
-                                    rx1 = max(0, min(img_w, int(coords[0])))
-                                    ry1 = max(0, min(img_h, int(coords[1])))
-                                    rx2 = max(0, min(img_w, int(coords[2])))
-                                    ry2 = max(0, min(img_h, int(coords[3])))
-                                    overlaps_placed = any(
-                                        rx1 < px2 and px1 < rx2
-                                        and ry1 < py2 and py1 < ry2
-                                        for px1, py1, px2, py2 in placed_boxes
-                                    )
-                                    if rx1 < rx2 and ry1 < ry2 and not overlaps_placed:
-                                        raw_rgb = raw_src if raw_src.mode == image.mode else raw_src.convert(image.mode)
-                                        patch = raw_rgb.crop((rx1, ry1, rx2, ry2))
-                                        image.paste(patch, (rx1, ry1))
-                                        _scratch_img[0] = None
-                                if verdicts is not None:
-                                    verdicts.append({"id": oid, "guard": "uncleaned_source_box", "review": True})
-                                continue
+                continue
             rendered = []
             last_error = None
             from app.config import DEFAULT_FONT
@@ -1280,114 +995,16 @@ def render_text_objects(
                     if best is None or key < best[0]:
                         best = (key, None, None, box, item_stats, item[1])
                 if not painted and best is not None:
-                    # Collision fallback for every object, including
-                    # authorized-chamber and compose-layout ones: the old
-                    # gate (layout_score None + authorized None) meant a
-                    # double-bubble lobe that collided was dropped as
-                    # skipped_collision with no shift/stack attempt
-                    # (Asura ch4 p60 lost dialogue). Ink-inside-authorized
-                    # checks below still guard placement.
-                    _, _, _, box, item_stats, best_attempt = best
-                    cand_frame = item_stats.get("frame") or authorized
-                    cand_fit = item_stats.get("fit_box") or cand_frame
-                    dy = None
-                    if box is not None:
-                        dy = _clearing_shift(
-                            box, placed_boxes, img_h, frame=cand_frame,
-                            anchor_box=cand_fit,
-                            placed_tops=[b[1] for b in placed_boxes],
-                            cand_top=box[1])
-                    if box is not None and dy and abs(dy) <= INK_SHIFT_CAP:
-                        base_box = item_stats.get("attempt_box") or cand_fit or cand_frame or box
-                        shift_box = (base_box[0], base_box[1] + dy,
-                                     base_box[2], base_box[3] + dy)
-                        shifted_res = _rerender_non_colliding(
-                            image, render_text, shift_box, effective_style, placed_mask | protected_mask,
-                            frame_bound=cand_frame)
-                        if shifted_res is not None:
-                            scandidate, smask, sbox_ink, sstats = shifted_res
-                            b_outline = style.get("bubble_mask")
-                            if b_outline is None or _ink_inside_placement(
-                                smask, sbox_ink, authorized or cand_frame or (0, 0, img_w, img_h), b_outline
-                            ):
-                                if auto_contrast_scope:
-                                    median_contrast = _median_render_contrast(image, scandidate, smask, sbox_ink)
-                                    low_contrast_painted = median_contrast is not None and median_contrast < 45.0
-                                _paste_ink(image, scandidate, smask, sbox_ink)
-                                _invalidate_img_scratch()
-                                placed_boxes.append(sbox_ink)
-                                placed_mask |= smask
-                                sframe = sstats.get("frame") or cand_frame
-                                if sframe is not None:
-                                    placed_frames.append((sframe, translation.strip()))
-                                verdict.update({"guard": "shifted", "shift_dy": dy})
-                                verdict.update(_stats_verdict_fields(sstats, sframe, best_attempt))
-                                painted = True
-                                painted_stats = sstats
-                    if not painted:
-                        stacked = None
-                        if cand_frame is not None and cand_fit is not None:
-                            blockers = [b for b in (*placed_boxes, *legacy_reserved)
-                                        if b[0] < cand_fit[2] and cand_fit[0] < b[2]
-                                        and b[1] < cand_fit[3] and cand_fit[1] < b[3]]
-                            if blockers:
-                                below_top = max(b[3] for b in blockers) + INK_GAP
-                                above_bottom = min(b[1] for b in blockers) - INK_GAP
-                                tries = []
-                                if below_top < cand_frame[3]:
-                                    tries.append((cand_frame[0], below_top,
-                                                  cand_frame[2], cand_frame[3]))
-                                if cand_frame[1] < above_bottom:
-                                    tries.append((cand_frame[0], cand_frame[1],
-                                                  cand_frame[2], above_bottom))
-                                frame_mid = (cand_frame[1] + cand_frame[3]) // 2
-                                block_mid = (min(b[1] for b in blockers)
-                                             + max(b[3] for b in blockers)) // 2
-                                if frame_mid < block_mid:
-                                    tries.reverse()
-                                # No left/right strip tries: squeezing the
-                                # text into the strip beside a blocker
-                                # paints it off-anchor, often white on
-                                # white (ch2 p15).  Above/below inside the
-                                # frame, else skipped_collision + review.
-                                for sbox in tries:
-                                    res = _rerender_non_colliding(
-                                        image, render_text, sbox, effective_style,
-                                        placed_mask | protected_mask, frame_bound=cand_frame)
-                                    if res is not None:
-                                        b_outline = style.get("bubble_mask")
-                                        if b_outline is None or _ink_inside_placement(
-                                            res[1], res[2], authorized or cand_frame or (0, 0, img_w, img_h), b_outline
-                                        ):
-                                            stacked = res
-                                            break
-                        if stacked is not None:
-                            scandidate, smask, sbox_ink, sstats = stacked
-                            if auto_contrast_scope:
-                                median_contrast = _median_render_contrast(image, scandidate, smask, sbox_ink)
-                                low_contrast_painted = median_contrast is not None and median_contrast < 45.0
-                            _paste_ink(image, scandidate, smask, sbox_ink)
-                            _invalidate_img_scratch()
-                            placed_boxes.append(sbox_ink)
-                            placed_mask |= smask
-                            sframe = sstats.get("frame") or cand_frame
-                            placed_frames.append((sframe, translation.strip()))
-                            verdict.update({"guard": "stacked"})
-                            verdict.update(_stats_verdict_fields(sstats, sframe, best_attempt))
-                            painted = True
-                            painted_stats = sstats
-                        else:
-                            logger.warning(
-                                "Chapter {} page {} object {} skipped due to unresolvable collision",
-                                req.chapter_id, req.page_index, oid)
-                            verdict.update({
-                                "guard": "skipped_collision",
-                                "review": True,
-                            })
-                            verdict.update(_stats_verdict_fields(item_stats, cand_frame, best_attempt))
-                            verdict["fallbacks"] = (
-                                list(verdict.get("fallbacks") or []) + ["skipped_collision"]
-                            )
+                    painted, painted_stats, fb_low_contrast = resolve_collision_fallback(
+                        image, render_text, translation, effective_style, style,
+                        best, authorized, placed_boxes, placed_mask, protected_mask,
+                        placed_frames, legacy_reserved, verdict,
+                        auto_contrast_scope=auto_contrast_scope,
+                        req=req, oid=oid,
+                        invalidate_scratch=_invalidate_img_scratch,
+                    )
+                    if fb_low_contrast:
+                        low_contrast_painted = True
                 if (
                     not painted
                     and verdict.get("guard") != "skipped_collision"
