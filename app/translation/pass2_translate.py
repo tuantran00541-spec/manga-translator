@@ -596,6 +596,9 @@ class Pass2Mixin:
                     else:
                         history_packet = candidate
 
+            from app.translation.flat_format import format_pass2_script_lines
+
+            script_block = format_pass2_script_lines(chunk)
             if history_packet:
                 upd_line = (
                     f"Locked chapter_updates (follow strictly): {json.dumps(incremental_updates, ensure_ascii=False)}\n"
@@ -603,10 +606,10 @@ class Pass2Mixin:
                     else ""
                 )
                 user_prompt = (
-                    "Continue translating the next chunk in the same JSON schema, keeping "
+                    "Continue translating the next chunk in the same flat line format, keeping "
                     "established setting, characters, address_matrix, and glossary consistent.\n"
                     + upd_line
-                    + f"script = {json.dumps(chunk, ensure_ascii=False)}"
+                    + f"script:\n{script_block}"
                 )
                 messages = [
                     {"role": "system", "content": frozen_sys},
@@ -623,7 +626,7 @@ class Pass2Mixin:
                     if updates_block
                     else ""
                 )
-                user_prompt = upd_line + f"script = {json.dumps(chunk, ensure_ascii=False)}"
+                user_prompt = upd_line + f"script:\n{script_block}"
                 messages = [
                     {"role": "system", "content": frozen_sys},
                     {"role": "user", "content": user_prompt},

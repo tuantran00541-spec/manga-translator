@@ -60,10 +60,14 @@ def test_chaos_3slot_pass1_and_pass2_strict_prefix_invariance_on_cached_provider
             return payload, json.dumps(payload), usage, 0.0
         l4_calls.append(list(messages))
         last_txt = str(messages[-1]["content"])
-        chunk = json.loads(last_txt.split("script = ", 1)[1])
+        if "script = " in last_txt:
+            ids_l4 = [r["id"] for r in json.loads(last_txt.split("script = ", 1)[1])]
+        else:
+            import re as _re
+            ids_l4 = [int(m) for m in _re.findall(r"^#(\d+)\s+\[", last_txt.split("script:\n", 1)[1], _re.M)]
         payload = {
             "setting": "murim",
-            "translations": [{"id": r["id"], "text": f"Dịch {r['id']}"} for r in chunk],
+            "translations": [{"id": i, "text": f"Dịch {i}"} for i in ids_l4],
         }
         usage = {"prompt_tokens": 4000, "cached_tokens": 3500 if len(l4_calls) > 1 else 0}
         return payload, json.dumps(payload, ensure_ascii=False), usage, 0.0
@@ -119,11 +123,15 @@ def test_nocache_provider_auto_contracts_history_window(monkeypatch: pytest.Monk
             return payload, json.dumps(payload), {"prompt_tokens": 5000, "cached_tokens": 0}, 0.0
         l4_calls.append(list(messages))
         last_txt = str(messages[-1]["content"])
-        chunk = json.loads(last_txt.split("script = ", 1)[1])
+        if "script = " in last_txt:
+            ids_l4 = [r["id"] for r in json.loads(last_txt.split("script = ", 1)[1])]
+        else:
+            import re as _re
+            ids_l4 = [int(m) for m in _re.findall(r"^#(\d+)\s+\[", last_txt.split("script:\n", 1)[1], _re.M)]
         payload = {
             "setting": "modern",
             "characters": {"LunaHero": "protagonist"},
-            "translations": [{"id": r["id"], "text": f"Bản dịch {r['id']}"} for r in chunk],
+            "translations": [{"id": i, "text": f"Bản dịch {i}"} for i in ids_l4],
         }
         return payload, json.dumps(payload, ensure_ascii=False), {"prompt_tokens": 4000, "cached_tokens": 0}, 0.0
 
@@ -197,10 +205,15 @@ def test_pass1_and_pass2_proactive_char_threshold_compaction(monkeypatch: pytest
                 for i in ids
             ]}
             return payload, json.dumps(payload), {"prompt_tokens": 2000, "cached_tokens": 1500}, 0.0
-        chunk = json.loads(str(messages[-1]["content"]).split("script = ", 1)[1])
+        last_txt = str(messages[-1]["content"])
+        if "script = " in last_txt:
+            ids_l4 = [r["id"] for r in json.loads(last_txt.split("script = ", 1)[1])]
+        else:
+            import re as _re
+            ids_l4 = [int(m) for m in _re.findall(r"^#(\d+)\s+\[", last_txt.split("script:\n", 1)[1], _re.M)]
         payload = {
             "setting": "murim",
-            "translations": [{"id": r["id"], "text": f"Bản dịch dài {r['id']} " + ("từ " * 40)} for r in chunk],
+            "translations": [{"id": i, "text": f"Bản dịch dài {i} " + ("từ " * 40)} for i in ids_l4],
         }
         return payload, json.dumps(payload, ensure_ascii=False), {"prompt_tokens": 2000, "cached_tokens": 1500}, 0.0
 

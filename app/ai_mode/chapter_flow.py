@@ -356,8 +356,8 @@ class ChapterFlowMixin:
             save_waterfall_state(self.job.chapter_id, st)
             try:
                 save_job_checkpoint(self.job)
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.warning("Translate checkpoint job-ledger persist failed: {}", exc)
 
         client = ReaderFirstClient(
             self.provider,
@@ -805,7 +805,15 @@ class ChapterFlowMixin:
             # When parallel clean already started after Pass 1, boxes and
             # preserve_regions were already written before clean's snapshot —
             # do not mutate them mid-flight (keeps is_processing_state_current).
+            # Always record pages already clean before this Pass-2 commit so
+            # partial resumes (where some pages are already clean and others
+            # launched parallel clean) still run post-Pass-2 proposal/preserve patching.
             pages_already_clean: set[int] = set()
+            for pi_k in set(art_preserve_by_page) | set(uncleaned_proposals_by_page):
+                if 0 <= pi_k < len(latest["pages"]):
+                    pg_k = latest["pages"][pi_k]
+                    if pg_k.get("clean") and not pg_k.get("process_required"):
+                        pages_already_clean.add(pi_k)
             if not parallel_clean_started and not getattr(self, "_parallel_clean_job_id", None):
                 for pi_k, skip_ids in pass1_skip_box_ids_by_page.items():
                     if 0 <= pi_k < len(latest["pages"]):

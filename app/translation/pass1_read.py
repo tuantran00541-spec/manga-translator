@@ -212,6 +212,7 @@ def _draw_annotated_tile(
     tw, th = w, h + header_h
     cv2.putText(tile, f"P{page_num}", (10, 22), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (255, 255, 255), 1, cv2.LINE_AA)
 
+    placed_badges: list[tuple[int, int, int, int]] = []
     for it in page_items:
         r = it.region
         x1 = max(0, min(tw - 1, int(round(r["x1"]))))
@@ -220,12 +221,24 @@ def _draw_annotated_tile(
         y2 = max(y1 + 2, min(th, int(round(r["y2"])) + header_h))
         cv2.rectangle(tile, (x1, y1), (x2, y2), (0, 0, 235), 2)
         label = str(it.seq)
-        (lw, lh), _ = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, 0.48, 1)
-        by2 = max(lh + 6, y1)
-        by1 = max(0, by2 - lh - 6)
-        bx2 = min(tw, x1 + lw + 8)
-        cv2.rectangle(tile, (x1, by1), (bx2, by2), (0, 0, 220), -1)
-        cv2.putText(tile, label, (x1 + 4, by2 - 4), cv2.FONT_HERSHEY_SIMPLEX, 0.48, (255, 255, 255), 1, cv2.LINE_AA)
+        (lw, lh), _ = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, 0.68, 2)
+        bw, bh = lw + 10, lh + 8
+        # Default above top-left; if that collides with an earlier badge, shift inside top-left or top-right.
+        candidates = [
+            (x1, max(header_h, y1 - bh)),
+            (x1, min(th - bh, y1 + 2)),
+            (max(0, x2 - bw), max(header_h, y1 - bh)),
+        ]
+        bx1, by1 = candidates[0]
+        for cx, cy in candidates:
+            cx2, cy2 = min(tw, cx + bw), min(th, cy + bh)
+            if not any(cx < px2 and px1 < cx2 and cy < py2 and py1 < cy2 for px1, py1, px2, py2 in placed_badges):
+                bx1, by1 = cx, cy
+                break
+        bx2, by2 = min(tw, bx1 + bw), min(th, by1 + bh)
+        placed_badges.append((bx1, by1, bx2, by2))
+        cv2.rectangle(tile, (bx1, by1), (bx2, by2), (0, 0, 220), -1)
+        cv2.putText(tile, label, (bx1 + 5, by2 - 4), cv2.FONT_HERSHEY_SIMPLEX, 0.68, (255, 255, 255), 2, cv2.LINE_AA)
     return tile
 
 
@@ -534,6 +547,9 @@ class Pass1Mixin:
         # reasoning tokens, -30% latency, -29% cost): pass local detector
         # container facts in the user message so messages[0] stays identical.
         user_text = f"Expected box IDs in this sheet: {ids}." + self._detector_hints_suffix(batch_items)
+        from app.translation.flat_format import parse_pass1_flat_lines
+
+        expected_set = set(ids)
         data, _, usage, _ = self._call_chat_json(
             [
                 {"role": "system", "content": system_prompt},
@@ -549,6 +565,10 @@ class Pass1Mixin:
             max_tokens=256000,
             reasoning_max_tokens=None,
             stage_tag="l1_read",
+            json_mode=False,
+            parse_fn=lambda txt, truncated=False: parse_pass1_flat_lines(
+                txt, allowed_ids=expected_set, truncated=truncated
+            ),
         )
         raw_items = data.get("items") if isinstance(data, dict) else None
         if not isinstance(raw_items, list):
@@ -654,9 +674,12 @@ class Pass1Mixin:
         system_prompt = (
             "Read these missed numbered boxes verbatim.\n"
             "Use the crop context for attribution: follow the bubble tail, then open mouth/gaze, else nearest head; an off-frame tail or phone/crowd voice is an off-panel speaker, not a visible character. Spoken asides and whispers are speech/thought, not sfx. Never infer gender from long hair, topknots, or back views; use gender-neutral labels unless face or text confirms gender.\n"
-            'Return ONLY JSON: {"items": [{"id": 1, "src": "...", "kind": "speech", "spk": "?", "to": "?"}]}'
+            "Return ONLY one line per box (no JSON, no markdown): id | kind | spk -> to | src"
         )
         user_text = f"Expected box IDs: {ids}."
+        from app.translation.flat_format import parse_pass1_flat_lines
+
+        expected_set = set(ids)
         data, _, usage, _ = self._call_chat_json(
             [
                 {"role": "system", "content": system_prompt},
@@ -672,6 +695,10 @@ class Pass1Mixin:
             max_tokens=256000,
             reasoning_max_tokens=None,
             stage_tag="l1_read",
+            json_mode=False,
+            parse_fn=lambda txt, truncated=False: parse_pass1_flat_lines(
+                txt, allowed_ids=expected_set, truncated=truncated
+            ),
         )
         # Defensive: only ids whose crops are in this strip may be
         # accepted. A fabricated row for another group's (or a

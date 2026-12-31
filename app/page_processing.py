@@ -493,7 +493,8 @@ class PageProcessingMixin:
                 rec["_split_parent"] = [int(v) for v in b.split_parent]
             if core_bounds is not None:
                 cy1, cy2 = core_bounds
-                if rec["y2"] <= cy1 or rec["y1"] >= cy2:
+                cy = (rec["y1"] + rec["y2"]) / 2.0
+                if cy < cy1 or cy >= cy2:
                     rec["overlap_context_only"] = True
                     rec["ocr_eligible"] = False
             if rec.get("ocr_eligible"):
