@@ -726,12 +726,21 @@ class ReaderFirstClient(Pass1Mixin, Pass2Mixin, LLMTransport):
             if isinstance(g, dict) and g.get("source") and g.get("target"):
                 known_glossary[str(g["source"]).strip()] = str(g["target"]).strip()
 
+        from app.ai_mode.pass1_policy import _looks_like_art_text
+        from app.bubble_evidence import item_has_bubble_evidence
+
         _norm_ocr_re = re.compile(r"[^\w\u00c0-\u1ef9\u3040-\u30ff\u4e00-\u9fff\uac00-\ud7a3]+")
         script_lines: list[dict[str, Any]] = []
         for it in items:
-            # Strict SFX / skip / title policy: Pass 1's non-dialogue kinds
-            # NEVER leak into Pass 2 (prevents translating art SFX like
-            # 'RẦM'/'Vút'/'soạt' and junk skips like '[eyes]'/'MUNH'/credits).
+            # Rescue dialogue mislabeled by Pass 1:
+            # - A multi-word sentence labeled 'sfx' is dialogue, not art SFX.
+            # - A box inside a verified speech bubble labeled 'title' is dialogue.
+            # Real short art SFX, non-bubble titles, and skips still NEVER leak into Pass 2.
+            if it.raw_text:
+                if it.kind == "sfx" and not _looks_like_art_text(it.raw_text, "sfx"):
+                    it.kind = "speech"
+                elif it.kind == "title" and item_has_bubble_evidence(it):
+                    it.kind = "speech"
             if it.kind in ("sfx", "title", "skip") or not it.raw_text:
                 continue
             # Also reject bracketed visual descriptions (e.g. "[eyes]") if a

@@ -46,76 +46,11 @@ def _hallucination_or_watermark_reason(
     vi_text: str,
     raw_cache: dict[int, object],
 ) -> str | None:
-    # Strict watermark/credit read wins over bubble geometry: detector
-    # outlines at slice bottoms gave ASURASCANS.COM verified_balloon
-    # evidence and it shipped as untranslated dialogue (Academy ch1).
-    # The loose regex below still requires no bubble evidence, because
-    # it matches ordinary story words ("zero", "night", "void").
+    """Only block explicit scanlator watermarks/credits — never drop real dialogue via CV."""
     from app.region_policy import is_non_story_credit_text
 
     if is_non_story_credit_text(raw_src) or is_non_story_credit_text(vi_text):
         return "watermark"
-    if has_bubble_evidence(obj):
-        return None
-    if str(obj.get("ocr_text") or "").strip():
-        return None
-    if len(str(vi_text or "").split()) < 3 and len(str(raw_src or "").split()) < 3:
-        return None
-    refs = [str(x) for x in (obj.get("source_boxes") or []) if x]
-    if not refs:
-        return None
-    boxes_by_id = {
-        str(b.get("id")): b for b in (page.get("boxes") or [])
-        if isinstance(b, dict) and b.get("id")
-    }
-    linked = [boxes_by_id[r] for r in refs if r in boxes_by_id]
-    if not linked or any(b.get("manual") or b.get("origin") == "manual" for b in linked):
-        return None
-    if not all(
-        b.get("deferred_reason")
-        or (b.get("safe_to_inpaint") is False and str(b.get("mask_source") or "") != "kiuyha_fast")
-        or float(b.get("confidence", 1.0)) < 0.72
-        for b in linked
-    ):
-        return None
-    if obj.get("letters_mask"):
-        from app.mask_store import decode_mask_value
-
-        decoded = decode_mask_value(obj.get("letters_mask"))
-        if decoded is not None and int(decoded.astype(bool).sum()) >= 12:
-            return None
-    reg = obj.get("region")
-    if not isinstance(reg, dict):
-        return None
-    try:
-        rect = (int(reg["x1"]), int(reg["y1"]), int(reg["x2"]), int(reg["y2"]))
-    except (KeyError, TypeError, ValueError):
-        return None
-    if rect[2] <= rect[0] or rect[3] <= rect[1]:
-        return None
-
-    if pi not in raw_cache:
-        orig_im = None
-        orig_p = page.get("original")
-        if isinstance(orig_p, str) and orig_p.strip():
-            try:
-                from app.config import RAW_DIR
-                from app.image_io import read_image
-                from app.security import validate_managed_path
-
-                mp = validate_managed_path(orig_p, RAW_DIR / chapter_id)
-                if mp.is_file():
-                    orig_im = read_image(mp)
-            except Exception:
-                orig_im = None
-        raw_cache[pi] = orig_im
-    raw_im = raw_cache.get(pi)
-    if raw_im is None:
-        return None
-    from app.render.source_size import source_cap_px
-
-    if source_cap_px(raw_im, rect, min_pieces=2) is None:
-        return "no_glyph_hallucination"
     return None
 
 
@@ -262,9 +197,9 @@ def _collect_pass1_skip_and_preserve(items, objs_by_page, pending_set):
         obj = objs_by_page.get(it.page_index, {}).get(str(it.obj_id))
         if obj is None:
             continue
-        # Invariant 1: never erase a box that Pass 1 failed to read (e.g. after
-        # a truncated turn), otherwise clean wipes it into a blank bubble.
-        if not it.l1_done:
+        # Invariant 1: never erase a box that Pass 1 + OCR failed to read,
+        # otherwise clean wipes it into a blank bubble.
+        if not it.l1_done or not (it.raw_text or "").strip():
             preserve = skip = True
         else:
             kind = it.kind
@@ -273,12 +208,18 @@ def _collect_pass1_skip_and_preserve(items, objs_by_page, pending_set):
             if kind in ("skip", "sfx", "title") and is_non_story_credit_text(it.raw_text):
                 preserve = skip = True
             elif kind == "sfx":
-                # Strict SFX policy: never clean or translate SFX regardless of
-                # background brightness / bubble_evidence false positives.
+                # Strict SFX policy for real art SFX; if Pass 1 mislabeled a
+                # multi-word sentence as sfx, let it clean & translate as speech.
+                if not _looks_like_art_text(it.raw_text, "sfx"):
+                    continue
                 preserve = skip = True
             elif kind == "skip":
                 preserve = skip = True
             elif kind == "title":
+                # Speech inside a verified bubble mislabeled as title must
+                # still clean & translate normally.
+                if has_bubble_evidence(obj):
+                    continue
                 preserve = True
                 skip = _looks_like_art_text(it.raw_text, kind)
             else:

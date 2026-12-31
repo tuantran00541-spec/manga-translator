@@ -740,6 +740,10 @@ class ChapterFlowMixin:
                     obj["source_read"] = it.raw_text
                     obj["translation_input_text"] = str(
                         it.raw_text or obj.get("ocr_text") or "").strip()
+                    # Never leave a blank cleaned bubble when Pass 2 failed to
+                    # translate an item: restore its raw pixels from original.
+                    if isinstance(obj.get("region"), dict):
+                        art_preserve_by_page.setdefault(pi, []).append(dict(obj["region"]))
                     unchecked_pages.add(pi + 1)
                     continue
                 obj["translation"] = it.vi_text
