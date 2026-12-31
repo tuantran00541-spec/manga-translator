@@ -711,12 +711,9 @@ def _overlap_is_separate_bubble(kept_box: BubbleBox, cand_box: BubbleBox, *, iou
         return True
     if iou >= KIUYHA_F2_ALLNMS_IOU:
         return False
-    # Low-IoU overlap_share triggers when a small neighbor sits inside the empty corner
-    # of a much larger box's axis-aligned bbox; keep it when foreground ink is disjoint.
-    kept_is_bubble = isinstance(kept_bmask, dict) and kept_bmask.get("kind") == "bubble"
-    cand_is_bubble = isinstance(cand_bmask, dict) and cand_bmask.get("kind") == "bubble"
-    if kept_is_bubble and not cand_is_bubble:
-        return False
+    # Low-IoU overlap_share triggers when a small neighbor (bubble or non-bubble UI/label)
+    # sits inside the empty corner of a much larger box's axis-aligned bbox; keep it when
+    # foreground ink is genuinely disjoint.
     kept_fg = _box_foreground_bool(kept_box)
     cand_fg = _box_foreground_bool(cand_box)
     if kept_fg is None or cand_fg is None:

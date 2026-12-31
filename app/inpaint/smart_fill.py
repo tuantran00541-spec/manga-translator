@@ -144,12 +144,15 @@ def try_flat_interior_letters_fill(
     candidates: list[tuple[int, np.ndarray, int]] = []
     eligible_px = 0
     for lbl in range(1, n):
-        if lbl in bad:
-            continue
         x, y, w, h, area = (int(v) for v in stats[lbl])
         if not _is_eligible_letter_component(area, w, h, cw, ch):
             continue
+        # Count eligible edge-touching glyph components in eligible_px so the
+        # 90% coverage guard bails to LaMa instead of leaving edge-touching
+        # letters completely unerased.
         eligible_px += area
+        if lbl in bad:
+            continue
         px1, py1 = max(0, x - 6), max(0, y - 6)
         px2, py2 = min(cw, x + w + 6), min(ch, y + h + 6)
         sub_fg = (labels[py1:py2, px1:px2] == lbl).astype(np.uint8)

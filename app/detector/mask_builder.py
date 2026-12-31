@@ -330,6 +330,15 @@ def build_cluster_mask(
                         extra = np.isin(labels, touched[touched > 0])
                         if np.any(extra):
                             src = np.maximum(src, (extra.astype(np.uint8) * 255))
+            if box.letters is not None:
+                l_arr = np.asarray(box.letters)
+                if l_arr.shape == (box_h, box_w):
+                    l_src = np.where(
+                        l_arr[y1 - box.y1:y2 - box.y1, x1 - box.x1:x2 - box.x1] > 0,
+                        np.uint8(255),
+                        np.uint8(0),
+                    )
+                    src = np.maximum(src, l_src)
             dest = mask[y1:y2, x1:x2]
             mask[y1:y2, x1:x2] = np.maximum(dest, src)
             box_rects.append((max(0, box.x1), max(0, box.y1), min(w, box.x2), min(h, box.y2)))

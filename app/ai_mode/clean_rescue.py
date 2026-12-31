@@ -65,6 +65,7 @@ def recover_uncleaned_translated_regions(self, page_index: int) -> None:
     preserves = page.get("preserve_regions") or []
     residue_list = [r for r in (page.get("residue_regions") or []) if isinstance(r, dict)]
     rescue_mask = np.zeros((h, w), dtype=np.uint8)
+    rescued_box_ids: set[str] = set()
     dilate_k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
 
     for obj in page.get("text_objects") or []:
@@ -127,6 +128,7 @@ def recover_uncleaned_translated_regions(self, page_index: int) -> None:
                     except (TypeError, ValueError):
                         pass
         rescue_mask[ry1:ry2, rx1:rx2] = np.maximum(sub, grown)
+        rescued_box_ids.update(str(sid) for sid in src_ids if sid)
 
     if int(np.count_nonzero(rescue_mask > 0)) < 24:
         return
@@ -189,6 +191,21 @@ def recover_uncleaned_translated_regions(self, page_index: int) -> None:
             cur_clean = read_image(clean_path)
             if cur_clean is not None and cur_clean.shape == raw_im.shape:
                 verify_cleanup(cur_page, raw_im, cur_clean, cur_page.get("preserve_regions") or [])
+            if rescued_box_ids:
+                still_dirty = {
+                    str(r.get("box_id") or "")
+                    for r in (cur_page.get("residue_regions") or [])
+                    if isinstance(r, dict) and r.get("box_id")
+                }
+                for b in cur_page.get("boxes") or []:
+                    if not isinstance(b, dict):
+                        continue
+                    bid = str(b.get("id") or "")
+                    if bid in rescued_box_ids and bid not in still_dirty:
+                        b["safe_to_inpaint"] = True
+                        b.pop("deferred_reason", None)
+                        if not b.get("manual"):
+                            b["needs_review"] = False
             cur_page["rescue_attempted"] = True
             cur_page["rescue_clean_digest"] = after_digest
             save_fn(chapter_id, cur)

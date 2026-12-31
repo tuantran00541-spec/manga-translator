@@ -1076,27 +1076,44 @@ class Inpainter(LamaSessionRecoveryMixin):
                     model_mask = np.where(
                         (protect_mask > 0) & (write_mask <= 127), np.uint8(0), model_mask
                     )
+                    # Allow a surgical 2px halo write expansion outside local_mask (strictly
+                    # inside ~protect_mask) so LaMa actually overwrites unmasked anti-aliased
+                    # glyph halos/outlines instead of clipping them back to original pixels.
+                    halo_k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
+                    halo_write = cv2.dilate(local_mask, halo_k, iterations=1)
+                    write_mask = np.where(
+                        (protect_mask > 0) & (local_mask <= 127), local_mask, halo_write
+                    )
             else:
-                # Legacy tight dilation (rollback path): build_mask already applies 7x7-9x9
-                # dilation; keep extra model_mask dilation tight (1-2px on textured art,
-                # 1-4px on smoother regions) so real boundary strokes anchor LaMa.
+                # Legacy tight dilation (Manhwa): keep extra model_mask dilation tight
+                # (1-2px on textured art, 1-4px on smoother regions). When protect_mask is
+                # present, bubble rims are already guarded explicitly, so do not disable
+                # dilation solely on collar.std() >= 55 (unmasked glyph outlines cause std >= 55).
                 max_ctx_radius = min(LAMA_MASK_DILATE_MAX, 2 if textured_art else 4)
                 radius = int(np.clip(round(side * 0.015), 1, max_ctx_radius))
                 kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (radius * 2 + 1, radius * 2 + 1))
                 candidate = cv2.dilate(local_mask, kernel, iterations=1)
-                probe_r = max(3, radius)
-                probe_kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (probe_r * 2 + 1, probe_r * 2 + 1))
-                collar = (cv2.dilate(local_mask, probe_kernel, iterations=1) > 127) & (local_mask <= 127)
-                if hole is not None:
-                    collar &= hole <= 127
-                # Skip extra dilation when the outer collar already crosses a sharp high-contrast wall
-                # (e.g. a white oval/bubble rim bordering black background) so LaMa won't bleed across it.
-                high_contrast_rim = (
-                    int(np.count_nonzero(collar)) >= 24
-                    and float(crop_gray[collar].std()) >= 55.0
-                )
-                if not high_contrast_rim:
-                    model_mask = candidate
+                if protect_mask is not None and protect_mask.shape == candidate.shape:
+                    model_mask = np.where(
+                        (protect_mask > 0) & (local_mask <= 127), np.uint8(0), candidate
+                    )
+                    halo_k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
+                    halo_write = cv2.dilate(local_mask, halo_k, iterations=1)
+                    write_mask = np.where(
+                        (protect_mask > 0) & (local_mask <= 127), local_mask, halo_write
+                    )
+                else:
+                    probe_r = max(3, radius)
+                    probe_kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (probe_r * 2 + 1, probe_r * 2 + 1))
+                    collar = (cv2.dilate(local_mask, probe_kernel, iterations=1) > 127) & (local_mask <= 127)
+                    if hole is not None:
+                        collar &= hole <= 127
+                    high_contrast_rim = (
+                        int(np.count_nonzero(collar)) >= 24
+                        and float(crop_gray[collar].std()) >= 55.0
+                    )
+                    if not high_contrast_rim:
+                        model_mask = candidate
         self._ensure_session()
         cx1, cy1, cx2, cy2 = crop_box
         crop_h, crop_w = crop.shape[:2]

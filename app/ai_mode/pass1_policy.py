@@ -506,6 +506,9 @@ def _inpaint_proposal_regions(chapter_id: str, pi: int, proposal_rects: list[dic
         for b in page.get("boxes") or []:
             if isinstance(b, dict) and str(b.get("id") or "") in dedup_ids:
                 b["safe_to_inpaint"] = True
+                b.pop("deferred_reason", None)
+                if not b.get("manual"):
+                    b["needs_review"] = False
         invalidate_page_render(cur, pi)
         save_manifest_raw(chapter_id, cur)
 
