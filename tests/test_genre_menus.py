@@ -10,7 +10,7 @@ from app.translation.genre_menus import (
     CORE_MENU, GENRE_MENUS, MANGA_MENU, MURIM_MENU, TICK_SPEC,
     menu_block, parse_genre, select_genre,
 )
-from app.translation.waterfall_session import WaterfallItem, parse_l4_translations
+from app.translation.reader_first import _parse_translations
 
 
 def test_manga_always_gets_universal_menu():
@@ -105,9 +105,6 @@ def test_menu_replacement_stays_within_budget():
     assert len(vi) - len(plain) <= len(prompts.HAN_VIET_NAME_RULE) + 1500
 
 
-def test_l4_parser_tolerates_menu_tick_key():
-    chunk = [WaterfallItem(seq=901, page_index=0, obj_id="a",
-                           region={"x1": 0, "y1": 0, "x2": 10, "y2": 10},
-                           sig="s", raw_text="RUN!", kind="speech")]
-    res = {"901": "CHẠY ĐI!", "menu": [{"id": "C1", "done": True, "evidence": [901]}]}
-    assert parse_l4_translations(res, chunk) == {"901": "CHẠY ĐI!"}
+def test_reader_first_parser_tolerates_menu_tick_key():
+    res = {"translations": [{"id": 901, "text": "CHẠY ĐI!"}], "menu": [{"id": "C1", "done": True, "evidence": [901]}]}
+    assert _parse_translations(res) == {901: "CHẠY ĐI!"}

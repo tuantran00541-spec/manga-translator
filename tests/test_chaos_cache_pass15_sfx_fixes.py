@@ -224,9 +224,9 @@ def test_pass15_live_filter_skips_pass1_dropped_and_maps_indices(monkeypatch: py
         def json(self):
             return {"choices": [{"message": {"content": '{"save": [2]}'}}]}
 
-    def fake_proxy_post(url, **kwargs):
+    def fake_proxy_post(*, url, **kwargs):
         captured.append({"url": url, **kwargs})
-        return FakeResp()
+        return FakeResp(), kwargs.get("payload") or {}, {}
 
     monkeypatch.setattr(api_proxy, "proxy_post", fake_proxy_post)
     provider = resolve_provider("minirouter", protocol="openai", api_base="https://api.minirouter.sh/v1")
@@ -243,6 +243,7 @@ def test_pass15_live_filter_skips_pass1_dropped_and_maps_indices(monkeypatch: py
     assert saved == [3]
     assert len(captured) == 1
     assert captured[0]["caller"] == "ai_mode:pass15_save"
+    assert captured[0]["provider"] is provider
     assert "Total numbered boxes: 2" in str(captured[0]["payload"]["messages"][1]["content"][0]["text"])
     assert stats["calls"] == 1 and stats["kept"] == 1 and stats["dropped"] == 1
 

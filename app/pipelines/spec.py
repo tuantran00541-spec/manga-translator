@@ -33,7 +33,6 @@ class DetectorProfile:
     conf_threshold: float | None = None
     max_detect_width: int | None = None
     allow_end2end_contract: bool = False
-    use_global_s4_env: bool = True
 
 
 @dataclass(frozen=True)
@@ -44,10 +43,6 @@ class PipelineProfile:
     slice_mode: SliceMode = "webtoon"
     use_shared_seam: bool = True
     use_global_seam: bool = True
-    allow_multi_box_balloon_merge: bool = False
-    clamp_compact_bubble_masks: bool = False
-    fill_flat_bubble_interiors: bool = False
-    reconstruct_broken_bubble_rims: bool = False
     allow_mask_dilation_escalation: bool = True
     prioritize_screentone: bool = False
     mask_dilate_kernel_size: int = 7
@@ -62,9 +57,6 @@ class PipelineProfile:
     def inpaint_kwargs(self) -> dict[str, bool | int]:
         """Keyword flags passed to ``Inpainter.inpaint`` for this comic format."""
         return {
-            "clamp_compact_bubbles": self.clamp_compact_bubble_masks,
-            "fill_flat_bubbles": self.fill_flat_bubble_interiors,
-            "reconstruct_broken_rims": self.reconstruct_broken_bubble_rims,
             "allow_mask_dilation_escalation": self.allow_mask_dilation_escalation,
             "prioritize_screentone": self.prioritize_screentone,
             "mask_dilate_kernel_size": self.mask_dilate_kernel_size,
@@ -74,7 +66,6 @@ class PipelineProfile:
     def render_kwargs(self) -> dict[str, bool]:
         """Keyword flags passed to ``render_text_objects`` for this comic format."""
         return {
-            "allow_multi_box_merge": self.allow_multi_box_balloon_merge,
             "patterned_bg_halo": self.patterned_bg_halo,
             "compact_word_floor": self.compact_word_floor,
         }

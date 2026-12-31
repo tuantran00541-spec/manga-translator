@@ -135,14 +135,12 @@ class AIModeRunner(ChapterFlowMixin, AIModeSeamsMixin, AIModeRenderingMixin):
             # passing vision_route as text would mark it "explicit" and freeze
             # it at the start route after a mid-job vision swap).
             self.lane_router = LaneRouter(vision_route)
-        self._cost_lock = threading.Lock()
         self._rescue_lock = threading.Lock()
         self._attempt_lock = threading.Lock()
         self._render_checkpoint_lock_obj = threading.Lock()
         self._render_checkpoint_state: dict | None = None
         self._hybrid_rescue_calls = 0
         self._render_attempts: dict[int, int] = {}
-        self._reserved_usd = 0.0
         self.settings = job.settings
         self.report = job.report
         # Error lists carried from a resumed checkpoint survive init;

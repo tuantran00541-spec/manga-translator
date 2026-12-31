@@ -500,7 +500,6 @@ def plan_balloon_regions(
     *,
     core=None,
     preserve_regions=(),
-    allow_multi_box_merge: bool = False,
 ):
     """Assign detector evidence to verified balloon interiors before translation."""
     height, width = original.shape[:2]

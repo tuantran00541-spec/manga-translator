@@ -342,13 +342,6 @@ def _same_detection(a, b) -> bool:
     return inter >= SAME_DETECTION_IOU * max(1, union)
 
 
-def _unlettered_duplicate(a, b) -> bool:
-    ix = max(0, min(a[2], b[2]) - max(a[0], b[0]))
-    iy = max(0, min(a[3], b[3]) - max(a[1], b[1]))
-    smaller = min((a[2] - a[0]) * (a[3] - a[1]), (b[2] - b[0]) * (b[3] - b[1]))
-    return ix * iy >= 0.9 * max(1, smaller)
-
-
 JOIN_STACK_GAP = 0.2
 JOIN_STACK_CENTRE = 0.15
 
@@ -371,18 +364,6 @@ def _letter_geometry(box: BubbleBox, core: tuple[int, int, int, int] | None = No
     cols = np.flatnonzero(letters.any(axis=0)) + x0
     return (set(int(r) for r in rows),
             (int(cols[0]), int(rows[0]), int(cols[-1]) + 1, int(rows[-1]) + 1))
-
-
-def _merge_geometry(a, b):
-    if a is None:
-        return b
-    if b is None:
-        return a
-    rows_a, box_a = a
-    rows_b, box_b = b
-    return (rows_a | rows_b,
-            (min(box_a[0], box_b[0]), min(box_a[1], box_b[1]),
-             max(box_a[2], box_b[2]), max(box_a[3], box_b[3])))
 
 
 def _has_border_wall(
@@ -1511,35 +1492,6 @@ def _welded_words(image: np.ndarray, box: tuple[int, int, int, int]) -> list[tup
     return out
 
 
-def _union_coherent(image: np.ndarray, boxes: list[tuple[int, int, int, int, float]]) -> list[tuple[int, int, int, int, float]]:
-    groups = []
-    for x1, y1, x2, y2, score in boxes:
-        rect = (x1, y1, x2, y2)
-        (gx1, gy1, gx2, gy2), _grown, letters = letter_mask(image, rect, with_letters=True)
-        probe = _text_box(gx1, gy1, gx2, gy2, score, None, "kiuyha", letters, core=rect)
-        groups.append([[x1, y1, x2, y2, score], _letter_geometry(probe, rect)])
-    changed = True
-    while changed:
-        changed = False
-        for i in range(len(groups)):
-            for j in range(i + 1, len(groups)):
-                if _overlaps(groups[i][0], groups[j][0]) and (
-                        _letters_coherent(groups[i][1], groups[j][1], image=image)
-                        or _same_detection(groups[i][0], groups[j][0])
-                        or (groups[i][1] is None and groups[j][1] is None
-                            and _unlettered_duplicate(groups[i][0], groups[j][0]))):
-                    a, b = groups[i], groups[j]
-                    a[0] = [min(a[0][0], b[0][0]), min(a[0][1], b[0][1]),
-                            max(a[0][2], b[0][2]), max(a[0][3], b[0][3]), max(a[0][4], b[0][4])]
-                    a[1] = _merge_geometry(a[1], b[1])
-                    del groups[j]
-                    changed = True
-                    break
-            if changed:
-                break
-    return [(int(a), int(b), int(c), int(d), float(e)) for a, b, c, d, e in (g[0] for g in groups)]
-
-
 def _box_foreground_bool(box: BubbleBox) -> np.ndarray | None:
     shape = (max(0, box.y2 - box.y1), max(0, box.x2 - box.x1))
     if shape[0] <= 0 or shape[1] <= 0:
@@ -2199,12 +2151,6 @@ class KiuyhaTextDetector:
         self._low_cache.value = low
         self._medium_aux_cache.value = medium_aux
         return found
-
-    def detect_slice(self, image: np.ndarray) -> list[tuple[int, int, int, int, float]]:
-        h, w = image.shape[:2]
-        found = _union_coherent(image, self._raw_slice_boxes(image))
-        return [(max(0, x1 - BOX_PAD), max(0, y1 - BOX_PAD), min(w, x2 + BOX_PAD), min(h, y2 + BOX_PAD), score)
-                for x1, y1, x2, y2, score in found]
 
     def _rotated_boxes(self, image: np.ndarray) -> list[tuple[int, int, int, int, float]]:
         h, w = image.shape[:2]
@@ -2929,104 +2875,6 @@ class KiuyhaTextDetector:
             if not any(_box_overlap_share(prop, fb) >= 0.5 for fb in final)
         ]
         return _cross_group_nms(final + filtered_proposals)
-
-    def leftover_boxes(self, clean: np.ndarray, targets) -> list[BubbleBox]:
-        boxes = []
-        for t in targets:
-            source = getattr(t, "mask_source", "")
-            bmask = getattr(t, "bubble_mask", None)
-            has_verified_bubble = isinstance(bmask, dict) and bmask.get("kind") == "bubble" and bool(bmask.get("rows"))
-            if source in PRECISE_INK_MASK_SOURCES and source != CLOSED_FLAT_MASK:
-                continue
-            if source == "border_protected_display" and not has_verified_bubble:
-                continue
-            if still_reads(clean, (t.x1, t.y1, t.x2, t.y2)):
-                (x1, y1, x2, y2), mask = letter_mask(clean, (t.x1, t.y1, t.x2, t.y2))
-                if not mask.any():
-                    continue
-                target_mask = getattr(t, "mask", None)
-                target_h, target_w = t.y2 - t.y1, t.x2 - t.x1
-                if (
-                    target_mask is not None
-                    and target_mask.shape == (target_h, target_w)
-                    and np.any(target_mask > 0)
-                ):
-                    support_k = max(13, min(25, int(round(max(12.0, target_h * 0.22))) | 1))
-                    support = cv2.dilate(
-                        (target_mask > 0).astype(np.uint8),
-                        cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (support_k, support_k)),
-                    ) > 0
-                    if has_verified_bubble:
-                        # Also allow pass-2 recovery anywhere inside the eroded bubble interior
-                        # (catches missed upper/edge lines in large spiky shout bubbles).
-                        from app.detector.bubble_mask import bubble_mask_crop
-                        b_crop = bubble_mask_crop(bmask, (t.x1, t.y1, t.x2, t.y2))
-                        if b_crop is not None and b_crop.shape == (target_h, target_w):
-                            eroded = cv2.erode(
-                                (b_crop > 0).astype(np.uint8),
-                                cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7)),
-                            ) > 0
-                            support |= eroded
-                    limited = np.zeros_like(mask, dtype=bool)
-                    ix1, iy1 = max(x1, t.x1), max(y1, t.y1)
-                    ix2, iy2 = min(x2, t.x2), min(y2, t.y2)
-                    if ix2 > ix1 and iy2 > iy1:
-                        limited[iy1 - y1:iy2 - y1, ix1 - x1:ix2 - x1] = (
-                            mask[iy1 - y1:iy2 - y1, ix1 - x1:ix2 - x1]
-                            & support[iy1 - t.y1:iy2 - t.y1, ix1 - t.x1:ix2 - t.x1]
-                        )
-                    mask = limited
-                if mask.any():
-                    rows, cols = np.nonzero(mask)
-                    mx1, my1 = int(cols.min()), int(rows.min())
-                    mx2, my2 = int(cols.max()) + 1, int(rows.max()) + 1
-                    cand_box = _text_box(
-                        x1 + mx1,
-                        y1 + my1,
-                        x1 + mx2,
-                        y1 + my2,
-                        t.confidence,
-                        mask[my1:my2, mx1:mx2].astype(np.uint8) * 255,
-                        self.source_model,
-                    )
-                    cand_box.bubble_mask = bmask
-                    boxes.append(cand_box)
-        return boxes
-
-    def page_leftover_boxes(self, clean: np.ndarray) -> list[BubbleBox]:
-        """Page-level post-clean rescue (P0): re-scan the cleaned image at low
-        confidence (RESCUE_MIN_SCORE=0.10) to catch text blocks missed in pass 1."""
-        if clean is None or clean.size == 0:
-            return []
-        try:
-            raw = self.raw_boxes(clean, RESCUE_MIN_SCORE)
-        except Exception:
-            return []
-        boxes: list[BubbleBox] = []
-        for item in raw or ():
-            if len(item) < 5:
-                continue
-            bx1, by1, bx2, by2, score = int(item[0]), int(item[1]), int(item[2]), int(item[3]), float(item[4])
-            if bx2 - bx1 < 8 or by2 - by1 < 8:
-                continue
-            if not still_reads(clean, (bx1, by1, bx2, by2)):
-                continue
-            (lx1, ly1, lx2, ly2), mask = letter_mask(clean, (bx1, by1, bx2, by2))
-            if not mask.any():
-                continue
-            rows, cols = np.nonzero(mask)
-            mx1, my1 = int(cols.min()), int(rows.min())
-            mx2, my2 = int(cols.max()) + 1, int(rows.max()) + 1
-            boxes.append(_text_box(
-                lx1 + mx1,
-                ly1 + my1,
-                lx1 + mx2,
-                ly1 + my2,
-                score,
-                mask[my1:my2, mx1:mx2].astype(np.uint8) * 255,
-                "page_post_clean_rescue",
-            ))
-        return boxes
 
     def detect_fast_boxes(self, image: np.ndarray) -> list[BubbleBox]:
         """Fast Kiuyha-only detection with geometric NMS and 0 CTD calls.

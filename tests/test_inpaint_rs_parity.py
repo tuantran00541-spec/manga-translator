@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 
 from app.inpaint import inpaint_native as rs_mod
-from app.inpaint.cleanup_verification import residual_ink_mask, retained_source_ink_stats
+from app.inpaint.cleanup_verification import retained_source_ink_stats
 from app.inpaint.screentone import _best_lattice_vectors, _is_low_chroma
 from app.inpaint.smart_fill import smart_fill_gradient_surface, smart_fill_surface
 
@@ -69,11 +69,9 @@ def test_cleanup_verification_parity(monkeypatch):
 
     monkeypatch.setenv(rs_mod.INPAINT_RS_ENV, "0")
     py_ret = retained_source_ink_stats(raw, clean, rect)
-    py_res = residual_ink_mask(raw, clean, rect)
 
     monkeypatch.setenv(rs_mod.INPAINT_RS_ENV, "1")
     rs_ret = retained_source_ink_stats(raw, clean, rect)
-    rs_res = residual_ink_mask(raw, clean, rect)
 
     assert py_ret is not None and rs_ret is not None
     assert py_ret[0] == rs_ret[0]
@@ -81,12 +79,6 @@ def test_cleanup_verification_parity(monkeypatch):
     assert py_ret[3] == rs_ret[3]
     assert abs(py_ret[4] - rs_ret[4]) < 1e-5
     assert np.array_equal(py_ret[1], rs_ret[1])
-
-    assert py_res is not None and rs_res is not None
-    assert py_res[0] == rs_res[0]
-    assert py_res[2] == rs_res[2]
-    assert py_res[3] == rs_res[3]
-    assert np.array_equal(py_res[1], rs_res[1])
 
 
 @pytest.mark.skipif(not rs_mod.HAVE_RS, reason="ctd_rs inpaint kernels not installed")

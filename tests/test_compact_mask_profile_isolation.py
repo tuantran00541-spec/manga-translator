@@ -37,7 +37,6 @@ def _build(image: np.ndarray, *, with_bubble: bool):
     box = _bubble_box(letters, with_bubble=with_bubble)
     return build_mask(
         image.shape[:2], [box], image,
-        clamp_compact_bubbles=with_bubble,
         allow_dilation_escalation=False,
         base_kernel_size=5,
     )

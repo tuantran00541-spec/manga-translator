@@ -120,6 +120,22 @@ def create_project(payload: dict) -> dict:
     return project
 
 
+def update_project(project_id: str, payload: dict) -> dict | None:
+    with _LOCK:
+        data = _load()
+        for project in data["projects"]:
+            if project.get("id") != project_id:
+                continue
+            for key, limit in (("series_memory", 20000), ("story_notes", 1500), ("genre", 40)):
+                if key in payload:
+                    val = _clean_text(payload.get(key), limit)
+                    project[key] = val.lower() if key == "genre" else val
+            project["updated_at"] = _now()
+            _save(data)
+            return project
+    return None
+
+
 def delete_project(project_id: str) -> bool:
     with _LOCK:
         data = _load()

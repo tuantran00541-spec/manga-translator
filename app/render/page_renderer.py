@@ -26,7 +26,6 @@ from app.translation.vision import PLACEHOLDER_TRANSLATIONS, collapse_repeated_l
 
 
 from app.render._page_renderer_helpers import (
-    _RETRY_TIME_BUDGET_S,
     style_get,
     _is_auto_style,
     _frame_anchor_center,
@@ -108,14 +107,12 @@ def render_text_objects(
     protected_regions=(),
     source_boxes: dict | None = None,
     _priority: frozenset = frozenset(),
-    allow_multi_box_merge: bool = False,
     patterned_bg_halo: bool = False,
     compact_word_floor: bool = False,
 ) -> int:
     local_verdicts = verdicts if verdicts is not None else []
     verdicts = local_verdicts
     verdict_start = len(verdicts)
-    started = time.monotonic()
     rendered_count = 0
     img_w, img_h = image.size
     seen_keys = set()
@@ -219,9 +216,8 @@ def render_text_objects(
         for oid in ambiguous:
             anchors_by_id.pop(oid, None)
         objects = [obj for obj in supported if obj.get("id") not in ambiguous]
-    groups, chambers = _plan_balloon_lettering(
+    chambers = _plan_balloon_lettering(
         clean, req, objects, style_maps, source_image_loader, core, anchors_by_id,
-        allow_multi_box_merge=allow_multi_box_merge,
     )
     consumed = set()
     # If two overlapping regions on the same page carry the exact same translation,
@@ -280,12 +276,7 @@ def render_text_objects(
         oid = obj.get("id")
         if not oid or oid in consumed:
             continue
-        pair = groups.pop(oid, None)
-        if pair:
-            obj, joined_ids = pair
-            translation = obj["translation"]
-        else:
-            translation = _object_translation(req, obj)
+        translation = _object_translation(req, obj)
         auto_text = bool(obj.get("auto_translation") and translation == obj["auto_translation"]
                          and not obj.get("manual") and obj.get("origin") != "manual")
         if auto_text:
@@ -646,7 +637,7 @@ def render_text_objects(
             adapt_contrast=user_color_auto,
             patterned_bg_halo=patterned_bg_halo,
             compact_word_floor=compact_word_floor,
-            keep_compounds=(auto_text or pair is not None) and container in ("bubble", "spiky"),
+            keep_compounds=auto_text and container in ("bubble", "spiky"),
             optical_size_hint=ocr_size_default,
             verified_balloon=verified_balloon,
             reserved_boxes=legacy_reserved,
@@ -793,19 +784,16 @@ def render_text_objects(
         anchors = ()
         if anchors_by_id is not None:
             anchors = anchors_by_id.get(oid, ())
-            if pair:
-                anchors += tuple(spot for item in joined_ids for spot in anchors_by_id[item])
         if anchors:
             anchor = anchor_union(anchors)
             seam = bool(original.get("seam_owner") or coords[1] < core[0] or coords[3] > core[1])
             outline_limits = (min(0, coords[1]), max(img_h, coords[3])) if seam else core
             mask = _placement_outline(clean, anchors, style["bubble_mask"], source_image_loader,
-                                      verified_balloon or bool(pair) or oid in chambers,
+                                      verified_balloon or oid in chambers,
                                       coords if not seam and container in ("bubble", "spiky") else None,
                                       outline_limits)
-            group_ids = {oid, *joined_ids} if pair else {oid}
             if mask is not None and any(
-                    other_id not in group_ids and any(anchor_coverage(mask, spot) >= .72 for spot in spots)
+                    other_id != oid and any(anchor_coverage(mask, spot) >= .72 for spot in spots)
                     for other_id, spots in anchors_by_id.items()):
                 mask = clip_bubble_mask(mask, ink_window(anchor, coords))
             if mask is None:
@@ -1400,9 +1388,18 @@ def render_text_objects(
                             verdict["fallbacks"] = (
                                 list(verdict.get("fallbacks") or []) + ["skipped_collision"]
                             )
-                if not painted and best is not None and (authorized is not None or best[4].get("layout_score") is not None):
+                if (
+                    not painted
+                    and verdict.get("guard") != "skipped_collision"
+                    and best is not None
+                    and (authorized is not None or best[4].get("layout_score") is not None)
+                ):
                     verdict.update(guard="skipped_collision", review=True)
                     verdict.update(_stats_verdict_fields(best[4], best[4].get("frame"), best[5]))
+                    fb = list(verdict.get("fallbacks") or [])
+                    if "skipped_collision" not in fb:
+                        fb.append("skipped_collision")
+                    verdict["fallbacks"] = fb
                 if painted:
                     verdict.pop("review", None)
                     if style.get("anchor_center") is not None and painted_stats is not None:
@@ -1437,10 +1434,6 @@ def render_text_objects(
                     verdict["owned_chamber"] = True
                 if not painted:
                     seen_keys.discard(dup_key)
-                if not painted and pair:
-                    seen_keys.discard(dup_key)
-                    pending.appendleft(original)
-                    continue
                 if not painted and verdict.get("guard") not in ("dedup_frame",):
                     verdict.setdefault("guard", "no_visible_ink")
                     verdict["review"] = True
@@ -1448,12 +1441,6 @@ def render_text_objects(
                     verdicts.append(verdict)
                 if painted:
                     rendered_count += 1
-                    if pair:
-                        consumed.update(joined_ids)
-                        rendered_count += len(joined_ids)
-                        if verdicts is not None:
-                            verdicts.extend({"id": other_id, "guard": "joined_in_bubble", "with": oid}
-                                            for other_id in joined_ids)
                 continue
         except Exception as e:
             logger.opt(exception=True).error(
@@ -1502,7 +1489,6 @@ def render_text_objects(
                     horizontal_aligns_dict, vertical_aligns_dict, core_y1, core_y2,
                     alternate_verdicts, size_bands, source_image_loader, protected_regions,
                     source_boxes, _priority=priority,
-                    allow_multi_box_merge=allow_multi_box_merge,
                     patterned_bg_halo=patterned_bg_halo,
                     compact_word_floor=compact_word_floor)
                 alternate_passed = {v["id"] for v in alternate_verdicts if not v.get("review")}

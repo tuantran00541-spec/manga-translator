@@ -629,7 +629,6 @@ class AIModeRenderingMixin:
                     self._check_cancel()
                     manifest = self._manifest()
                     _b, _f = _signature_context(manifest)
-                    group_rendered = False
                     if any(_page_needs_render(chapter_id, m, manifest,
                                                size_bands=_b, precomputed_fonts_rev=_f)
                            for m in members):
@@ -640,24 +639,6 @@ class AIModeRenderingMixin:
                                 await asyncio.to_thread(self._ensure_objects, m)
                                 await asyncio.to_thread(self._recover_uncleaned_translated_regions, m)
                         await self._render_one(rep_index)
-                        group_rendered = True
-                    # Catch any individual member that still needs rendering (e.g. skipped-object or overset restore).
-                    # A successful seam-group render already committed every
-                    # member slice; re-rendering members one by one would
-                    # redo the whole global canvas per slice (113x here).
-                    if len(members) > 1 and not group_rendered:
-                        manifest_after = self._manifest()
-                        _b2, _f2 = _signature_context(manifest_after)
-                        for m in members:
-                            if m == rep_index:
-                                continue
-                            self._check_cancel()
-                            attempts = getattr(self, "_render_attempts", {})
-                            if int(attempts.get(m, 0)) >= MAX_PAGE_RENDER_ATTEMPTS:
-                                continue
-                            if _page_needs_render(chapter_id, m, manifest_after,
-                                                   size_bands=_b2, precomputed_fonts_rev=_f2):
-                                await self._render_one(m)
             except (asyncio.CancelledError,):
                 raise
             except Exception as exc:

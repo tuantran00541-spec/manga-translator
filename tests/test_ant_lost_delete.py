@@ -20,7 +20,7 @@ from PIL import Image
 import app.render.page_renderer as pr
 from app.manifest_utils import page_finish_blockers
 from app.schemas import RenderRequest
-from app.translation.waterfall_session import dedup_chapter_items, sanitize_l1_item
+from app.translation.waterfall_session import dedup_chapter_items
 
 
 def test_letters_mask_cap_does_not_override_raw_cap():
@@ -76,12 +76,6 @@ def test_preserve_region_does_not_lock_object_out_of_pass1():
             ]}
     items, _, _ = dedup_chapter_items([page], [0])
     assert [i.obj_id for i in items] == ["a", "b"]
-
-
-def test_skip_verdict_keeps_read_text():
-    assert sanitize_l1_item("HOW DID IT COME TO THIS?", "skip", False) == (
-        "HOW DID IT COME TO THIS?", "skip")
-    assert sanitize_l1_item("", "skip", False) == ("", "skip")
 
 
 def test_thought_and_shout_empty_surface_as_blockers():

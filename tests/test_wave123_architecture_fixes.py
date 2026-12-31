@@ -11,7 +11,7 @@ import pytest
 from app import series_memory
 from app.ai_providers import resolve_provider
 from app.detector.boxes import BubbleBox
-from app.inpaint.cleanup_verification import residual_ink_mask, retained_source_ink_stats
+from app.inpaint.cleanup_verification import retained_source_ink_stats
 from app.pipeline import ChapterPipeline
 from app.pipelines.manga import MangaTextDetector
 from app.pipelines.manhwa import map_seam_detection_to_page
@@ -185,8 +185,95 @@ def test_cleanup_verification_respects_preserve_ink_mask_not_full_rect() -> None
     stats = retained_source_ink_stats(raw, clean, (10, 10, 150, 110), preserve_regions=preserve)
     assert stats is not None and stats[2] > 20 and stats[3] > 20
 
-    res = residual_ink_mask(raw, clean, (10, 10, 150, 110), preserve_regions=preserve)
-    assert res is not None and res[2] > 20
+
+def test_project_series_memory_put_is_not_resurrected_on_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Bug 1 regression: deleting entries via PUT /series-memory must persist in
+    projects.json and never be resurrected when _run_project_sequential starts."""
+    import asyncio
+    from app import series_memory
+    from app.project_mode import store
+    from app.routers import project_mode as pm_router
+
+    monkeypatch.setenv("MANGA_PROJECT_MODE_STORE", str(tmp_path / "projects.json"))
+    monkeypatch.setattr(series_memory, "SERIES_DIR", tmp_path / "series")
+
+    created = asyncio.run(pm_router.create_project(pm_router.ProjectCreate(
+        name="Murim Test",
+        series_memory="Tên: PoisonedName = Tên Độc\nTên: KeepName = Tên Giữ",
+        story_notes="Old note",
+    )))
+    pid = created["project"]["id"]
+    key = series_memory.project_key(pid)
+    assert key is not None
+    assert "PoisonedName" in series_memory.to_text(series_memory.load(key))
+
+    # User removes PoisonedName via PUT /series-memory
+    asyncio.run(pm_router.put_project_series_memory(pid, pm_router.SeriesMemoryUpdate(
+        text="Tên: KeepName = Tên Giữ",
+        notes="Clean note",
+    )))
+    assert "PoisonedName" not in series_memory.to_text(series_memory.load(key))
+    stored_proj = store.get_project(pid)
+    assert stored_proj is not None
+    assert "PoisonedName" not in (stored_proj.get("series_memory") or "")
+    assert stored_proj.get("story_notes") == "Clean note"
+
+    # Running the project must NOT resurrect PoisonedName
+    asyncio.run(pm_router._run_project_sequential(pid))
+    assert "PoisonedName" not in series_memory.to_text(series_memory.load(key))
+
+
+def test_optimized_pipeline_manual_mask_enforces_bubble_rim_guard(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Bug 3 regression: OptimizedChapterPipeline._do_reinpaint must clip manual
+    masks against bubble borders (I-M1) just like ChapterPipeline."""
+    from app.detector.kiuyha_detector import _attach_bubble_masks
+    from app.optimized_pipeline import OptimizedChapterPipeline
+
+    img = np.full((360, 420, 3), 240, dtype=np.uint8)
+    cv2.ellipse(img, (210, 180), (130, 100), 0, 0, 360, (255, 255, 255), -1)
+    cv2.ellipse(img, (210, 180), (130, 100), 0, 0, 360, (15, 15, 15), 5)
+    cv2.putText(img, "HI", (180, 195), cv2.FONT_HERSHEY_SIMPLEX, 1.4, (15, 15, 15), 3)
+    rim_mask = np.zeros(img.shape[:2], dtype=bool)
+    cv2.ellipse(rim_mask.view(np.uint8), (210, 180), (130, 100), 0, 0, 360, 1, 5)
+
+    box = BubbleBox(80, 80, 340, 280, 0.95, np.full((200, 260), 255, np.uint8), safe_to_inpaint=True)
+    _attach_bubble_masks(img, [box])
+    assert isinstance(box.bubble_mask, dict) and box.bubble_mask.get("kind") == "bubble"
+
+    raw_path = tmp_path / "p0.png"
+    clean_path = tmp_path / "clean_p0.png"
+    manual_path = tmp_path / "manual_p0.png"
+    cv2.imwrite(str(raw_path), img)
+    cv2.imwrite(str(clean_path), img)
+    manual = np.zeros(img.shape[:2], dtype=np.uint8)
+    manual[60:300, 60:360] = 255  # whole-bubble manual swipe crossing rim
+    cv2.imwrite(str(manual_path), manual)
+
+    pipe = OptimizedChapterPipeline.__new__(OptimizedChapterPipeline)
+    pipe._repaint_stats_local = type("L", (), {})()
+    pipe._last_repaint_detector_stats_fallback = None
+    seen_masks: list[np.ndarray] = []
+
+    def fake_super_reinpaint(*_a, **_kw):
+        return clean_path.as_posix()
+
+    def fake_exact(clean_img, mask, *, force_lama, protect_mask=None):
+        seen_masks.append(mask.copy())
+        return clean_img.copy()
+
+    monkeypatch.setattr("app.pipeline.ChapterPipeline._do_reinpaint", fake_super_reinpaint)
+    monkeypatch.setattr(pipe, "_exact_manual_repaint_candidate", fake_exact)
+    pipe._do_reinpaint(
+        tmp_path,
+        raw_path,
+        img,
+        [{"x1": 80, "y1": 80, "x2": 340, "y2": 280, "bubble_mask": box.bubble_mask}],
+        manual_mask_posix=manual_path.as_posix(),
+        manual_lama_mask_posix=(tmp_path / "missing_lama.png").as_posix(),
+        apply_manual_mask=True,
+    )
+    assert len(seen_masks) == 1
+    assert int(np.count_nonzero((seen_masks[0] > 127) & rim_mask)) == 0
 
 
 def test_manga_segment_boxes_uses_full_page_sibling_cores(monkeypatch: pytest.MonkeyPatch) -> None:

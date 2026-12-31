@@ -49,7 +49,6 @@ from app.translation.translation_cache import (
     translation_cache_key,
 )
 from app.translation.waterfall_session import (
-    _WATERMARK_RE,
     VALID_L1_KINDS,
     WATERFALL_CHECKPOINT_VERSION,
     WaterfallItem,
@@ -333,7 +332,10 @@ def checkpoint_discard_reason(
 
 
 def _pass1_history_window(
-    archived_turns: list[dict[str, Any]], turn_idx: int,
+    archived_turns: list[dict[str, Any]],
+    turn_idx: int,
+    *,
+    epoch_start: int | None = None,
 ) -> list[dict[str, Any]]:
     """Archived turns to carry into Pass1 turn ``turn_idx`` (1-based).
 
@@ -342,7 +344,8 @@ def _pass1_history_window(
     older transcript is dropped (cast labels ride the registry line
     injected at the epoch's first turn).
     """
-    epoch_start = ((turn_idx - 1) // SESSION_EPOCH_TURNS) * SESSION_EPOCH_TURNS + 1
+    if epoch_start is None:
+        epoch_start = ((turn_idx - 1) // SESSION_EPOCH_TURNS) * SESSION_EPOCH_TURNS + 1
     seed = [
         rec for rec in archived_turns
         if isinstance(rec.get("turn"), int)
@@ -782,15 +785,9 @@ class ReaderFirstClient(WaterfallSessionClient):
         )
 
     def _build_pass2_system_prompt(self, *, session: bool = False) -> str:
-        note = (
-            " Earlier turns are your archived source-reading transcript for this chapter; "
-            "use them as reference only."
-            if session
-            else ""
-        )
         return (
             f"You are an expert {self.target_lang_name} comic/manga translator. "
-            "Follow the JSON output schema below exactly." + note
+            "Follow the JSON output schema below exactly."
         )
 
     def _pass2_prompt_skeleton(self) -> str:
@@ -1659,10 +1656,6 @@ class ReaderFirstClient(WaterfallSessionClient):
                 "block": block,
             })
             p2_state["overflow_reset"] = False
-        if history is not None and not stateless and _clean_parsed:
-            history.append({"role": "user", "content": user_prompt})
-            history.append({"role": "assistant",
-                            "content": json.dumps(clean_dict, ensure_ascii=False)})
         merged_usage = self._merge_usages(_usages)
         return clean_dict, ([merged_usage] if merged_usage else [])
 
@@ -1718,7 +1711,7 @@ class ReaderFirstClient(WaterfallSessionClient):
         rf_pass2_prompts = [
             self._pass2_static_prompt(),
             self._pass2_prompt_version(genre, comic_format),
-            self._build_pass2_system_prompt(session=True),
+            self._build_pass2_system_prompt(),
         ]
         fp_common = {
             "genre": genre,
@@ -1976,21 +1969,9 @@ class ReaderFirstClient(WaterfallSessionClient):
                                 epoch_start_turn = t_idx
                                 epoch_cast_registry = _cast_registry_line(pass1_by_seq)
                                 pass1_compactions += 1
-                            seed = [
-                                rec for rec in archived_session_turns
-                                if isinstance(rec.get("turn"), int)
-                                and epoch_start_turn - SESSION_EPOCH_SEED_TURNS <= rec["turn"] < epoch_start_turn
-                            ]
-                            current_epoch = [
-                                rec for rec in archived_session_turns
-                                if isinstance(rec.get("turn"), int) and epoch_start_turn <= rec["turn"] < t_idx
-                            ]
-                            if epoch_start_turn == 1 and not current_epoch:
-                                current_epoch = [
-                                    rec for rec in archived_session_turns
-                                    if not isinstance(rec.get("turn"), int)
-                                ]
-                            window = seed + current_epoch
+                            window = _pass1_history_window(
+                                archived_session_turns, t_idx, epoch_start=epoch_start_turn,
+                            )
                             candidate_packet = _build_pass1_transcript_packet(
                                 window, cast_registry=epoch_cast_registry,
                             )
@@ -2478,7 +2459,6 @@ class ReaderFirstClient(WaterfallSessionClient):
                     max(2, len(sheet_batches) + 1),
                     f"Reader-First Pass 2: đang dịch {len(script_lines)} câu...",
                 )
-            pass2_history: list[dict[str, Any]] = []
             self._pass2_cache_monitor = _StageCacheMonitor("pass2")
             self._pass2_state = {
                 "frozen_system": "",
@@ -2488,13 +2468,6 @@ class ReaderFirstClient(WaterfallSessionClient):
                 "overflow_reset": False,
                 "compactions": 0,
             }
-            if self.session_mode:
-                # Do NOT seed Pass 2 with the archived Pass-1 transcript:
-                # script_lines already carry src/kind/spk/to per line and
-                # the stable context carries setting/cast/address/
-                # glossary. Pass 2 uses Chaos 3-slot append-only history
-                # (frozen system + <translated_history> + volatile chunk tail).
-                pass2_history.append({"role": "system", "content": self._build_pass2_system_prompt(session=False)})
             for start in range(0, len(script_lines), PASS2_CHUNK_SIZE):
                 range_lines = script_lines[start : start + PASS2_CHUNK_SIZE]
                 chunk = [line for line in range_lines if line["id"] not in trans_by_id]
@@ -2519,7 +2492,6 @@ class ReaderFirstClient(WaterfallSessionClient):
                 try:
                     res, chunk_usages = self._translate_chunk_resilient(
                         chunk,
-                        history=pass2_history,
                         story_notes=story_notes,
                         existing_setting=setting_out or existing_setting,
                         known_characters=known_characters,
@@ -2593,7 +2565,6 @@ class ReaderFirstClient(WaterfallSessionClient):
                     try:
                         rescue_res, rescue_usages = self._translate_chunk_resilient(
                             rchunk,
-                            history=pass2_history,
                             story_notes=story_notes,
                             existing_setting=setting_out or existing_setting,
                             known_characters=known_characters,

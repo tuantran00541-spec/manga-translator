@@ -7,7 +7,6 @@ import cv2
 import numpy as np
 
 from app.detector.bubble_mask import MASK_ROWS, merge_bubble_masks
-from app.detector.ink_mask import PAPER_INK_MASK
 from app.parameters import DETECTOR_FINAL_NMS_IOU, DETECTOR_NMS_SCORE_FLOOR
 
 SEPARATE_LOBE_MAX_SHARED = 0.10
@@ -159,9 +158,6 @@ def _merge_mask_evidence(boxes: list[BubbleBox]) -> BubbleBox:
     authorized = [box for box in boxes if box.safe_to_inpaint and box.verified_mask]
     if authorized:
         boxes = authorized
-    paper_boxes = [box for box in boxes if box.mask_source == PAPER_INK_MASK and box.verified_mask]
-    if paper_boxes:
-        boxes = paper_boxes
     base = max(boxes, key=lambda box: float(box.confidence))
     evidence = [box for box in boxes if box.verified_mask]
     if not evidence:
@@ -264,7 +260,6 @@ def _nms_group(members: list[BubbleBox], iou_threshold: float) -> list[BubbleBox
 def apply_final_nms(boxes: list[BubbleBox], iou_threshold: float = DETECTOR_FINAL_NMS_IOU) -> list[BubbleBox]:
     groups: dict[tuple, list[BubbleBox]] = {}
     for b in boxes:
-        groups.setdefault((b.source_model, b.semantic_type, bool(b.safe_to_inpaint),
-                           b.mask_source == PAPER_INK_MASK), []).append(b)
+        groups.setdefault((b.source_model, b.semantic_type, bool(b.safe_to_inpaint)), []).append(b)
     result = [kept for members in groups.values() for kept in _nms_group(members, iou_threshold)]
     return sorted(result, key=lambda b: b.confidence, reverse=True)

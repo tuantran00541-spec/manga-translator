@@ -107,6 +107,13 @@ def _path(key: str) -> Path:
     return SERIES_DIR / f"{key}.json"
 
 
+def exists(key: str) -> bool:
+    try:
+        return _path(key).is_file()
+    except ValueError:
+        return False
+
+
 def _field(value, limit: int = MAX_FIELD) -> str:
     return " ".join(str(value or "").split())[:limit]
 

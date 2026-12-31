@@ -72,8 +72,6 @@ def _hallucination_or_watermark_reason(
         return "watermark"
     if has_bubble_evidence(obj):
         return None
-    if _is_scanlator_watermark(raw_src) or _is_scanlator_watermark(vi_text):
-        return "watermark"
     if str(obj.get("ocr_text") or "").strip():
         return None
     if len(str(vi_text or "").split()) < 3 and len(str(raw_src or "").split()) < 3:

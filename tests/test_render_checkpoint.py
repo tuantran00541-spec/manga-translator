@@ -337,6 +337,7 @@ def test_render_state_expires_only_on_clean_job_completion(tmp_path, monkeypatch
             self.report = {}
 
         async def download(self): pass
+        async def detect(self): pass
         async def clean(self): pass
         async def review(self): pass
         async def translate(self): pass

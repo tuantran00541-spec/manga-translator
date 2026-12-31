@@ -26,12 +26,6 @@ from app.schemas import RenderRequest
 from app.translation.vision import PLACEHOLDER_TRANSLATIONS, collapse_repeated_lines
 
 
-# Wall-clock budget for the collision-retry optimization at the bottom of
-# render_text_objects: a first pass that already spent this much time must not
-# trigger up to four additional full-page re-renders of the same objects.
-_RETRY_TIME_BUDGET_S = 12.0
-
-
 import sys as _sys
 
 
@@ -648,23 +642,6 @@ def _default_color(obj: dict, profile: dict):
     return obj.get("ocr_text_color") or profile.get("fill")
 
 
-def _same_lettering_style(obj, other, style_maps):
-    fields = ("style", "speaker", "enlarge")
-    if ((obj.get("typography_role") or "dialogue") != (other.get("typography_role") or "dialogue")
-            or any(obj.get(field) != other.get(field) for field in fields)
-            or any(style_get(m, obj["id"]) != style_get(m, other["id"]) for m in style_maps)):
-        return False
-    profiles = (obj.get("ocr_color_profile"), other.get("ocr_color_profile"))
-    a, b = [profile if isinstance(profile, dict) else {} for profile in profiles]
-    if any(a.get(key) != b.get(key) for key in ("gradient", "stroke_color", "glow_color")):
-        return False
-    ac = parse_color(_default_color(obj, a), default=None)
-    bc = parse_color(_default_color(other, b), default=None)
-    if ac is None or bc is None or max(abs(x - y) for x, y in zip(ac, bc)) <= 24:
-        return True
-    return all(max(c) - min(c) <= 12 and max(c) <= 140 for c in (ac, bc))
-
-
 def _nearby_balloon_anchors(a, b, am, bm):
     if am is not None and (_boxes_overlap(am["bbox"], b) or
                            (bm is not None and _boxes_overlap(am["bbox"], bm["bbox"]))):
@@ -685,8 +662,6 @@ def _plan_balloon_lettering(
     source_image_loader,
     core,
     source_anchors=None,
-    *,
-    allow_multi_box_merge: bool = False,
 ):
     candidates = []
     for obj in objects:
@@ -701,7 +676,6 @@ def _plan_balloon_lettering(
                 or not translation
                 or translation.strip().lower() in PLACEHOLDER_TRANSLATIONS):
             continue
-        text = _reflow_dialogue(translation)
         if source_anchors is not None:
             if oid not in source_anchors:
                 continue
@@ -710,20 +684,14 @@ def _plan_balloon_lettering(
             bounds = tuple(int(region[key]) for key in ("x1", "y1", "x2", "y2"))
         if not (0 <= bounds[0] < bounds[2] <= image.width and core[0] <= bounds[1] < bounds[3] <= core[1]):
             continue
-        can_join = (allow_multi_box_merge
-                    and translation == obj.get("auto_translation") and obj.get("font_selection_mode") != "user"
-                    and obj.get("typography_role") in (None, "", "dialogue", "thought", "whisper", "shout", "dark_threat")
-                    and obj.get("ocr_orientation") != "vertical"
-                    and "\n" not in text and len(text) <= 150)
-        candidates.append((obj, bounds, mask if _bubble_outline(mask, bounds) else None, text, can_join))
+        candidates.append((obj, bounds, mask if _bubble_outline(mask, bounds) else None))
 
     available = {}
     outlines = {}
-    adjacent = {}
     shared_groups: dict[tuple[int, int, int, int], tuple[dict, list[tuple[str, tuple[int, int, int, int]]]]] = {}
-    for i, (obj, a, am, text, can_join) in enumerate(candidates):
+    for i, (obj, a, am) in enumerate(candidates):
         for j in range(i + 1, len(candidates)):
-            other, b, bm, other_text, other_can_join = candidates[j]
+            other, b, bm = candidates[j]
             if (am is None and bm is None) or not _nearby_balloon_anchors(a, b, am, bm):
                 continue
             common = verified_outline(image, (a, b), (am, bm), source_image_loader)
@@ -762,40 +730,7 @@ def _plan_balloon_lettering(
                 for (mid, _), part in zip(members, split):
                     outlines[mid] = part
 
-    groups = {}
-    joined = set()
-    for i, (obj, _, _, _, _) in enumerate(candidates):
-        if i in joined or obj["id"] in outlines or i not in adjacent:
-            continue
-        _, common, direction = adjacent[i][0]
-        group = [i]
-        for member in group:
-            for neighbour, mask, order in adjacent[member]:
-                if (order != direction or neighbour in group or neighbour in joined
-                        or candidates[neighbour][0]["id"] in outlines
-                        or _frame_iou(mask["bbox"], common["bbox"]) < 0.9
-                        or not _same_lettering_style(obj, candidates[neighbour][0], style_maps)
-                        or anchor_coverage(common, candidates[neighbour][1]) < 0.72):
-                    continue
-                group.append(neighbour)
-        if len(group) < 2:
-            continue
-        axis = 0 if direction == "row" else 1
-        items = [candidates[j] for j in sorted(group, key=lambda j: candidates[j][1][axis])]
-        words = " ".join(item[3] for item in items)
-        if len(words) > 350:
-            continue
-        union = tuple((min if k < 2 else max)(item[1][k] for item in items) for k in range(4))
-        region = dict(zip(("x1", "y1", "x2", "y2"), union))
-        caps = [item[0]["source_cap_px"] for item in items
-                if isinstance(item[0].get("source_cap_px"), (int, float)) and item[0]["source_cap_px"] > 0]
-        merged = {**obj, "region": region, "letter_bounds": region, "letters_mask": None,
-                  "bubble_mask": common, "translation": words, "auto_translation": words}
-        if caps:
-            merged["source_cap_px"] = round(median(caps))
-        groups[obj["id"]] = (merged, tuple(candidates[j][0]["id"] for j in group if j != i))
-        joined.update(group)
-    return groups, outlines
+    return outlines
 
 
 LETTER_MARGIN = 0.15

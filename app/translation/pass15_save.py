@@ -241,18 +241,16 @@ def build_pass15_save_filter(
                 ],
                 "generation_config": {"temperature": 0.0},
             }
-            resp = api_proxy.proxy_post(
-                url,
+            resp, _payload, _meta = api_proxy.proxy_post(
+                url=url,
                 headers=headers,
                 payload=payload,
-                timeout=(TRANSLATION_CONNECT_TIMEOUT_SECONDS, int(timeout_s)),
-                caller="ai_mode:pass15_save",
-                provider_id=active_provider.id,
-                provider_label=active_provider.label,
-                api_base=active_provider.api_base,
+                provider=active_provider,
                 api_key=active_key,
+                caller="ai_mode:pass15_save",
+                timeout=(TRANSLATION_CONNECT_TIMEOUT_SECONDS, int(timeout_s)),
                 is_gemini=True,
-                expect_json_output=True,
+                cancel_check=cancel_check,
             )
             if resp.status_code >= 400:
                 raise RuntimeError(f"Pass 1.5 HTTP {resp.status_code}: {gemini_safe_error(resp, active_key)}")
@@ -290,18 +288,16 @@ def build_pass15_save_filter(
                     payload.pop("thinking", None)
                     payload.pop("reasoning", None)
                     payload.update(fields)
-            resp = api_proxy.proxy_post(
-                url,
+            resp, _payload, _meta = api_proxy.proxy_post(
+                url=url,
                 headers=headers,
                 payload=payload,
-                timeout=(TRANSLATION_CONNECT_TIMEOUT_SECONDS, int(timeout_s)),
-                caller="ai_mode:pass15_save",
-                provider_id=active_provider.id,
-                provider_label=active_provider.label,
-                api_base=active_provider.api_base,
+                provider=active_provider,
                 api_key=active_key,
+                caller="ai_mode:pass15_save",
+                timeout=(TRANSLATION_CONNECT_TIMEOUT_SECONDS, int(timeout_s)),
                 is_gemini=False,
-                expect_json_output=True,
+                cancel_check=cancel_check,
             )
             if resp.status_code >= 400:
                 raise RuntimeError(f"Pass 1.5 HTTP {resp.status_code}: {_safe_error_detail(resp, active_key)}")

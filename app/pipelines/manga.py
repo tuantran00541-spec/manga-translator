@@ -47,8 +47,6 @@ from app.pipelines.spec import (
     PipelineProfile,
 )
 
-PAGE_RESCUE_MIN_SCORE = 0.30
-
 
 def _cap_mask_ratio(box: BubbleBox, max_ratio: float = 2.5) -> BubbleBox:
     """Keep CTD mask growth within a bounded halo of its glyph seeds."""
@@ -80,7 +78,6 @@ MANGA_DETECTOR_PROFILE = DetectorProfile(
     conf_threshold=MANGA_DETECTOR_CONFIDENCE,
     max_detect_width=MANGA_MAX_PAGE_WIDTH,
     allow_end2end_contract=True,
-    use_global_s4_env=False,
 )
 
 MANGA_PROFILE = PipelineProfile(
@@ -88,10 +85,6 @@ MANGA_PROFILE = PipelineProfile(
     slice_mode="page",
     use_shared_seam=False,
     use_global_seam=False,
-    allow_multi_box_balloon_merge=False,
-    clamp_compact_bubble_masks=False,
-    fill_flat_bubble_interiors=False,
-    reconstruct_broken_bubble_rims=False,
     allow_mask_dilation_escalation=False,
     prioritize_screentone=True,
     # Kernel 1: ablation 2026-12-28, 292 manga boxes, damage 1653->1446px
@@ -764,81 +757,6 @@ class MangaTextDetector:
             final = final + kept_proposals
         return final
 
-    def leftover_boxes(self, clean: np.ndarray, targets) -> list[BubbleBox]:
-        """Conservative second-pass ink cleanup strictly bounded inside first-pass masks."""
-        boxes: list[BubbleBox] = []
-        img_h, img_w = clean.shape[:2]
-        for t in targets:
-            if not still_reads(clean, (t.x1, t.y1, t.x2, t.y2)):
-                # Non-bubble text blocks (e.g. short top line split by a panel/wood line
-                # like "If" above "I stay in this pose,") can have their top line clipped
-                # outside t.y1; probe a tight strip immediately above t.y1 with CTD.
-                bmask = getattr(t, "bubble_mask", None)
-                is_open_bg = not (isinstance(bmask, dict) and bmask.get("kind") == "bubble")
-                if is_open_bg and (t.y2 - t.y1) >= 24:
-                    pad_y = min(96, max(48, (t.y2 - t.y1) // 2))
-                    sx1 = max(0, int(t.x1) - 16)
-                    sy1 = max(0, int(t.y1) - pad_y)
-                    sx2 = min(img_w, int(t.x2) + 16)
-                    sy2 = min(img_h, int(t.y1) + 12)
-                    if sx2 - sx1 >= 16 and sy2 - sy1 >= 16 and still_reads(clean, (sx1, sy1, sx2, sy2)):
-                        (lx1, ly1, lx2, ly2), lmask = letter_mask(clean, (sx1, sy1, sx2, sy2))
-                        ix1, iy1 = max(lx1, sx1), max(ly1, sy1)
-                        ix2, iy2 = min(lx2, sx2), min(ly2, sy2)
-                        if ix2 > ix1 and iy2 > iy1:
-                            clipped = lmask[iy1 - ly1:iy2 - ly1, ix1 - lx1:ix2 - lx1]
-                            if clipped.any():
-                                rows, cols = np.nonzero(clipped)
-                                mx1, my1 = int(cols.min()), int(rows.min())
-                                mx2, my2 = int(cols.max()) + 1, int(rows.max()) + 1
-                                boxes.append(
-                                    _text_box(
-                                        ix1 + mx1,
-                                        iy1 + my1,
-                                        ix1 + mx2,
-                                        iy1 + my2,
-                                        t.confidence,
-                                        clipped[my1:my2, mx1:mx2].astype(np.uint8) * 255,
-                                        self.source_model,
-                                    )
-                                )
-                continue
-            (x1, y1, x2, y2), mask = letter_mask(clean, (t.x1, t.y1, t.x2, t.y2))
-            if not mask.any():
-                continue
-            target_mask = getattr(t, "mask", None)
-            th, tw = t.y2 - t.y1, t.x2 - t.x1
-            if target_mask is not None and target_mask.shape == (th, tw) and np.any(target_mask > 0):
-                support = cv2.dilate(
-                    (target_mask > 0).astype(np.uint8),
-                    cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9)),
-                ) > 0
-                limited = np.zeros_like(mask, dtype=bool)
-                ix1, iy1 = max(x1, t.x1), max(y1, t.y1)
-                ix2, iy2 = min(x2, t.x2), min(y2, t.y2)
-                if ix2 > ix1 and iy2 > iy1:
-                    limited[iy1 - y1:iy2 - y1, ix1 - x1:ix2 - x1] = (
-                        mask[iy1 - y1:iy2 - y1, ix1 - x1:ix2 - x1]
-                        & support[iy1 - t.y1:iy2 - t.y1, ix1 - t.x1:ix2 - t.x1]
-                    )
-                mask = limited
-            if mask.any():
-                rows, cols = np.nonzero(mask)
-                mx1, my1 = int(cols.min()), int(rows.min())
-                mx2, my2 = int(cols.max()) + 1, int(rows.max()) + 1
-                boxes.append(
-                    _text_box(
-                        x1 + mx1,
-                        y1 + my1,
-                        x1 + mx2,
-                        y1 + my2,
-                        t.confidence,
-                        mask[my1:my2, mx1:mx2].astype(np.uint8) * 255,
-                        self.source_model,
-                    )
-                )
-        return boxes
-
     def detect(self, image: np.ndarray) -> list[BubbleBox]:
         started = time.perf_counter()
         boxes = self.text_boxes(image)
@@ -848,42 +766,6 @@ class MangaTextDetector:
             "pipeline_profile": COMIC_FORMAT_MANGA,
             "model": self.source_model,
         }
-        return boxes
-
-    def page_leftover_boxes(self, clean: np.ndarray) -> list[BubbleBox]:
-        """Page-level post-clean rescue for Manga: re-scan cleaned page at a stricter score."""
-        if clean is None or clean.size == 0:
-            return []
-        try:
-            raw = self.raw_boxes(clean, conf_threshold=PAGE_RESCUE_MIN_SCORE)
-        except Exception:
-            return []
-        boxes: list[BubbleBox] = []
-        for item in raw or ():
-            if len(item) < 5:
-                continue
-            bx1, by1, bx2, by2, score = int(item[0]), int(item[1]), int(item[2]), int(item[3]), float(item[4])
-            if bx2 - bx1 < 8 or by2 - by1 < 8:
-                continue
-            if not still_reads(clean, (bx1, by1, bx2, by2)):
-                continue
-            (lx1, ly1, lx2, ly2), mask = letter_mask(clean, (bx1, by1, bx2, by2))
-            if not mask.any():
-                continue
-            rows, cols = np.nonzero(mask)
-            mx1, my1 = int(cols.min()), int(rows.min())
-            mx2, my2 = int(cols.max()) + 1, int(rows.max()) + 1
-            boxes.append(
-                _text_box(
-                    lx1 + mx1,
-                    ly1 + my1,
-                    lx1 + mx2,
-                    ly1 + my2,
-                    score,
-                    mask[my1:my2, mx1:mx2].astype(np.uint8) * 255,
-                    "page_post_clean_rescue",
-                )
-            )
         return boxes
 
     def last_metrics(self) -> dict[str, float | int | str]:

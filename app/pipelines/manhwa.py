@@ -28,7 +28,6 @@ MANHWA_DETECTOR_PROFILE = DetectorProfile(
     conf_threshold=None,
     max_detect_width=None,
     allow_end2end_contract=False,
-    use_global_s4_env=True,
 )
 
 MANHWA_PROFILE = PipelineProfile(
@@ -36,10 +35,6 @@ MANHWA_PROFILE = PipelineProfile(
     slice_mode="webtoon",
     use_shared_seam=True,
     use_global_seam=True,
-    allow_multi_box_balloon_merge=False,
-    clamp_compact_bubble_masks=False,
-    fill_flat_bubble_interiors=False,
-    reconstruct_broken_bubble_rims=False,
     mask_l1_sibling_regions=False,
     patterned_bg_halo=False,
     compact_word_floor=False,

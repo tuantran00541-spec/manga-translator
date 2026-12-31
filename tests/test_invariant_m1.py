@@ -38,7 +38,7 @@ def _bubble_page():
 def test_m1_auto_mask_never_touches_bubble_border(monkeypatch):
     monkeypatch.delenv("MANGA_HARNESS_BUBBLE_RIM_GUARD", raising=False)
     img, rim_mask, text_mask, box = _bubble_page()
-    built = build_mask(img.shape[:2], [box], img, clamp_compact_bubbles=True)
+    built = build_mask(img.shape[:2], [box], img)
     assert int(np.count_nonzero((built > 127) & rim_mask)) == 0
     assert mask_border_intersection(built, [box], img) == 0
     # Letter core stays fully paintable.
@@ -48,13 +48,12 @@ def test_m1_auto_mask_never_touches_bubble_border(monkeypatch):
 
 def test_m1_manga_and_manhwa_profiles_both_enable_rim_guard(monkeypatch):
     monkeypatch.delenv("MANGA_HARNESS_BUBBLE_RIM_GUARD", raising=False)
-    assert MANGA_PROFILE.inpaint_kwargs()["clamp_compact_bubbles"] is False
-    assert MANHWA_PROFILE.inpaint_kwargs()["clamp_compact_bubbles"] is False
     img, rim_mask, _text, box = _bubble_page()
     for profile in (MANGA_PROFILE, MANHWA_PROFILE):
         built = build_mask(
             img.shape[:2], [box], img,
-            clamp_compact_bubbles=profile.inpaint_kwargs()["clamp_compact_bubbles"],
+            allow_dilation_escalation=profile.inpaint_kwargs()["allow_mask_dilation_escalation"],
+            base_kernel_size=profile.inpaint_kwargs()["mask_dilate_kernel_size"],
         )
         assert int(np.count_nonzero((built > 127) & rim_mask)) == 0, profile.key
 
@@ -90,7 +89,7 @@ def test_m1_manual_rectangle_fallback_box_mask_is_clipped(monkeypatch):
                            safe_to_inpaint=True, letters=box.letters,
                            bubble_mask=box.bubble_mask)
     manual_box.allow_rectangle_fallback = True
-    built = build_mask(img.shape[:2], [manual_box], img, clamp_compact_bubbles=True)
+    built = build_mask(img.shape[:2], [manual_box], img)
     assert int(np.count_nonzero((built > 127) & rim_mask)) == 0
 
 
@@ -123,7 +122,7 @@ def test_m1_shout_spiky_bubble_on_dark_background_protects_spikes(monkeypatch):
     )
     box.allow_rectangle_fallback = True
     _attach_bubble_masks(img, [box])
-    built = build_mask(img.shape[:2], [box], img, clamp_compact_bubbles=True)
+    built = build_mask(img.shape[:2], [box], img)
     protected = bubble_border_protect_mask(img.shape[:2], [box], img)
     assert protected is not None and np.any(protected)
     assert int(np.count_nonzero((built > 127) & rim_only)) == 0
@@ -147,7 +146,7 @@ def test_invariant_m1_spiky_shout_rays_within_16px_of_bubble_bbox_are_protected(
         "bbox": [80, 80, 180, 180],
         "widths": [100] * 16,
     }
-    built = build_mask(img.shape[:2], [box], img, clamp_compact_bubbles=True)
+    built = build_mask(img.shape[:2], [box], img)
     # Outer spiky ray tip at (68..74, 118..126) must NOT be painted over
     ray_area = (built[118:126, 68:75] > 127)
     ray_ink = (img[118:126, 68:75, 0] < 80)
@@ -177,7 +176,7 @@ def test_m1_sibling_boxes_sharing_bubble_do_not_block_each_others_letters(monkey
     protect = bubble_border_protect_mask(img.shape[:2], siblings, img)
     assert protect is not None
     assert int(np.count_nonzero(protect & text_mask)) == 0
-    built = build_mask(img.shape[:2], siblings, img, clamp_compact_bubbles=True)
+    built = build_mask(img.shape[:2], siblings, img)
     assert int(np.count_nonzero((built > 127) & rim_mask)) == 0
     core = float(np.count_nonzero((built > 127) & text_mask)) / float(np.count_nonzero(text_mask))
     assert core == 1.0

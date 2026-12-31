@@ -12,7 +12,7 @@ from app.config import (
 )
 from app.detector.boxes import BubbleBox
 from app.detector.bubble_mask import mask_row_spans, shift_bubble_mask
-from app.detector.ink_mask import CLOSED_FLAT_MASK, PANEL_INK_MASK, PAPER_INK_MASK
+from app.detector.ink_mask import CLOSED_FLAT_MASK, PANEL_INK_MASK
 from app.inpaint.api_inpaint import (
     AI_RESCUE_THRESHOLD,
     composite_api_region,
@@ -460,409 +460,6 @@ class Inpainter(LamaSessionRecoveryMixin):
         )
 
     @staticmethod
-    def _is_banded_non_modal(
-        safe_inter: np.ndarray,
-        modal_mask_1d: np.ndarray,
-        hidden: np.ndarray,
-    ) -> bool:
-        """Reject transparent/textured bubbles with striped/banded art crossing the interior."""
-        sample = safe_inter & ~hidden
-        non_modal_map = np.zeros(safe_inter.shape, dtype=bool)
-        non_modal_map[safe_inter] = ~modal_mask_1d
-        if int(np.count_nonzero(sample)) >= 24:
-            if float(np.mean(non_modal_map[sample])) > 0.25:
-                return True
-        h_closed = cv2.morphologyEx(
-            non_modal_map.astype(np.uint8), cv2.MORPH_CLOSE, np.ones((1, 5), dtype=np.uint8)
-        ) > 0
-        row_safe = np.count_nonzero(safe_inter, axis=1)
-        row_nm = np.count_nonzero(h_closed & safe_inter, axis=1)
-        wide_rows = (row_safe >= 24) & (row_nm > 0.75 * row_safe)
-        if int(np.count_nonzero(wide_rows)) >= 2:
-            return True
-        v_closed = cv2.morphologyEx(
-            non_modal_map.astype(np.uint8), cv2.MORPH_CLOSE, np.ones((5, 1), dtype=np.uint8)
-        ) > 0
-        col_safe = np.count_nonzero(safe_inter, axis=0)
-        col_nm = np.count_nonzero(v_closed & safe_inter, axis=0)
-        wide_cols = (col_safe >= 24) & (col_nm > 0.75 * col_safe)
-        if int(np.count_nonzero(wide_cols)) >= 2:
-            return True
-        return False
-
-    @classmethod
-    def _flat_bubble_fill_color(
-        cls,
-        crop_img: np.ndarray,
-        safe_inter: np.ndarray,
-        hidden: np.ndarray,
-    ) -> np.ndarray | None:
-        """Determine solid interior fill color via strict unmasked sample or #7 modal fallback."""
-        sample = safe_inter & ~hidden
-        if int(np.count_nonzero(sample)) >= 48:
-            sample_px = crop_img[sample].astype(np.float32)
-            med = np.median(sample_px, axis=0)
-            if sample_px.ndim == 2:
-                max_dist = np.max(np.abs(sample_px - med), axis=1)
-                max_std = float(np.max(np.std(sample_px, axis=0)))
-            else:
-                max_dist = np.abs(sample_px - med)
-                max_std = float(np.std(sample_px))
-            if float(np.mean(max_dist <= 12.0)) >= 0.90 and max_std <= 9.0:
-                return np.clip(np.rint(med), 0, 255).astype(np.uint8)
-
-        # HF #7 modal fallback on original safe_inter (handles 99.9-100% masked bubbles & tiny-sample outliers).
-        inter_px = crop_img[safe_inter]
-        if len(inter_px) < 64:
-            return None
-        if inter_px.ndim == 2:
-            q = (inter_px // 8).astype(np.int64)
-            keys = (q[:, 0] << 16) | (q[:, 1] << 8) | q[:, 2]
-        else:
-            keys = (inter_px // 8).astype(np.int64)
-        uniq, counts = np.unique(keys, return_counts=True)
-        top_key = uniq[int(np.argmax(counts))]
-        inter_f = inter_px.astype(np.float32)
-        seed_med = np.median(inter_f[keys == top_key], axis=0)
-        dists_seed = (
-            np.max(np.abs(inter_f - seed_med), axis=1)
-            if inter_f.ndim == 2
-            else np.abs(inter_f - seed_med)
-        )
-        broad_seed = dists_seed <= 18.0
-        if int(np.count_nonzero(broad_seed)) < 48:
-            return None
-        med = np.median(inter_f[broad_seed], axis=0)
-        dists = (
-            np.max(np.abs(inter_f - med), axis=1)
-            if inter_f.ndim == 2
-            else np.abs(inter_f - med)
-        )
-        modal_mask = dists <= 12.0
-        if float(np.mean(modal_mask)) < 0.55:
-            return None
-        broad = dists <= 24.0
-        if not np.any(broad) or float(np.mean(dists[broad] <= 12.0)) < 0.90:
-            return None
-        modal_px = inter_f[modal_mask]
-        max_std = float(np.max(np.std(modal_px, axis=0))) if modal_px.ndim == 2 else float(np.std(modal_px))
-        if max_std > 9.0:
-            return None
-        if cls._is_banded_non_modal(safe_inter, modal_mask, hidden):
-            return None
-        return np.clip(np.rint(med), 0, 255).astype(np.uint8)
-
-    @classmethod
-    def _fill_flat_bubble_interiors(
-        cls,
-        result: np.ndarray,
-        crop_img: np.ndarray,
-        local_mask: np.ndarray,
-        hole: np.ndarray | None,
-        cluster: list[BubbleBox],
-        crop_box: tuple[int, int, int, int],
-    ) -> bool:
-        """Directly fill masked pixels inside verified uniform-color closed speech bubbles.
-
-        When an adjacent outside SFX/artwork box is clustered with a flat white (or solid)
-        speech bubble, combined cluster smart-fill fails and LaMa can hallucinate external
-        beds, hair, or panel borders inside the bubble. Filling genuinely uniform closed
-        bubble interiors first keeps them spotless while leaving real transparent/textured
-        bubbles and outside SFX untouched for LaMa.
-        """
-        cx1, cy1, cx2, cy2 = crop_box
-        ch, cw = cy2 - cy1, cx2 - cx1
-        if ch <= 0 or cw <= 0 or not np.any(local_mask > 127):
-            return False
-
-        seen_bboxes: set[tuple[int, int, int, int]] = set()
-        k3 = np.ones((3, 3), dtype=np.uint8)
-        hidden = local_mask > 127
-        if hole is not None and hole.shape == local_mask.shape:
-            hidden = hidden | (hole > 127)
-        filled_any = False
-
-        for b in cluster:
-            bm = getattr(b, "bubble_mask", None)
-            if not isinstance(bm, dict) or bm.get("kind") != "bubble":
-                continue
-            bbox = bm.get("bbox")
-            if not isinstance(bbox, (list, tuple)) or len(bbox) != 4:
-                continue
-            key = tuple(int(v) for v in bbox)
-            if key in seen_bboxes:
-                continue
-            seen_bboxes.add(key)
-
-            shifted = shift_bubble_mask(bm, -cx1, -cy1)
-            sb = shifted.get("bbox")
-            if not sb:
-                continue
-            bx1, by1, bx2, by2 = (int(v) for v in sb)
-            ry1, ry2 = max(0, by1), min(ch, by2)
-            rx1, rx2 = max(0, bx1), min(cw, bx2)
-            if rx2 <= rx1 or ry2 <= ry1:
-                continue
-
-            inter = np.zeros((ch, cw), dtype=np.uint8)
-            for y in range(ry1, ry2):
-                for a, b_span in mask_row_spans(shifted, y):
-                    sa = max(0, int(a))
-                    sb_x = min(cw, int(b_span))
-                    if sb_x > sa:
-                        inter[y, sa:sb_x] = 255
-            safe_inter = cv2.erode(inter, k3) > 0
-            # Drop false-positive CTD components that sit almost entirely on/outside the
-            # bubble's own drawn outline (e.g. spiky corners on shout bubbles) BEFORE filling
-            # so neither flat-fill nor downstream MI-GAN/LaMa erases the bubble border itself.
-            k25 = np.ones((25, 25), dtype=np.uint8)
-            rim_band = (cv2.dilate(inter, k25) > 0) & (~safe_inter)
-            orig_m = local_mask > 127
-            if np.any(orig_m & rim_band):
-                n_lbl, lbls, stats, _ = cv2.connectedComponentsWithStats(orig_m.astype(np.uint8), connectivity=8)
-                for cid in range(1, n_lbl):
-                    c_area = int(stats[cid, cv2.CC_STAT_AREA])
-                    if c_area <= 0:
-                        continue
-                    comp = lbls == cid
-                    in_safe = int(np.count_nonzero(comp & safe_inter))
-                    if in_safe > 0.25 * c_area:
-                        continue
-                    in_rim = int(np.count_nonzero(comp & rim_band))
-                    if in_rim >= 0.50 * c_area:
-                        local_mask[comp] = 0
-
-            fill_px = (local_mask > 127) & safe_inter
-            if not np.any(fill_px):
-                continue
-
-            fill_val = cls._flat_bubble_fill_color(crop_img, safe_inter, hidden)
-            if fill_val is None:
-                continue
-
-            # Expand fill to the 1px rim strip inside inter whose original pixel closely
-            # matches fill_val (dist <= 60), leaving contrasting border ink untouched.
-            rim_cand = (inter > 0) & (~safe_inter) & (local_mask > 127)
-            if np.any(rim_cand):
-                rim_px = crop_img[rim_cand].astype(np.float32)
-                fill_f = fill_val.astype(np.float32)
-                rim_dist = (
-                    np.max(np.abs(rim_px - fill_f), axis=1)
-                    if rim_px.ndim == 2
-                    else np.abs(rim_px - fill_f)
-                )
-                rim_keep = np.zeros(safe_inter.shape, dtype=bool)
-                rim_keep[rim_cand] = rim_dist <= 60.0
-                fill_px = fill_px | rim_keep
-
-            result[cy1:cy2, cx1:cx2][fill_px] = fill_val
-            local_mask[fill_px] = 0
-            hidden = hidden | fill_px
-            filled_any = True
-
-        return filled_any
-
-    @staticmethod
-    def _reconstruct_broken_bubble_rims(
-        orig_crop: np.ndarray,
-        painted_crop: np.ndarray,
-        orig_mask: np.ndarray,
-        cluster: list[BubbleBox],
-        crop_box: tuple[int, int, int, int],
-    ) -> None:
-        """Close broken curved outlines on flat speech bubbles where text straddled the border."""
-        cx1, cy1, cx2, cy2 = crop_box
-        ch, cw = cy2 - cy1, cx2 - cx1
-        if ch < 32 or cw < 32 or orig_crop.ndim != 3:
-            return
-        mask_bool = orig_mask > 127
-        if not np.any(mask_bool):
-            return
-
-        gray_orig = cv2.cvtColor(orig_crop, cv2.COLOR_BGR2GRAY)
-        gap_mask = cv2.dilate(mask_bool.astype(np.uint8), np.ones((3, 3), dtype=np.uint8)) > 0
-        seen_bboxes: set[tuple[int, int, int, int]] = set()
-
-        for b in cluster:
-            bm = getattr(b, "bubble_mask", None)
-            if not isinstance(bm, dict) or bm.get("kind") != "bubble":
-                continue
-            bbox = bm.get("bbox")
-            if not isinstance(bbox, (list, tuple)) or len(bbox) != 4:
-                continue
-            key = tuple(int(v) for v in bbox)
-            if key in seen_bboxes:
-                continue
-            seen_bboxes.add(key)
-
-            shifted = shift_bubble_mask(bm, -cx1, -cy1)
-            sb = shifted.get("bbox")
-            if not sb:
-                continue
-            bx1, by1, bx2, by2 = (int(v) for v in sb)
-            ry1, ry2 = max(0, by1), min(ch, by2)
-            rx1, rx2 = max(0, bx1), min(cw, bx2)
-            if rx2 - rx1 < 48 or ry2 - ry1 < 48:
-                continue
-
-            inter = np.zeros((ch, cw), dtype=np.uint8)
-            for y in range(ry1, ry2):
-                for a, b_span in mask_row_spans(shifted, y):
-                    sa = max(0, int(a))
-                    sb_x = min(cw, int(b_span))
-                    if sb_x > sa:
-                        inter[y, sa:sb_x] = 255
-            contours, _ = cv2.findContours(inter, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
-            if not contours:
-                continue
-            cnt = max(contours, key=cv2.contourArea)[:, 0, :]
-            n = len(cnt)
-            if n < 80:
-                continue
-
-            in_gap = gap_mask[cnt[:, 1], cnt[:, 0]]
-            if not np.any(in_gap) or np.all(in_gap):
-                continue
-
-            eroded = cv2.erode(inter, np.ones((7, 7), dtype=np.uint8)) > 0
-            in_sample = eroded & ~gap_mask
-            if int(np.count_nonzero(in_sample)) < 64:
-                continue
-            in_px = orig_crop[in_sample].astype(np.float32)
-            in_med = np.median(in_px, axis=0)
-            if float(np.max(np.std(in_px, axis=0))) > 12.0:
-                continue
-
-            start_idx = int(np.argmax(~in_gap))
-            cnt = np.roll(cnt, -start_idx, axis=0)
-            in_gap = np.roll(in_gap, -start_idx)
-
-            in_lum = float(np.mean(in_med))
-            step = max(3, min(10, n // 40))
-            intact_idx = np.where(~in_gap)[0]
-            if len(intact_idx) < 24:
-                continue
-            cx_m, cy_m = float(cnt[:, 0].mean()), float(cnt[:, 1].mean())
-            border_bgrs = []
-            thicknesses = []
-            sampled = 0
-            for idx in intact_idx[::max(1, len(intact_idx) // 80)]:
-                sampled += 1
-                p = cnt[idx].astype(np.float32)
-                p_prev = cnt[(idx - step) % n].astype(np.float32)
-                p_next = cnt[(idx + step) % n].astype(np.float32)
-                t = p_next - p_prev
-                tl = float(np.hypot(t[0], t[1]))
-                if tl < 1e-3:
-                    continue
-                nx, ny = -t[1] / tl, t[0] / tl
-                if (p[0] - cx_m) * nx + (p[1] - cy_m) * ny < 0:
-                    nx, ny = -nx, -ny
-                ts = np.arange(-4, 13, dtype=np.float32)
-                xs = np.clip(np.rint(p[0] + ts * nx).astype(int), 0, cw - 1)
-                ys = np.clip(np.rint(p[1] + ts * ny).astype(int), 0, ch - 1)
-                prof = gray_orig[ys, xs]
-                min_i = int(np.argmin(prof))
-                min_v = float(prof[min_i])
-                if min_v < in_lum - 30.0:
-                    border_bgrs.append(orig_crop[ys[min_i], xs[min_i]])
-                    thresh = (min_v + in_lum) * 0.5
-                    lo = min_i
-                    while lo > 0 and prof[lo - 1] < thresh:
-                        lo -= 1
-                    hi = min_i
-                    while hi + 1 < len(prof) and prof[hi + 1] < thresh:
-                        hi += 1
-                    thicknesses.append(hi - lo + 1)
-
-            if len(border_bgrs) < 16 or len(border_bgrs) < 0.60 * max(1, sampled):
-                continue
-            border_arr = np.array(border_bgrs, dtype=np.float32)
-            if float(np.max(np.std(border_arr, axis=0))) > 24.0:
-                continue
-            stroke_bgr = np.clip(np.rint(np.median(border_arr, axis=0)), 0, 255).astype(np.uint8)
-            stroke_w = max(2, min(10, int(round(float(np.median(thicknesses))))))
-
-            def _snap(idx: int) -> np.ndarray:
-                p = cnt[idx % n].astype(np.float32)
-                p_prev = cnt[(idx - step) % n].astype(np.float32)
-                p_next = cnt[(idx + step) % n].astype(np.float32)
-                t = p_next - p_prev
-                tl = float(np.hypot(t[0], t[1]))
-                if tl < 1e-3:
-                    return p
-                nx, ny = -t[1] / tl, t[0] / tl
-                if (p[0] - cx_m) * nx + (p[1] - cy_m) * ny < 0:
-                    nx, ny = -nx, -ny
-                ts = np.arange(-4, 13, dtype=np.float32)
-                xs = np.clip(np.rint(p[0] + ts * nx).astype(int), 0, cw - 1)
-                ys = np.clip(np.rint(p[1] + ts * ny).astype(int), 0, ch - 1)
-                min_i = int(np.argmin(gray_orig[ys, xs]))
-                return np.array([xs[min_i], ys[min_i]], dtype=np.float32)
-
-            edges = np.diff(np.concatenate(([0], in_gap.astype(np.int8), [0])))
-            starts = np.where(edges == 1)[0]
-            ends = np.where(edges == -1)[0]
-            new_poly = []
-            splines = []
-            cur = 0
-            for s, e in zip(starts, ends):
-                gap_len = int(e - s)
-                if gap_len < 18 or gap_len > 0.45 * n:
-                    continue
-                new_poly.append(cnt[cur:s])
-                p0 = _snap(s - 2)
-                p1 = _snap(e + 1)
-                p0_back = _snap(s - 2 - min(30, s))
-                p1_fwd = _snap(e + 1 + min(30, n - e - 2))
-                chord = float(np.hypot(*(p1 - p0)))
-                t0 = p0 - p0_back
-                t0 = t0 / max(1e-3, float(np.hypot(*t0))) * (chord * 0.75)
-                t1 = p1_fwd - p1
-                t1 = t1 / max(1e-3, float(np.hypot(*t1))) * (chord * 0.75)
-                u = np.linspace(0.0, 1.0, max(20, int(chord)))[:, None]
-                h00 = 2 * u**3 - 3 * u**2 + 1
-                h10 = u**3 - 2 * u**2 + u
-                h01 = -2 * u**3 + 3 * u**2
-                h11 = u**3 - u**2
-                curve = np.rint(h00 * p0 + h10 * t0 + h01 * p1 + h11 * t1).astype(np.int32)
-                splines.append(curve)
-                new_poly.append(curve)
-                cur = e
-            if not splines:
-                continue
-            new_poly.append(cnt[cur:])
-            closed_poly = np.vstack(new_poly).reshape(-1, 1, 2)
-
-            rebuilt_inter = np.zeros((ch, cw), dtype=np.uint8)
-            cv2.fillPoly(rebuilt_inter, [closed_poly], 255)
-            in_fill = gap_mask & (rebuilt_inter > 0)
-            painted_crop[in_fill] = np.clip(np.rint(in_med), 0, 255).astype(np.uint8)
-
-            ext_ring = (
-                (cv2.dilate(gap_mask.astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (33, 33))) > 0)
-                & ~gap_mask
-                & (rebuilt_inter == 0)
-            )
-            ext_px = orig_crop[ext_ring]
-            if len(ext_px) >= 64:
-                ext_g = gray_orig[ext_ring]
-                bright_ext = ext_px[ext_g > float(np.mean(stroke_bgr)) + 30.0]
-                if len(bright_ext) >= 48 and float(np.max(np.std(bright_ext.astype(np.float32), axis=0))) <= 9.0:
-                    ext_med = np.clip(np.rint(np.median(bright_ext.astype(np.float32), axis=0)), 0, 255).astype(np.uint8)
-                    painted_crop[gap_mask & (rebuilt_inter == 0)] = ext_med
-
-            for curve in splines:
-                cv2.polylines(
-                    painted_crop,
-                    [curve.reshape(-1, 1, 2)],
-                    False,
-                    tuple(int(c) for c in stroke_bgr),
-                    thickness=stroke_w,
-                    lineType=cv2.LINE_AA,
-                )
-
-    @staticmethod
     def _subtract_protected_regions(
         local_mask: np.ndarray,
         crop_box: tuple[int, int, int, int],
@@ -898,9 +495,6 @@ class Inpainter(LamaSessionRecoveryMixin):
         *,
         protected_regions: list[dict] | None = None,
         deferred_ai_items: list[dict] | None = None,
-        clamp_compact_bubbles: bool = False,
-        fill_flat_bubbles: bool = False,
-        reconstruct_broken_rims: bool = False,
         allow_mask_dilation_escalation: bool = True,
         prioritize_screentone: bool = False,
         mask_dilate_kernel_size: int | None = None,
@@ -912,7 +506,7 @@ class Inpainter(LamaSessionRecoveryMixin):
 
         result = image.copy()
         h, w = image.shape[:2]
-        local_sources = {PANEL_INK_MASK, PAPER_INK_MASK, CLOSED_FLAT_MASK}
+        local_sources = {PANEL_INK_MASK, CLOSED_FLAT_MASK}
         raw_clusters = cluster_boxes([b for b in boxes if b.mask_source not in local_sources])
         raw_clusters.extend([b] for b in boxes if b.mask_source in local_sources)
         clusters: list[list[BubbleBox]] = []
@@ -944,7 +538,6 @@ class Inpainter(LamaSessionRecoveryMixin):
                 (cy2 - cy1, cx2 - cx1),
                 [_local_box(b, cx1, cy1) for b in cluster],
                 crop_img,
-                clamp_compact_bubbles=clamp_compact_bubbles,
                 allow_dilation_escalation=allow_mask_dilation_escalation,
                 base_kernel_size=mask_dilate_kernel_size,
             )
@@ -974,22 +567,12 @@ class Inpainter(LamaSessionRecoveryMixin):
                         result[box.y1:box.y2, box.x1:box.x2][ink] = fill_bgr
                         self._metric_add("smart_fill_regions")
                         continue
-            if len(cluster) == 1 and cluster[0].mask_source == PAPER_INK_MASK:
-                ink = local_mask > 127
-                if ink.any():
-                    near = cv2.dilate(ink.astype(np.uint8), np.ones((17, 17), np.uint8)) > 0
-                    paper = near & ~ink & (np.min(crop_img, axis=2) >= 235)
-                    if paper.any():
-                        result[cy1:cy2, cx1:cx2][ink] = np.rint(np.median(crop_img[paper], axis=0)).astype(np.uint8)
-                        self._metric_add("smart_fill_regions")
-                continue
             others = [_local_box(b, cx1, cy1) for cl in clusters for b in cl if id(b) in pending
                       and b.x1 < cx2 and b.x2 > cx1 and b.y1 < cy2 and b.y2 > cy1]
             hole = None
             if others:
                 hole = build_mask(
                     (cy2 - cy1, cx2 - cx1), others, crop_img, repair_ink=False,
-                    clamp_compact_bubbles=clamp_compact_bubbles,
                 )
                 hole = np.maximum(self._subtract_protected_regions(hole, crop_box, protected_regions), local_mask)
 
@@ -1023,10 +606,6 @@ class Inpainter(LamaSessionRecoveryMixin):
                 score = region_complexity_score(cur_crop, local_mask)
                 if is_complex_for_ai(cur_crop, local_mask):
                     fb_kw: dict = {"cluster": cluster}
-                    if fill_flat_bubbles:
-                        fb_kw["fill_flat_bubbles"] = True
-                    if reconstruct_broken_rims:
-                        fb_kw["reconstruct_broken_rims"] = True
                     if prioritize_screentone:
                         fb_kw["prioritize_screentone"] = True
                     if dm10g_dilation is not None:
@@ -1044,15 +623,13 @@ class Inpainter(LamaSessionRecoveryMixin):
 
             orig_before = result[cy1:cy2, cx1:cx2].copy() if (use_hybrid_api and rescue_only and not is_closed_bubble_cluster) else None
             smart_before = int(self.last_metrics().get("smart_fill_regions", 0))
-            if fill_flat_bubbles or reconstruct_broken_rims or prioritize_screentone or dm10g_dilation is not None:
+            if prioritize_screentone or dm10g_dilation is not None:
                 result = self._smart_paint_region(
                     result,
                     local_mask,
                     crop_box,
                     hole=hole,
                     cluster=cluster,
-                    fill_flat_bubbles=fill_flat_bubbles,
-                    reconstruct_broken_rims=reconstruct_broken_rims,
                     prioritize_screentone=prioritize_screentone,
                     dm10g_dilation=dm10g_dilation,
                 )
@@ -1469,8 +1046,6 @@ class Inpainter(LamaSessionRecoveryMixin):
         force_lama: bool = False,
         hole: np.ndarray | None = None,
         cluster: list[BubbleBox] | None = None,
-        fill_flat_bubbles: bool = False,
-        reconstruct_broken_rims: bool = False,
         prioritize_screentone: bool = False,
         dm10g_dilation: bool | None = None,
     ) -> np.ndarray:
@@ -1534,36 +1109,6 @@ class Inpainter(LamaSessionRecoveryMixin):
                 filled[mask_bool] = fill_color
             return self._blend_painted(image, filled, local_mask, crop_box, feather, hole=hole)
 
-        flat_filled = False
-        orig_crop_for_rim = None
-        orig_mask_for_rim = None
-        if not force_lama and cluster and fill_flat_bubbles:
-            work_mask = local_mask.copy()
-            orig_crop_snap = crop.copy()
-            if self._fill_flat_bubble_interiors(image, crop, work_mask, hole, cluster, crop_box):
-                self._metric_add("smart_fill_regions")
-                flat_filled = True
-                orig_crop_for_rim = orig_crop_snap
-                orig_mask_for_rim = local_mask.copy()
-                local_mask = work_mask
-                mask_bool = local_mask > 127
-                rem_px = int(np.count_nonzero(mask_bool))
-                all_bubbles = all(
-                    isinstance(getattr(b, "bubble_mask", None), dict)
-                    and b.bubble_mask.get("kind") == "bubble"
-                    for b in cluster
-                )
-                if rem_px <= (120 if all_bubbles else 48):
-                    # Remaining mask pixels are tiny border-kiss rim specks on a flat
-                    # bubble already filled above; leave original rim intact without
-                    # spinning up a full LaMa pass.
-                    if reconstruct_broken_rims:
-                        self._reconstruct_broken_bubble_rims(
-                            orig_crop_snap, image[cy1:cy2, cx1:cx2], orig_mask_for_rim, cluster, crop_box
-                        )
-                    return image
-                crop = image[cy1:cy2, cx1:cx2]
-
         if not force_lama:
             gradient_surface = smart_fill_gradient_surface(crop, local_mask, hole=hole)
             if gradient_surface is not None:
@@ -1621,19 +1166,10 @@ class Inpainter(LamaSessionRecoveryMixin):
             dm10g_protect = bubble_border_protect_mask(
                 crop.shape[:2], [_local_box(b, cx1, cy1) for b in cluster], crop
             )
-        out = self._lama_fill(
+        return self._lama_fill(
             image, crop, local_mask, crop_box, feather=feather, hole=hole,
             dm10g_dilation=dm10g_dilation, protect_mask=dm10g_protect,
         )
-        if reconstruct_broken_rims and flat_filled and cluster and orig_crop_for_rim is not None and orig_mask_for_rim is not None:
-            self._reconstruct_broken_bubble_rims(
-                orig_crop_for_rim,
-                out[cy1:cy2, cx1:cx2],
-                orig_mask_for_rim,
-                cluster,
-                crop_box,
-            )
-        return out
 
     def _lama_fill(self, image: np.ndarray, crop: np.ndarray, local_mask: np.ndarray, crop_box: tuple,
                    feather: bool = False, hole: np.ndarray | None = None,

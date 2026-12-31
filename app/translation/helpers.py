@@ -85,7 +85,6 @@ def prepare_page_balloons(chapter_id: str, page_index: int) -> int:
             "boxes",
         )
         snapshot = {key: page.get(key) for key in checks}
-        allow_merge = resolve_pipeline_profile(manifest).allow_multi_box_balloon_merge
 
     if not original_path.is_file() or not clean_path.is_file():
         return 0
@@ -111,7 +110,6 @@ def prepare_page_balloons(chapter_id: str, page_index: int) -> int:
             boxes,
             core=core,
             preserve_regions=page_preserve_regions(page),
-            allow_multi_box_merge=allow_merge,
         )
     else:
         plans = []

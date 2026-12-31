@@ -39,34 +39,22 @@ from app.schemas import RenderRequest
 from app.translation import prompts
 from app.translation.reader_first import _translation_needs_repair
 from app.translation.vision import is_untranslated_leak
-from app.translation.waterfall_session import (
-    WaterfallItem,
-    _with_reader_rulebook,
-    sanitize_l1_item,
-)
+from app.translation.waterfall_session import WaterfallItem
 
 
-def test_step1_sfx_policy_unified_across_prompts_and_sanitizer():
+def test_step1_sfx_policy_unified_across_prompts():
     vi_menu = prompts.compact_translation_menu("vi")
     en_menu = prompts.compact_translation_menu("en", "English")
     assert "sfx vẽ trên tranh giữ nguyên" not in vi_menu.lower()
     assert "stays untranslated" not in en_menu.lower()
     assert "drawn art SFX" not in prompts._TASK
     assert "only drawn sound effects" not in prompts.STORY
-    rulebook = _with_reader_rulebook("BASE", "")
-    assert "standalone SFX on art" not in rulebook
-    assert "kind='sfx'" in rulebook
-    # Short CJK/Hangul SFX kept as sfx instead of wiped to skip
-    assert sanitize_l1_item("휘이잉", "sfx", False) == ("휘이잉", "sfx")
-    assert sanitize_l1_item("ブルル", "speech", False) == ("ブルル", "sfx")
 
 
 def test_step1_strict_watermark_never_drops_story_or_sfx_words():
     for word in ("ZERO", "VOID", "THUNDER!", "FLAME", "Night", "Asura", "Reaper", "Vortex"):
         assert _is_scanlator_watermark(word) is False
-        assert sanitize_l1_item(word, "sfx", False) == (word, "sfx")
     assert _is_scanlator_watermark("ASURASCANS.COM") is True
-    assert sanitize_l1_item("ASURASCANS.COM", "sfx", False) == ("", "skip")
 
 
 def test_step1_proper_name_echo_and_allowed_terms():

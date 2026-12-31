@@ -11,7 +11,7 @@ import cv2
 import numpy as np
 
 from app.detector.boxes import BubbleBox, _merge_mask_evidence, apply_final_nms, bubble_masks_are_separate_lobes
-from app.detector.ink_mask import CONTRAST_ARTWORK_MASK, PANEL_INK_MASK, fills_rectangle
+from app.detector.ink_mask import PANEL_INK_MASK, fills_rectangle
 from app.image_io import encode_mask, read_image, write_image
 from app.inpaint.clustering import compute_crop_region
 from app.inpaint.panel_fill import fit_panel_grid
@@ -202,7 +202,7 @@ def _apply_segment_piece(rec: dict, seg) -> None:
 
 
 def _prepare_panel_fill(image: np.ndarray, box: BubbleBox, letters: np.ndarray | None) -> bool:
-    if box.semantic_type != "free_text" or box.mask_source not in {"text_segmenter", CONTRAST_ARTWORK_MASK}:
+    if box.semantic_type != "free_text" or box.mask_source != "text_segmenter":
         return False
     if letters is None or box.mask is None or letters.shape != box.mask.shape or not box.verified_mask:
         return False
@@ -223,46 +223,6 @@ def _prepare_panel_fill(image: np.ndarray, box: BubbleBox, letters: np.ndarray |
     return True
 
 
-LEFTOVER_OUTLINE_RATIO = 1.5
-
-
-def _fold_leftover(records: list[dict], box: BubbleBox) -> None:
-    cx, cy = (box.x1 + box.x2) / 2, (box.y1 + box.y2) / 2
-    for record in records:
-        mask = record.get("_mask_array")
-        x1, y1, x2, y2 = (int(record[k]) for k in ("x1", "y1", "x2", "y2"))
-        if not (x1 <= cx <= x2 and y1 <= cy <= y2) or mask is None or mask.shape != (y2 - y1, x2 - x1):
-            continue
-        if (
-            box.x1 <= x1 and box.y1 <= y1 and box.x2 >= x2 and box.y2 >= y2
-            and (box.x2 - box.x1) * (box.y2 - box.y1)
-            >= LEFTOVER_OUTLINE_RATIO * max(1, (x2 - x1) * (y2 - y1))
-        ):
-            if box.mask is not None and box.mask.shape == (box.y2 - box.y1, box.x2 - box.x1):
-                mask |= box.mask[y1 - box.y1:y2 - box.y1, x1 - box.x1:x2 - box.x1]
-            return
-        ux1, uy1, ux2, uy2 = min(x1, box.x1), min(y1, box.y1), max(x2, box.x2), max(y2, box.y2)
-        if box.mask is None or box.mask.shape != (box.y2 - box.y1, box.x2 - box.x1):
-            logger.warning("Leftover box at ({}, {}) has no usable mask; leaving its record unfolded",
-                           box.x1, box.y1)
-            return
-        grown = np.zeros((uy2 - uy1, ux2 - ux1), np.uint8)
-        grown[y1 - uy1:y2 - uy1, x1 - ux1:x2 - ux1] = mask
-        grown[box.y1 - uy1:box.y2 - uy1, box.x1 - ux1:box.x2 - ux1] |= box.mask
-        target = dict(x1=ux1, y1=uy1, x2=ux2, y2=uy2)
-        letters = remap_local_mask_page_space(record.get("_letters_array"), record, target)
-        record.update(**target, _mask_array=grown, _letters_array=letters)
-        for key in ("ocr_color_profile", "ocr_text_color", "ocr_text_region", "ocr_font_size"):
-            record.pop(key, None)
-        return
-    logger.warning("Leftover box at ({}, {}) matches no first-pass record; its mask stays as stored",
-                   box.x1, box.y1)
-
-
-# Residual re-clean removed 2026-12-28: paired ablation 292 manga +
-# 137 webtoon boxes, reclean retained -1712/-179px for damage
-# +21062/+4230px. Verify still flags residue; no destructive second pass.
-LEFTOVER_PASSES = 0
 SEAM_CONTAINED = 0.5
 
 
@@ -445,11 +405,9 @@ class PageProcessingMixin:
         from app.inpaint.cleanup_verification import verify_cleanup
         verify_cleanup(page_data, image, clean_image, preserve_regions)
         from app.render.balloon_layout import plan_balloon_regions
-        allow_merge = bool(page_data.pop("_allow_multi_box_balloon_merge", True))
         page_data["balloons"] = plan_balloon_regions(
             image, clean_image, page_data.get("boxes") or [],
             core=page_data.pop("_core_bounds", None), preserve_regions=preserve_regions or (),
-            allow_multi_box_merge=allow_merge,
         )
         write_started = time.perf_counter()
         write_image(Path(page_data["tmp_clean"]), clean_image)
@@ -1007,105 +965,6 @@ class PageProcessingMixin:
                 **inpaint_opts,
             )
             auto_inpaint_metrics = self.inpainter.last_metrics()
-        deferred_regions_for_skip = [
-            {"x1": c[0], "y1": c[1], "x2": c[2], "y2": c[3]}
-            for item in (deferred_ai_items or [])
-            for c in (item["crop_box"],)
-        ]
-        second_pass_boxes = 0
-        residual_rounds = 0
-        residual_pixels = 0
-        seen: set[tuple[int, int, int, int]] = set()
-        leftover_targets = effective_boxes
-        def _run_leftover_pass(pass_boxes: list[BubbleBox]) -> None:
-            nonlocal clean_image, residual_rounds, residual_pixels, second_pass_boxes
-            residual_rounds += 1
-            residual_pixels += sum(
-                int(np.count_nonzero(box.mask > 127))
-                for box in pass_boxes if box.mask is not None
-            )
-            seen.update((box.x1, box.y1, box.x2, box.y2) for box in pass_boxes)
-            second_pass_boxes += len(pass_boxes)
-            if deferred_ai_items is None:
-                clean_image = self.inpainter.inpaint(
-                    clean_image, pass_boxes, protected_regions=preserve_regions, **inpaint_opts
-                )
-            else:
-                before = len(deferred_ai_items)
-                clean_image = self.inpainter.inpaint(
-                    clean_image, pass_boxes, protected_regions=preserve_regions,
-                    deferred_ai_items=deferred_ai_items, **inpaint_opts,
-                )
-                deferred_regions_for_skip.extend(
-                    {"x1": c[0], "y1": c[1], "x2": c[2], "y2": c[3]}
-                    for item in deferred_ai_items[before:]
-                    for c in (item["crop_box"],)
-                )
-            for box in pass_boxes:
-                _fold_leftover(inpainted_records, box)
-
-        for _ in range(LEFTOVER_PASSES if effective_boxes else 0):
-            candidates = [box for box in active_detector.leftover_boxes(clean_image, leftover_targets)
-                         if not geometry_in_preserve_regions({"preserve_regions": preserve_regions},
-                             {"x1": box.x1, "y1": box.y1, "x2": box.x2, "y2": box.y2})
-                         and not geometry_in_preserve_regions({"preserve_regions": deferred_regions_for_skip},
-                             {"x1": box.x1, "y1": box.y1, "x2": box.x2, "y2": box.y2})
-                         and (box.x1, box.y1, box.x2, box.y2) not in seen]
-            from app.inpaint.cleanup_verification import residual_gated_reclean_boxes
-
-            leftovers = residual_gated_reclean_boxes(
-                image, clean_image, candidates, leftover_targets,
-                preserve_regions=preserve_regions or (),
-            )
-            leftovers = [
-                box for box in leftovers
-                if (box.x1, box.y1, box.x2, box.y2) not in seen
-                and not geometry_in_preserve_regions(
-                    {"preserve_regions": deferred_regions_for_skip},
-                    {"x1": box.x1, "y1": box.y1, "x2": box.x2, "y2": box.y2},
-                )
-            ]
-            if not leftovers:
-                break
-            seen.update((box.x1, box.y1, box.x2, box.y2) for box in candidates)
-            _run_leftover_pass(leftovers)
-            leftover_targets = leftovers
-
-        if LEFTOVER_PASSES and residual_rounds < 2 and hasattr(active_detector, "page_leftover_boxes"):
-            from app.inpaint.cleanup_verification import residual_gated_reclean_boxes
-
-            page_cands = [
-                box for box in active_detector.page_leftover_boxes(clean_image)
-                if not geometry_in_preserve_regions({"preserve_regions": preserve_regions},
-                    {"x1": box.x1, "y1": box.y1, "x2": box.x2, "y2": box.y2})
-                and not geometry_in_preserve_regions({"preserve_regions": deferred_regions_for_skip},
-                    {"x1": box.x1, "y1": box.y1, "x2": box.x2, "y2": box.y2})
-                and (box.x1, box.y1, box.x2, box.y2) not in seen
-            ]
-            if page_cands:
-                # Pass effective_boxes as targets so bubble_mask metadata can be inherited,
-                # skipping non-candidate targets so only page_cands rectangles run.
-                page_leftovers = [
-                    box for box in residual_gated_reclean_boxes(
-                        image, clean_image, page_cands, effective_boxes,
-                        preserve_regions=preserve_regions or (),
-                    )
-                    if box.source_model == "page_post_clean_rescue"
-                    or any(
-                        box.x1 == c.x1 and box.y1 == c.y1 and box.x2 == c.x2 and box.y2 == c.y2
-                        for c in page_cands
-                    )
-                ]
-                page_leftovers = [
-                    box for box in page_leftovers
-                    if (box.x1, box.y1, box.x2, box.y2) not in seen
-                    and not geometry_in_preserve_regions(
-                        {"preserve_regions": deferred_regions_for_skip},
-                        {"x1": box.x1, "y1": box.y1, "x2": box.x2, "y2": box.y2},
-                    )
-                ]
-                if page_leftovers:
-                    _run_leftover_pass(page_leftovers)
         auto_inpaint_ms = (time.perf_counter() - auto_inpaint_started_at) * 1000.0
 
         tmp_clean_path = processed_dir / f"clean_{img_path.name}.{uuid.uuid4().hex[:12]}.tmp.png"
@@ -1165,9 +1024,6 @@ class PageProcessingMixin:
                 "authorized": len(effective_boxes),
                 "review_only": len(unverified_regions),
                 "deferred": len(deferred_regions),
-                "second_pass_boxes": second_pass_boxes,
-                "residual_reclean_rounds": residual_rounds,
-                "residual_pixels": residual_pixels,
                 "screened_art": len(art),
             },
             "auto_inpaint": auto_inpaint_metrics,
@@ -1197,9 +1053,6 @@ class PageProcessingMixin:
             "balloons": [],
             "preserve_regions": copy.deepcopy(preserve_regions) if preserve_regions is not None else None,
             "_core_bounds": core_bounds,
-            "_allow_multi_box_balloon_merge": bool(
-                getattr(pipeline_profile, "allow_multi_box_balloon_merge", True)
-            ),
             "detection_state": detection_state,
             "detection_issues": detection_issues,
             "unverified_regions": unverified_regions,

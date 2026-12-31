@@ -665,7 +665,17 @@ def bubble_border_protect_mask(
             rx2 = min(mask_shape[1], box.x2 + 14)
             ry2 = min(mask_shape[0], box.y2 + 14)
             if pair is not None:
-                rect_region[ry1:ry2, rx1:rx2] |= ~pair[1][ry1:ry2, rx1:rx2]
+                overhang = np.zeros(mask_shape, dtype=bool)
+                overhang[ry1:ry2, rx1:rx2] = ~pair[1][ry1:ry2, rx1:rx2]
+                rect_region |= overhang
+                interior_vals = gray[pair[1]]
+                if interior_vals.size >= 64:
+                    interior_med = float(np.median(interior_vals))
+                    overhang_vals = gray[overhang]
+                    if interior_med >= 110.0 and overhang_vals.size >= 64 and float(np.median(overhang_vals)) < 95.0:
+                        # Bright spiky bubble extending into dark exterior: protect
+                        # dark rim/exterior pixels outside the verified interior.
+                        band_union |= overhang & (gray < min(105.0, interior_med - 75.0))
             else:
                 rect_region[ry1:ry2, rx1:rx2] = True
     exempt_letters = _exempt_letter_mask(letters_union, band_union)
@@ -769,14 +779,11 @@ def build_mask(
     *,
     force_max_dilation: bool = False,
     repair_ink: bool = True,
-    clamp_compact_bubbles: bool = False,
     allow_dilation_escalation: bool = True,
     base_kernel_size: int | None = None,
 ) -> np.ndarray:
     h, w = image_shape
     mask = np.zeros((h, w), dtype=np.uint8)
-    compact_mask = None
-    compact_safe = None
     precise_mask = None
     precise_exact_mask = None
     box_rects: list[tuple[int, int, int, int]] = []
@@ -851,80 +858,36 @@ def build_mask(
                     dest = precise_mask[y1:y2, x1:x2]
                     np.maximum(dest, src, out=dest)
                 continue
-            bmask = getattr(box, "bubble_mask", None)
-            placed_compact = False
-            if (
-                clamp_compact_bubbles
-                and isinstance(bmask, dict)
-                and bmask.get("kind") == "bubble"
-            ):
-                pair = _bubble_interior_masks((h, w), bmask)
-                src_bool = src > 127
-                if pair is not None and np.any(src_bool):
-                    safe, raw_inter = pair
-                    safe_crop = safe[y1:y2, x1:x2]
-                    raw_crop = raw_inter[y1:y2, x1:x2]
-                    inside_share = float(np.count_nonzero(src_bool & safe_crop)) / float(np.count_nonzero(src_bool))
-                    # The interior is trustworthy when the letter core mostly sits
-                    # inside it. Do NOT gate on inside_share: the cases where the
-                    # raw mask spills furthest outside the interior (text hard
-                    # against the rim) are exactly the ones that need clamping —
-                    # gating on inside_share >= 0.72 disabled protection there
-                    # and the rim was painted away (Star ch.27 slices 24/68).
-                    core_ok = True
-                    lsrc = None
+            if abs(float(getattr(box, "angle_deg", 0.0) or 0.0)) > 1.5 and crop_img is not None:
+                # Slanted text: the CTD letters mask samples the strokes
+                # sparsely, so the stored mask misses stroke cores and
+                # LaMa reconstructs the glyphs from what remains. Union
+                # foreground ink near the letters seed (same expansion
+                # the cleanup verifier uses) so coverage is complete.
+                from app.render.source_size import _foreground_ink
+
+                window = crop_img[y1:y2, x1:x2]
+                if window.size:
+                    gray_w = cv2.cvtColor(window, cv2.COLOR_BGR2GRAY) if window.ndim == 3 else window
+                    fg = _foreground_ink(gray_w) > 0
                     letters = getattr(box, "letters", None)
                     if letters is not None and np.asarray(letters).shape == box.mask.shape:
-                        lsrc = np.asarray(letters, dtype=bool)[y1 - box.y1:y2 - box.y1, x1 - box.x1:x2 - box.x1]
-                        if np.any(lsrc):
-                            core_share = float(np.count_nonzero(lsrc & raw_crop)) / float(np.count_nonzero(lsrc))
-                            core_ok = core_share >= 0.5
+                        seed = np.asarray(letters, dtype=bool)[y1 - box.y1:y2 - box.y1, x1 - box.x1:x2 - box.x1]
                     else:
-                        core_ok = inside_share >= 0.5
-                    if core_ok:
-                        if compact_mask is None:
-                            compact_mask = np.zeros((h, w), dtype=np.uint8)
-                            compact_safe = np.zeros((h, w), dtype=bool)
-                        clamped_src = np.where(safe_crop, src, 0)
-                        if lsrc is not None and np.any(lsrc):
-                            protected_core = lsrc & raw_crop
-                            clamped_src = np.where(protected_core, 255, clamped_src)
-                            compact_safe[y1:y2, x1:x2] |= protected_core
-                        cdest = compact_mask[y1:y2, x1:x2]
-                        compact_mask[y1:y2, x1:x2] = np.maximum(cdest, clamped_src)
-                        compact_safe |= safe
-                        placed_compact = True
-            if not placed_compact:
-                if abs(float(getattr(box, "angle_deg", 0.0) or 0.0)) > 1.5 and crop_img is not None:
-                    # Slanted text: the CTD letters mask samples the strokes
-                    # sparsely, so the stored mask misses stroke cores and
-                    # LaMa reconstructs the glyphs from what remains. Union
-                    # foreground ink near the letters seed (same expansion
-                    # the cleanup verifier uses) so coverage is complete.
-                    from app.render.source_size import _foreground_ink
-
-                    window = crop_img[y1:y2, x1:x2]
-                    if window.size:
-                        gray_w = cv2.cvtColor(window, cv2.COLOR_BGR2GRAY) if window.ndim == 3 else window
-                        fg = _foreground_ink(gray_w) > 0
-                        letters = getattr(box, "letters", None)
-                        if letters is not None and np.asarray(letters).shape == box.mask.shape:
-                            seed = np.asarray(letters, dtype=bool)[y1 - box.y1:y2 - box.y1, x1 - box.x1:x2 - box.x1]
-                        else:
-                            seed = src > 127
-                        if np.any(seed) and np.any(fg):
-                            # Component-level inclusion: a glyph component
-                            # touched by the seed halo is taken whole (pixel
-                            # halos miss stroke parts between sparse samples).
-                            halo = cv2.dilate(seed.astype(np.uint8), np.ones((9, 9), np.uint8)) > 0
-                            _n, labels = cv2.connectedComponents(fg.astype(np.uint8), connectivity=8)
-                            touched = np.unique(labels[halo & fg])
-                            extra = np.isin(labels, touched[touched > 0])
-                            if np.any(extra):
-                                src = np.maximum(src, (extra.astype(np.uint8) * 255))
-                dest = mask[y1:y2, x1:x2]
-                mask[y1:y2, x1:x2] = np.maximum(dest, src)
-                box_rects.append((max(0, box.x1), max(0, box.y1), min(w, box.x2), min(h, box.y2)))
+                        seed = src > 127
+                    if np.any(seed) and np.any(fg):
+                        # Component-level inclusion: a glyph component
+                        # touched by the seed halo is taken whole (pixel
+                        # halos miss stroke parts between sparse samples).
+                        halo = cv2.dilate(seed.astype(np.uint8), np.ones((9, 9), np.uint8)) > 0
+                        _n, labels = cv2.connectedComponents(fg.astype(np.uint8), connectivity=8)
+                        touched = np.unique(labels[halo & fg])
+                        extra = np.isin(labels, touched[touched > 0])
+                        if np.any(extra):
+                            src = np.maximum(src, (extra.astype(np.uint8) * 255))
+            dest = mask[y1:y2, x1:x2]
+            mask[y1:y2, x1:x2] = np.maximum(dest, src)
+            box_rects.append((max(0, box.x1), max(0, box.y1), min(w, box.x2), min(h, box.y2)))
         else:
             if not _rectangle_fallback_allowed(box):
                 logger.warning(
@@ -959,16 +922,6 @@ def build_mask(
         allow_escalation=True if force_max_dilation else allow_dilation_escalation,
         base_kernel_size=base_kernel_size,
     )
-    if compact_mask is not None and compact_safe is not None:
-        compact_dilated = adaptive_dilate_mask(
-            compact_mask,
-            crop_img,
-            force_max_dilation=force_max_dilation,
-            allow_escalation=True if force_max_dilation else allow_dilation_escalation,
-            base_kernel_size=base_kernel_size,
-        )
-        compact_dilated[~compact_safe] = 0
-        np.maximum(mask, compact_dilated, out=mask)
     if precise_mask is not None:
         # Precise ink sources start from tight ~1px Otsu masks (expand_local_ink);
         # give them a surgical 5x5 (~2px) halo dilation so screentone/gradient anti-aliasing is covered.

@@ -109,6 +109,11 @@ async def get_project_series_memory(project_id: str) -> dict:
 async def put_project_series_memory(project_id: str, req: SeriesMemoryUpdate) -> dict:
     key = _memory_key(project_id)
     data = series_memory.replace_manual_text(key, req.text, req.notes)
+    # Keep projects.json in sync so deleted entries cannot be resurrected on run.
+    store.update_project(project_id, {
+        "series_memory": series_memory.to_text(data),
+        "story_notes": data["notes"],
+    })
     return {
         "key": key,
         "scope": "project",
@@ -275,14 +280,15 @@ async def _run_project_sequential(project_id: str) -> None:
         return
     # Series memory is scoped to the project: every chapter in this
     # project reads and teaches the same names/terms/address memory,
-    # whatever URL (or local chapter_id) it came from.
+    # whatever URL (or local chapter_id) it came from. Seed only once if the
+    # canonical series_memory file does not exist yet so edits/deletions made
+    # via PUT /series-memory are never resurrected from projects.json.
     memory_key = series_memory.project_key(project_id) or ""
-    if memory_key:
-        series_memory.seed_manual_text(
-            memory_key,
-            project.get("series_memory") or "",
-            project.get("story_notes") or "",
-        )
+    if memory_key and not series_memory.exists(memory_key):
+        seed_mem = project.get("series_memory") or ""
+        seed_notes = project.get("story_notes") or ""
+        if seed_mem.strip() or seed_notes.strip():
+            series_memory.seed_manual_text(memory_key, seed_mem, seed_notes)
     for chapter in list(project.get("chapters", [])):
         if state.get("stop_requested"):
             break
