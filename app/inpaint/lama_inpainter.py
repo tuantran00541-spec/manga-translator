@@ -1251,14 +1251,29 @@ class Inpainter(LamaSessionRecoveryMixin):
         return cv2.resize(source, (width, height), interpolation=cv2.INTER_NEAREST)
 
     _FFT_SMOOTH_DIMS = (64, 80, 96, 112, 128, 144, 160, 192, 224, 240, 256, 288, 320, 384, 432, 480, 512, 576, 640)
+    # DirectML compiles D3D12 metacommands per unique (H, W) dynamic shape;
+    # snapping to 4 coarse buckets (<=16 total shapes vs 361) eliminates
+    # repeated GPU pipeline recompiles across slices.
+    _DML_BUCKET_DIMS = (256, 384, 512, 640)
+
+    def _uses_directml(self) -> bool:
+        session = self.session
+        if session is None:
+            return False
+        try:
+            return "DmlExecutionProvider" in (session.get_providers() or ())
+        except Exception:
+            return False
 
     @classmethod
-    def _snap_fft_dim(cls, size: int) -> int:
+    def _snap_fft_dim(cls, size: int, *, directml: bool = False) -> int:
         n = max(16, int(size))
-        for bucket in cls._FFT_SMOOTH_DIMS:
+        buckets = cls._DML_BUCKET_DIMS if directml else cls._FFT_SMOOTH_DIMS
+        for bucket in buckets:
             if n <= bucket:
                 return bucket
-        return ((n + 15) // 16) * 16
+        step = 64 if directml else 16
+        return ((n + step - 1) // step) * step
 
     def _lama_fill_single(self, crop: np.ndarray, local_mask: np.ndarray) -> np.ndarray:
         if self.dynamic_lama:
@@ -1308,8 +1323,9 @@ class Inpainter(LamaSessionRecoveryMixin):
             crop_resized = crop
             mask_resized = local_mask
 
-        canvas_h = self._snap_fft_dim(new_h)
-        canvas_w = self._snap_fft_dim(new_w)
+        use_dml = self._uses_directml()
+        canvas_h = self._snap_fft_dim(new_h, directml=use_dml)
+        canvas_w = self._snap_fft_dim(new_w, directml=use_dml)
         pad_y = (canvas_h - new_h) // 2
         pad_x = (canvas_w - new_w) // 2
         pad_bottom = canvas_h - new_h - pad_y
