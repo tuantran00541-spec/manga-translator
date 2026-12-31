@@ -639,7 +639,7 @@ class Pass2Mixin:
         data, raw_text, usage, _ = self._call_chat_json(
             messages,
             reasoning_effort=self._reasoning_effort_for_stage("l4_translate"),
-            max_tokens=16384,
+            max_tokens=65536,
             reasoning_max_tokens=None,
             stage_tag="l4_translate",
             json_mode=False,
@@ -679,7 +679,7 @@ class Pass2Mixin:
                 data2, raw2, usage2, _ = self._call_chat_json(
                     retry_messages,
                     reasoning_effort=self._reasoning_effort_for_stage("l4_translate"),
-                    max_tokens=16384, reasoning_max_tokens=None,
+                    max_tokens=65536, reasoning_max_tokens=None,
                     stage_tag="l4_translate",
                 )
                 if usage2:
@@ -732,7 +732,7 @@ class Pass2Mixin:
                 data3, _raw3, usage3, _ = self._call_chat_json(
                     repair_messages,
                     reasoning_effort=self._reasoning_effort_for_stage("l4_translate"),
-                    max_tokens=16384, reasoning_max_tokens=None,
+                    max_tokens=65536, reasoning_max_tokens=None,
                     stage_tag="l4_translate",
                 )
                 repaired = _parse_translations(data3) if isinstance(data3, dict) else {}

@@ -623,7 +623,7 @@ class LLMTransport:
         messages: list[dict[str, Any]],
         *,
         reasoning_effort: str = "none",
-        max_tokens: int = 16384,
+        max_tokens: int = 65536,
         reasoning_max_tokens: int | None = None,
         read_timeout_s: int = PROXY_SAFE_READ_TIMEOUT_S,
         stage_tag: str = "translate",
