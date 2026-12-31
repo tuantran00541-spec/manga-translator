@@ -68,7 +68,7 @@ from app.visual_qc.gemini_interactions import (
 PROXY_SAFE_READ_TIMEOUT_S = 1800
 PROXY_SAFE_DIRECTOR_TIMEOUT_S = 600
 _REJECTED_NONE_EFFORT_MODELS: set[tuple[str, str]] = set()
-NO_CACHE_MISS_STREAK = max(1, int(os.getenv("MANGA_NO_CACHE_MISS_STREAK", "2") or 2))
+NO_CACHE_MISS_STREAK = max(1, int(os.getenv("MANGA_NO_CACHE_MISS_STREAK", "3") or 3))
 NO_CACHE_MIN_PREFIX_CHARS = 2_000
 
 def compute_waterfall_fingerprint(
@@ -307,6 +307,7 @@ class _StageCacheMonitor:
         self._override = override if override in ("cached", "no_cache") else ""
         self.hits = 0
         self.miss_streak = 0
+        self.calls = 0
         self.mode = self._override or "unknown"
 
     @property
@@ -317,18 +318,23 @@ class _StageCacheMonitor:
         if self._override:
             self.mode = self._override
             return
+        self.calls += 1
         prompt_tok, cached_tok = extract_cache_counts(usage)
         if cached_tok > 0:
             self.hits += 1
             self.miss_streak = 0
             self.mode = "cached"
             return
+        # Call #1 of a stage is always a cold write (populating KV cache),
+        # so cached_tok == 0 on call #1 must not count toward miss_streak.
+        if self.calls <= 1:
+            return
         if prompt_tok > 0 and prefix_chars >= NO_CACHE_MIN_PREFIX_CHARS:
             self.miss_streak += 1
             if self.hits == 0 and self.miss_streak >= NO_CACHE_MISS_STREAK:
                 if self.mode != "no_cache":
                     logger.info(
-                        "Reader-First {} detected no-cache provider (0 cached tokens across {} calls); switching to compact rolling history",
+                        "Reader-First {} detected no-cache provider (0 cached tokens across {} warm calls); switching to compact rolling history",
                         self.stage,
                         self.miss_streak,
                     )
@@ -617,7 +623,7 @@ class LLMTransport:
         messages: list[dict[str, Any]],
         *,
         reasoning_effort: str = "none",
-        max_tokens: int = 33000,
+        max_tokens: int = 16384,
         reasoning_max_tokens: int | None = None,
         read_timeout_s: int = PROXY_SAFE_READ_TIMEOUT_S,
         stage_tag: str = "translate",

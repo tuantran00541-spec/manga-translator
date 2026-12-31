@@ -268,17 +268,21 @@ def _white_bubble_display_mask(
 
 
 def _resolve_aux_model_path(model_path) -> Path | None:
+    """Resolve optional Kiuyha aux model (off by default for ~2x faster single-model detect).
+
+    Set MANGA_KIUYHA_AUX_MODEL=1 (or a specific .onnx filename/path) to opt in.
+    """
     override = os.getenv(AUX_MODEL_ENV, "").strip()
-    if override.lower() in {"0", "false", "no", "off", "none"}:
+    if not override or override.lower() in {"0", "false", "no", "off", "none"}:
         return None
     base = Path(str(model_path))
-    if override:
-        candidate = Path(override) if Path(override).is_absolute() else base.parent / override
-        return candidate if candidate.is_file() else None
-    if base.name == AUX_MODEL_NAME:
-        return None
-    sibling = base.parent / AUX_MODEL_NAME
-    return sibling if sibling.is_file() else None
+    if override.lower() in {"1", "true", "yes", "on", "auto"}:
+        if base.name == AUX_MODEL_NAME:
+            return None
+        sibling = base.parent / AUX_MODEL_NAME
+        return sibling if sibling.is_file() else None
+    candidate = Path(override) if Path(override).is_absolute() else base.parent / override
+    return candidate if candidate.is_file() else None
 
 
 
