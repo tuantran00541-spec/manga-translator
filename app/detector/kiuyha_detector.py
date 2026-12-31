@@ -1470,6 +1470,50 @@ class KiuyhaTextDetector:
                     return _has_border_wall(image, mid - 6, mid + 6, wx1, wx2, vertical=False)
             return False
 
+        # Drop low-confidence "bridge" boxes that span 2+ distinct, non-overlapping
+        # higher-confidence lobes (e.g. a conf=0.25 container box covering both
+        # lobes of a double-bubble): otherwise the merge loop below uses the
+        # bridge box to transitively weld both lobes into one giant box.
+        def _covered_share(outer: list, inner: list) -> float:
+            ix = max(0, min(outer[2], inner[2]) - max(outer[0], inner[0]))
+            iy = max(0, min(outer[3], inner[3]) - max(outer[1], inner[1]))
+            i_area = max(1, (inner[2] - inner[0]) * (inner[3] - inner[1]))
+            return (ix * iy) / float(i_area)
+
+        def _iou_pair(a: list, b: list) -> float:
+            ix = max(0, min(a[2], b[2]) - max(a[0], b[0]))
+            iy = max(0, min(a[3], b[3]) - max(a[1], b[1]))
+            inter = ix * iy
+            if inter <= 0:
+                return 0.0
+            ua = (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - inter
+            return inter / float(max(1, ua))
+
+        bridge_indices: set[int] = set()
+        for i, cand in enumerate(groups):
+            c_area = (cand[2] - cand[0]) * (cand[3] - cand[1])
+            children = [
+                groups[j]
+                for j in range(len(groups))
+                if j != i
+                and groups[j][4] >= cand[4] + 0.05
+                and (groups[j][2] - groups[j][0]) * (groups[j][3] - groups[j][1]) < 0.85 * c_area
+                and _covered_share(cand, groups[j]) >= 0.60
+            ]
+            # Check if at least two covered higher-conf children are distinct lobes
+            found_pair = False
+            for a_idx in range(len(children)):
+                for b_idx in range(a_idx + 1, len(children)):
+                    if _iou_pair(children[a_idx], children[b_idx]) < 0.20:
+                        found_pair = True
+                        break
+                if found_pair:
+                    break
+            if found_pair:
+                bridge_indices.add(i)
+        if bridge_indices:
+            groups = [g for idx, g in enumerate(groups) if idx not in bridge_indices]
+
         changed = True
         while changed:
             changed = False
