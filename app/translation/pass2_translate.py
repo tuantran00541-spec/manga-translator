@@ -241,34 +241,36 @@ class Pass2Mixin:
         g = str(genre or "").strip().lower()
         if g == "murim":
             example = (
-                '{"translations": [{"id": 901, "text": "Bản dịch dòng 901"}], '
-                '"setting": "murim", '
-                '"characters": {"Chun": "trưởng lão phái"}, '
-                '"address_matrix": {"Chun -> Lin": "ta/ngươi"}, '
-                '"glossary": {"sect": "môn phái"}}'
+                "@setting: murim\n"
+                "@char: Chun = trưởng lão phái\n"
+                "@addr: Chun -> Lin = ta/ngươi\n"
+                "@term: sect = môn phái\n"
+                "#901: Bản dịch dòng 901"
             )
         elif g == "royal-romance":
             example = (
-                '{"translations": [{"id": 901, "text": "Bản dịch dòng 901"}], '
-                '"setting": "court", '
-                '"characters": {"Duke": "công tước"}, '
-                '"address_matrix": {"Aide -> Duke": "thần/ngài"}, '
-                '"glossary": {"palace": "hoàng cung"}}'
+                "@setting: court\n"
+                "@char: Duke = công tước\n"
+                "@addr: Aide -> Duke = thần/ngài\n"
+                "@term: palace = hoàng cung\n"
+                "#901: Bản dịch dòng 901"
             )
         else:
             example = (
-                '{"translations": [{"id": 901, "text": "Bản dịch dòng 901"}], '
-                '"setting": "modern", '
-                '"characters": {"Min": "nhân vật chính"}, '
-                '"address_matrix": {"Min -> Jun": "tôi/cậu"}, '
-                '"glossary": {"guild": "bang hội"}}'
+                "@setting: modern\n"
+                "@char: Min = nhân vật chính\n"
+                "@addr: Min -> Jun = tôi/cậu\n"
+                "@term: guild = bang hội\n"
+                "#901: Bản dịch dòng 901"
             )
         return (
-            'Return ONLY JSON with TOP-LEVEL "translations" first: '
-            f"{example}\n"
-            'Set `setting` to one key from {murim, cultivation, court, western, modern, game, scifi, military, horror, family}. '
-            'Emit one translations entry for EVERY script id at top level. '
-            'Replace every example value with the real chapter content; never copy example IDs/text or emit "..." placeholders.\n\n'
+            "Return ONLY flat lines (no JSON, no markdown, no extra prose):\n"
+            "@setting: <one key from {murim, cultivation, court, western, modern, game, scifi, military, horror, family}>\n"
+            "@char: <Name> = <brief role>   (optional, only newly learned)\n"
+            "@addr: <Speaker> -> <Listener> = <self>/<other>   (optional, only newly learned)\n"
+            "@term: <source term> = <target term>   (optional, only newly learned)\n"
+            "#<id>: <translation>   (one line for EVERY script id; use \\n for explicit line breaks)\n"
+            f"Example:\n{example}\n\n"
         )
 
 
@@ -305,7 +307,7 @@ class Pass2Mixin:
             ),
         ])
         digest = hashlib.sha256(material.encode("utf-8")).hexdigest()[:12]
-        return f"rf-pass2-v4:{digest}"
+        return f"rf-pass2-v5:{digest}"
 
 
     def _pass2_line_key(self, line: dict[str, Any], ctx_digest: str, model_id: str,
@@ -628,12 +630,19 @@ class Pass2Mixin:
                 ]
                 prefix_chars = len(frozen_sys)
 
+        from app.translation.flat_format import parse_pass2_flat_lines
+
+        chunk_expected_ids = {int(line["id"]) for line in chunk if "id" in line}
         data, raw_text, usage, _ = self._call_chat_json(
             messages,
             reasoning_effort=self._reasoning_effort_for_stage("l4_translate"),
             max_tokens=256000,
             reasoning_max_tokens=None,
             stage_tag="l4_translate",
+            json_mode=False,
+            parse_fn=lambda txt, truncated=False: parse_pass2_flat_lines(
+                txt, expected_ids=chunk_expected_ids, truncated=truncated
+            ),
         )
         if usage:
             p2_monitor.record(usage, prefix_chars=prefix_chars)

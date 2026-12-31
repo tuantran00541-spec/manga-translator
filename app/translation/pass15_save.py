@@ -44,17 +44,18 @@ Decide which numbered boxes to SAVE for translation and cleaning.
 
 SAVE a box only if it is one of these kinds:
 1. Dialogue inside a bubble: speech bubble, thought bubble, or a narration box that carries dialogue or narration which must be translated.
-2. Free story text & SFX that must be translated/re-lettered: signs, handwriting, in-story system/UI text, and drawn sound-effect lettering (SFX) that will be translated.
+2. Free story text that must be translated: signs, handwriting, in-story system/UI text.
 
 Do NOT save:
+- Drawn sound-effect lettering (SFX) on artwork — preserve SFX untouched as original art.
 - Decorative chapter title logos meant to be preserved as original artwork.
 - Credits, scanlator notes, or watermarks.
 - Junk or duplicate boxes.
 - Boxes that contain only artwork (faces, eyes, line art) and no text to translate.
 
-Reply with ONLY this JSON, no explanation:
-{"save": [<box numbers to save>]}
-Use the exact numbers printed on the image. If nothing should be saved, reply {"save": []}."""
+Reply with ONLY comma-separated box numbers to save (no JSON, no explanation), e.g.:
+1, 3, 7
+Use the exact numbers printed on the image. If nothing should be saved, reply: NONE"""
 
 
 def enabled() -> bool:
@@ -104,6 +105,15 @@ def parse_save(text: str, box_count: int) -> list[int]:
     keeping every box (filter enabled but inert, invisibly).
     """
     raw = str(text or "")
+    from app.translation.flat_format import parse_pass15_flat
+
+    try:
+        flat_res = parse_pass15_flat(raw, box_count)
+    except ValueError as exc:
+        logger.error("pass15 parse_save: %s", exc)
+        raise Pass15ParseError(str(exc)) from None
+    if flat_res is not None:
+        return flat_res
     match = re.search(r"\{[^{}]*\"save\"[^{}]*\}", raw, re.S)
     if not match:
         logger.error("pass15 parse_save: no save JSON in model output %r", raw[:200])
@@ -229,7 +239,7 @@ def build_pass15_save_filter(
                 {
                     "role": "user",
                     "content": [
-                        {"type": "text", "text": f"Total numbered boxes: {len(candidates)}. Return JSON {{\"save\": [...]}}."},
+                        {"type": "text", "text": f"Total numbered boxes: {len(candidates)}. Reply with comma-separated box numbers to save (or NONE)."},
                         {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{png_b64}"}},
                     ],
                 },
@@ -241,7 +251,7 @@ def build_pass15_save_filter(
             caller="ai_mode:pass15_save",
             temperature=0.0,
             max_tokens=1024,
-            json_object=True,
+            json_object=False,
             reasoning_stage="scan",
             reasoning_effort="minimal",
             timeout=(TRANSLATION_CONNECT_TIMEOUT_SECONDS, int(timeout_s)),

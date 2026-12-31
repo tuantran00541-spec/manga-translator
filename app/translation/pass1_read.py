@@ -378,10 +378,14 @@ class Pass1Mixin:
             "- `kind`: one of speech | thought | shout | narration | ui | title | sfx | skip.\n"
             "Rules:\n"
             "- `title`: chapter title / subtitle cards (preserve original art, do not translate).\n"
-            "- `sfx`: standalone sound effects drawn on art (translated and re-lettered like dialogue). Spoken cries inside speech/shout bubbles are `speech` or `shout`, NOT `sfx`.\n"
+            "- `sfx`: standalone sound effects drawn on art (preserved untouched as original art, NOT translated). Spoken cries inside speech/shout bubbles are `speech` or `shout`, NOT `sfx`.\n"
             f"- `skip`: {NON_STORY_SKIP_TAXONOMY}.\n"
-            "- If the image has clean-up errors (leftover text/ghosting) or is blurry/hard to read, still read everything, then add a line [code 1] at the very end after the JSON object, never inside item text.\n"
-            'Return ONLY JSON: {"items": [{"id": 1, "src": "...", "kind": "speech", "spk": "...", "to": "..."}]}'
+            "- If the image has clean-up errors (leftover text/ghosting) or is blurry/hard to read, still read everything, then add a standalone line `[code 1]` at the very end.\n"
+            "Return ONLY one line per box (no JSON, no markdown, no extra prose):\n"
+            "id | kind | spk -> to | src\n"
+            "Example:\n"
+            "1 | speech | Guard -> Lin | Stop right there!\n"
+            "2 | sfx | - -> - | WHOOSH"
         )
 
 
@@ -445,12 +449,19 @@ class Pass1Mixin:
                     "image_url": {"url": f"data:image/png;base64,{b64}"},
                 })
             messages = _build_messages(base_history, packet, content)
+            from app.translation.flat_format import parse_pass1_flat_lines
+
+            expected_set = set(ids)
             data, raw_text, usage, _ = self._call_chat_json(
                 messages,
                 reasoning_effort=self._reasoning_effort_for_stage("l1_read"),
                 max_tokens=256000,
                 reasoning_max_tokens=None,
                 stage_tag="l1_read",
+                json_mode=False,
+                parse_fn=lambda txt, truncated=False: parse_pass1_flat_lines(
+                    txt, allowed_ids=expected_set, truncated=truncated
+                ),
             )
             raw_items = data.get("items") if isinstance(data, dict) else None
             if not isinstance(raw_items, list):

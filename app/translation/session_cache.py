@@ -622,6 +622,8 @@ class LLMTransport:
         read_timeout_s: int = PROXY_SAFE_READ_TIMEOUT_S,
         stage_tag: str = "translate",
         retries: int = 2,
+        json_mode: bool = True,
+        parse_fn: Any = None,
     ) -> tuple[dict[str, Any], str, dict[str, Any], float | None]:
         """Send multi-turn messages via api_proxy.proxy_post so RequestLedger tracks everything.
 
@@ -701,6 +703,8 @@ class LLMTransport:
                             read_timeout_s=effective_timeout,
                             route=lease,
                             vision_capped=vision_capped,
+                            json_mode=json_mode,
+                            parse_fn=parse_fn,
                         )
                     else:
                         result = self._call_openai_messages(
@@ -713,6 +717,8 @@ class LLMTransport:
                             stage_tag=stage_tag,
                             route=lease,
                             vision_capped=vision_capped,
+                            json_mode=json_mode,
+                            parse_fn=parse_fn,
                         )
                 self.lane_router.record_success(lease)
                 self._route_local.lease = lease
@@ -794,6 +800,8 @@ class LLMTransport:
         reasoning_max_tokens: int | None = None,
         route: RouteLease | None = None,
         vision_capped: bool = False,
+        json_mode: bool = True,
+        parse_fn: Any = None,
     ) -> tuple[dict[str, Any], str, dict[str, Any], float | None]:
         provider = route.provider if route is not None else self.provider
         model = route.model if route is not None else self.model
@@ -810,9 +818,8 @@ class LLMTransport:
             "max_tokens": max_tokens,
             "stream": False,
         }
-        # Only request json_object when not using few-shot reasoning_content on strict gateways,
-        # or always safe on OpenAI-compatible gateways.
-        payload["response_format"] = {"type": "json_object"}
+        if json_mode:
+            payload["response_format"] = {"type": "json_object"}
         payload.update(provider.chat_completion_extras(model))
         if is_reasoning_model(model):
             model_key = (str(provider.id or ""), str(model or ""))
@@ -903,7 +910,16 @@ class LLMTransport:
                 if isinstance(first, dict) and first.get("finish_reason") == "length":
                     raise OutputTruncated(f"{provider.label} finish_reason=length", usage, cost) from exc
                 raise BillableResponseError(f"{provider.label} returned no text", usage, cost) from exc
-            if isinstance(first, dict) and first.get("finish_reason") == "length":
+            is_truncated = isinstance(first, dict) and first.get("finish_reason") == "length"
+            if parse_fn is not None:
+                try:
+                    parsed = parse_fn(answer, truncated=is_truncated)
+                except (RuntimeError, ValueError) as exc:
+                    if is_truncated:
+                        raise OutputTruncated(f"{provider.label} finish_reason=length", usage, cost) from exc
+                    raise BillableResponseError(str(exc), usage, cost) from exc
+                return parsed, answer, usage, cost
+            if is_truncated:
                 raise OutputTruncated(f"{provider.label} finish_reason=length", usage, cost)
             try:
                 parsed = parse_json_object(answer)
@@ -923,6 +939,8 @@ class LLMTransport:
         read_timeout_s: int,
         route: RouteLease | None = None,
         vision_capped: bool = False,
+        json_mode: bool = True,
+        parse_fn: Any = None,
     ) -> tuple[dict[str, Any], str, dict[str, Any], float | None]:
         """Flatten multi-turn messages cleanly for Gemini Interactions API."""
         model = route.model if route is not None else self.model
@@ -950,9 +968,10 @@ class LLMTransport:
             "model": model,
             "store": False,
             "input": inputs,
-            "response_format": {"type": "text", "mime_type": "application/json"},
             "generation_config": {"thinking_level": "low", "max_output_tokens": max_tokens},
         }
+        if json_mode:
+            payload["response_format"] = {"type": "text", "mime_type": "application/json"}
         timeout_read = min(int(TRANSLATION_READ_TIMEOUT_SECONDS), int(read_timeout_s))
         response = None
         try:
@@ -978,6 +997,8 @@ class LLMTransport:
             body = response.json()
             answer = gemini_output_text(body)
             usage = body.get("usage") if isinstance(body, dict) and isinstance(body.get("usage"), dict) else {}
+            if parse_fn is not None:
+                return parse_fn(answer, truncated=False), answer, usage, None
             return parse_json_object(answer), answer, usage, None
         finally:
             if response is not None and hasattr(response, "close"):
