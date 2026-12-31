@@ -668,7 +668,6 @@ class MangaTextDetector:
         ]
         if boxes:
             _attach_bubble_masks(image, boxes)
-            _trim_compact_bubble_masks(boxes)
         self._metrics.value = {
             "text_model_ms": (time.perf_counter() - started) * 1000.0,
             "result_boxes": len(boxes),
@@ -677,16 +676,23 @@ class MangaTextDetector:
         }
         return boxes
 
-    def segment_boxes(self, image: np.ndarray, boxes: list[BubbleBox]) -> list[BubbleBox | None]:
+    def segment_boxes(
+        self,
+        image: np.ndarray,
+        boxes: list[BubbleBox],
+        *,
+        all_page_cores: list[tuple[int, int, int, int]] | None = None,
+    ) -> list[BubbleBox | None]:
         """Run flat-island or CTD segmentation ONLY on Manga boxes kept after Pass 1."""
         started = time.perf_counter()
         all_cores = [(int(b.x1), int(b.y1), int(b.x2), int(b.y2)) for b in boxes]
+        pool_cores = list(all_page_cores) if all_page_cores else list(all_cores)
         results: list[BubbleBox | None] = []
         valid_out: list[BubbleBox] = []
         for idx, src in enumerate(boxes):
             core = all_cores[idx]
             score = float(getattr(src, "confidence", 1.0) or 1.0)
-            sibling_cores = [c for j, c in enumerate(all_cores) if j != idx]
+            sibling_cores = [c for c in pool_cores if c != core]
             # apply_anti_junk=False (review 3 P2.5 trade-off): these cores
             # already survived Pass 1 classification; anti-junk here could
             # drop kept dialogue. Residual reclean is the safety net.

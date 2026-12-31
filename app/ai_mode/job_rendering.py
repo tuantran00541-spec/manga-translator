@@ -1129,6 +1129,8 @@ class AIModeRenderingMixin:
                     learned = series_memory.learn(
                         current, glossary, snapshot["characters"], snapshot["address"],
                         self.settings.url, self.settings.story_notes,
+                        genre=str(manifest.get("genre") or ""),
+                        setting=str(manifest.get("setting") or ""),
                     )
                     return series_memory.learn_typography(learned, manifest.get("pages", []), self.settings.target_lang)
 

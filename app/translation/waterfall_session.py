@@ -350,6 +350,9 @@ class WaterfallResult:
     # errored must not report plain "completed". Callers merge this into
     # their blocker accounting (same content as errors today).
     blockers: list[str] = field(default_factory=list)
+    # Resolved genre key (e.g. "murim", "hunter-gate", "manga") so chapter_flow
+    # persists the real classified genre instead of falling back to generic-webtoon.
+    genre: str = ""
 
 
 def compute_waterfall_fingerprint(

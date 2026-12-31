@@ -131,6 +131,7 @@ def _process_job_plan(
     progress_callback,
     screen=None,
     cancel_check=None,
+    pass15_save_filter=None,
 ):
     logger.info(
         "Chapter {} background job: processing {} pages in one queue (workers={})",
@@ -145,6 +146,7 @@ def _process_job_plan(
         progress_callback=progress_callback,
         screen=screen,
         **({"cancel_check": cancel_check} if cancel_check is not None else {}),
+        **({"pass15_save_filter": pass15_save_filter} if pass15_save_filter is not None else {}),
     )
 
 

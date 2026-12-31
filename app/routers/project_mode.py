@@ -15,8 +15,11 @@ class ProjectCreate(BaseModel):
     name: str = Field(min_length=1, max_length=200)
     provider: str = store.DEFAULT_PROVIDER
     model: str = store.DEFAULT_MODEL
+    translate_provider: str = Field(default="", max_length=64)
+    translate_model: str = Field(default="", max_length=128)
     target_lang: str = store.DEFAULT_TARGET_LANG
     comic_format: str = "manhwa"
+    genre: str = Field(default="", max_length=40)
     story_notes: str = Field(default="", max_length=1500)
     series_memory: str = Field(default="", max_length=20000)
 
@@ -105,7 +108,7 @@ async def get_project_series_memory(project_id: str) -> dict:
 @router.put("/projects/{project_id}/series-memory")
 async def put_project_series_memory(project_id: str, req: SeriesMemoryUpdate) -> dict:
     key = _memory_key(project_id)
-    data = series_memory.seed_manual_text(key, req.text, req.notes)
+    data = series_memory.replace_manual_text(key, req.text, req.notes)
     return {
         "key": key,
         "scope": "project",
@@ -218,7 +221,10 @@ async def _update_memory_chapter(project: dict, chapter: dict, chapter_id: str) 
     """After a chapter finishes, the model writes memory_chapter.md.
 
     Counts and rules merge deterministically; the latest-chapter section
-    is written by the project model. Failures never fail the chapter.
+    is written by the project model. When ``chapter`` carries
+    ``_withhold_cast_rules=True`` (e.g. finished with QC blockers), unverified
+    chapter cast/address rules are withheld so tainted chapters cannot poison
+    chapter N+1.
     """
     from app.manifest_utils import load_manifest_raw
 
@@ -230,7 +236,8 @@ async def _update_memory_chapter(project: dict, chapter: dict, chapter_id: str) 
     if not characters:
         characters = [e.get("name") for e in series.get("characters") or [] if e.get("name")]
     counts = memory_chapter.count_appearances(characters, texts)
-    rules = memory_chapter.rules_from_memory(series, cast)
+    learn_cast_rules = not bool(chapter.get("_withhold_cast_rules"))
+    rules = memory_chapter.rules_from_memory(series, cast if learn_cast_rules else None)
     run_state = _RUN_STATE.get(project["id"]) or {}
     summary, model_written, summary_meta = await asyncio.to_thread(
         memory_chapter.summarize_with_model,
@@ -298,6 +305,8 @@ async def _run_project_sequential(project_id: str) -> None:
                 chapter_id=chapter.get("source_chapter_id") or None,
                 provider=project.get("provider") or store.DEFAULT_PROVIDER,
                 model=project.get("model") or store.DEFAULT_MODEL,
+                translate_provider=project.get("translate_provider") or None,
+                translate_model=project.get("translate_model") or None,
                 target_lang=project.get("target_lang") or store.DEFAULT_TARGET_LANG,
                 comic_format=project.get("comic_format") or "manhwa",
                 story_notes=memory_chapter.story_notes_context(
@@ -342,8 +351,16 @@ async def _run_project_sequential(project_id: str) -> None:
                     # call mid-flight and leave an empty memory file
                     # (live 2026-12-27, chapter 1).
                     try:
+                        mem_chapter = (
+                            {**chapter, "_withhold_cast_rules": True}
+                            if status == "completed_with_blockers"
+                            else chapter
+                        )
                         memory_result = await _update_memory_chapter(
-                            project, chapter, done_chapter_id)
+                            project,
+                            mem_chapter,
+                            done_chapter_id,
+                        )
                         if memory_result.get("warning"):
                             warning = "; ".join(
                                 part for part in (warning, memory_result["warning"]) if part)

@@ -153,15 +153,17 @@ def story_notes_context(project_id: str, base_notes: str = "", limit: int = 1500
     if not base:
         memory_budget = limit
     else:
-        # Reserve at least half the budget (or all memory needs) for memory.
-        memory_budget = min(len(full_memory),
-                            max(limit // 2, limit - len(base) - 1))
-    # Fit memory newest-first: the latest summary is reserved in full
-    # before any rule, and rules fill what remains newest-to-oldest.
-    # Slicing the joined text head-first truncated the summary (the
-    # tail) and kept only the oldest rules -- the opposite of the
-    # reservation above.
-    summary = summary_part[:memory_budget]
+        # Protect concise user base_notes intact (up to half of limit), while
+        # still reserving at least half of limit for chapter memory.
+        base_keep = min(len(base), limit // 2)
+        memory_budget = min(len(full_memory), max(0, limit - base_keep - 1))
+    # Never let a long summary starve rules to 0 chars: cap summary to at most
+    # 550 chars (and at most 55% of memory_budget) when rules are present.
+    if summary_part and rules:
+        summary_cap = min(550, max(120, int(memory_budget * 0.55)))
+        summary = summary_part[:summary_cap]
+    else:
+        summary = summary_part[:memory_budget]
     rules_budget = memory_budget - len(summary) - (1 if summary and rules else 0)
     rules_part = ""
     if rules and rules_budget > 0:
@@ -223,9 +225,27 @@ def update_after_chapter(
             except (TypeError, ValueError):
                 continue
             state["characters"].setdefault(clean_name, {})[label] = n
+        def _rule_key(rule_text: str) -> str | None:
+            m_pair = re.match(r"^(Xưng hô)\s*:\s*(.+?)\s*(?:->|→|=>)\s*(.+?)\s*:", rule_text, re.I)
+            if m_pair:
+                return f"addr:{m_pair.group(2).strip().lower()}->{m_pair.group(3).strip().lower()}"
+            m_eq = re.match(r"^(Tên|Thuật ngữ)\s*:\s*(.+?)\s*=", rule_text, re.I)
+            if m_eq:
+                return f"{m_eq.group(1).strip().lower()}:{m_eq.group(2).strip().lower()}"
+            if rule_text.lower().startswith("bối cảnh:"):
+                return "notes"
+            return None
+
         for rule in rules or []:
             clean_rule = _clean(rule, 300)
-            if clean_rule and clean_rule not in state["rules"]:
+            if not clean_rule:
+                continue
+            rk = _rule_key(clean_rule)
+            if rk is not None:
+                # Supersede conflicting older rule for the same entity/pair.
+                state["rules"] = [r for r in state["rules"] if _rule_key(r) != rk]
+                state["rules"].append(clean_rule)
+            elif clean_rule not in state["rules"]:
                 state["rules"].append(clean_rule)
         state["rules"] = state["rules"][-MAX_RULES:]  # keep newest, drop oldest
         state["latest_label"] = label
@@ -257,22 +277,34 @@ def count_appearances(characters: list[str], texts: list[str]) -> dict[str, int]
 
 
 def rules_from_memory(series: dict, cast_bible: dict | None = None) -> list[str]:
+    from app.series_memory import is_generic_cast_label, _is_generated_memory_notes
+
     rules: list[str] = []
     for entry in series.get("names") or []:
-        rules.append(f"Tên: {entry.get('source')} = {entry.get('target')}")
+        src = str(entry.get("source") or "").strip()
+        if src and not is_generic_cast_label(src):
+            rules.append(f"Tên: {src} = {entry.get('target')}")
     for entry in series.get("terms") or []:
         rules.append(f"Thuật ngữ: {entry.get('source')} = {entry.get('target')}")
     for entry in series.get("address") or []:
-        rules.append(
-            f"Xưng hô: {entry.get('from')} -> {entry.get('to')}: "
-            f"{entry.get('self', '')} / {entry.get('other', '')}")
-    if series.get("notes"):
+        frm = str(entry.get("from") or "").strip()
+        to = str(entry.get("to") or "").strip()
+        if frm and to and not is_generic_cast_label(frm) and not is_generic_cast_label(to):
+            rules.append(
+                f"Xưng hô: {frm} -> {to}: "
+                f"{str(entry.get('self', '')).strip()} / {str(entry.get('other', '')).strip()}")
+    if series.get("notes") and not _is_generated_memory_notes(series.get("notes")):
         rules.append(f"Bối cảnh: {_clean(series['notes'], 300)}")
     cast = cast_bible or {}
     for source, target in (cast.get("glossary") or {}).items():
-        rules.append(f"Thuật ngữ: {source} = {target}")
+        if str(source or "").strip() and not is_generic_cast_label(source):
+            rules.append(f"Thuật ngữ: {source} = {target}")
     for pair, forms in (cast.get("address_matrix") or {}).items():
-        rules.append(f"Xưng hô: {pair}: {forms}")
+        parts = re.split(r"\s*(?:->|→|=>)\s*", str(pair or "").strip(), maxsplit=1)
+        if len(parts) == 2 and not is_generic_cast_label(parts[0]) and not is_generic_cast_label(parts[1]):
+            f_parts = [p.strip() for p in str(forms or "").split("/", 1)]
+            norm_forms = f"{f_parts[0]} / {f_parts[1]}" if len(f_parts) == 2 else str(forms or "").strip()
+            rules.append(f"Xưng hô: {parts[0].strip()} -> {parts[1].strip()}: {norm_forms}")
     seen, out = set(), []
     for rule in rules:
         clean_rule = _clean(rule, 300)

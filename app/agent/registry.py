@@ -38,7 +38,7 @@ def load_profile(workspace: Path, home: Path) -> dict:
     profile: dict = {"disable": [], "loop": "default", "echo_reasoning": None, "keep_jobs": False, "subagent_model": "",
                      "compact_model": "", "untrusted_guard": True, "intent": True, "token_budget": 0, "max_steps": AGENT_MAX_STEPS,
                      "models": {}, "prices": {}, "vision": None, "isolate_writers": True, "max_output_tokens": 8192, "goal_turns": 8, "persistent_max_rounds": 3, "persistent_token_budget": 0, "persistent_time_s": 0, "stream_rules": [], "notes_context": False,
-                     "timeout_to_background": True, "compact_at_tokens": 400_000, "context_window": 0, "fallback_models": [], "prewalk_model": "",
+                     "timeout_to_background": True, "compact_at_tokens": 120_000, "context_window": 0, "fallback_models": [], "prewalk_model": "",
                      "replace": {}, "roles": {}, "model_roles": {}, "model_sources": {}, "plugins": {}, "adapters": {}, "skills_on": []}
     for scope, base in (("user", home), ("workspace", workspace)):
         for name in PROFILE_FILES[scope]:

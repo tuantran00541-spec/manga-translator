@@ -102,6 +102,22 @@ def _merge_coarse_prob(sharp: np.ndarray, coarse: np.ndarray, *, min_coarse: flo
     return np.where(fill, coarse, sharp)
 
 
+def _core_is_fragment(core_mask: np.ndarray) -> bool:
+    """True when 1.0x CTD only catches a small corner fragment of a mid/large SFX crop."""
+    h, w = core_mask.shape[:2]
+    if min(h, w) < 140 or max(h, w) < 200:
+        return False
+    ys, xs = np.nonzero(core_mask)
+    if not len(xs):
+        return True
+    area_share = float(len(xs)) / float(max(1, h * w))
+    if area_share >= 0.05:
+        return False
+    span_w = (int(xs.max()) - int(xs.min()) + 1) / float(w)
+    span_h = (int(ys.max()) - int(ys.min()) + 1) / float(h)
+    return span_w < 0.35 or span_h < 0.35
+
+
 def probability(img: np.ndarray) -> np.ndarray:
     h, w = img.shape[:2]
     # Short strips (including wide single-line small text): skip blurry 0.5x and upscale 1.5x if needed.
@@ -117,10 +133,16 @@ def probability(img: np.ndarray) -> np.ndarray:
         return _merge_coarse_prob(p05, p25, min_coarse=0.45)
     p1 = _prob(img, 1.0)
     # V6-fixed (deploy combo): scale-adaptive. Clear at 1.0x -> 1 forward for
-    # normal bubbles, while mid-large display/SFX crops still fuse 0.5x + 0.25x
-    # so thick interiors / faded strokes are not skipped when 1.0x only sees rims.
+    # normal bubbles, while mid-large display/SFX crops OR fragment 1.0x hits
+    # still fuse 0.5x (+ 0.25x for mid_large) so thick SFX interiors / faded
+    # strokes are not missed when 1.0x only catches a small corner fragment.
     mid_large = min(h, w) >= 360 and max(h, w) >= 560
-    if not mid_large and float((p1 > CORE).mean()) >= V6_CLEAR_CORE_SHARE:
+    p1_core = p1 > CORE
+    if (
+        not mid_large
+        and float(p1_core.mean()) >= V6_CLEAR_CORE_SHARE
+        and not _core_is_fragment(p1_core)
+    ):
         return p1
     p05 = _prob(img, 0.5)
     prob = _merge_coarse_prob(p1, p05, min_coarse=0.35)

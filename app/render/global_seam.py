@@ -193,6 +193,9 @@ def _shift_record(record, dy):
         item = _shift_region(item, dy)
     if isinstance(item.get("bubble_mask"), dict):
         item["bubble_mask"] = shift_bubble_mask(item["bubble_mask"], dy=dy)
+    obb = item.get("obb")
+    if isinstance(obb, (list, tuple)) and len(obb) == 4:
+        item["obb"] = [[int(pt[0]), int(pt[1]) + dy] for pt in obb]
     return item
 
 

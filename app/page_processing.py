@@ -566,6 +566,7 @@ class PageProcessingMixin:
         detector=None,
         pipeline_profile=None,
         pre_detected: bool = False,
+        pass15_save_filter=None,
     ) -> dict:
         started_at = time.perf_counter()
         if pipeline_profile is None:
@@ -612,7 +613,7 @@ class PageProcessingMixin:
             # non-saved boxes get pass1_skip_clean so no CTD mask is built
             # and LaMa never cleans them. Fail-open on any error.
             from app.translation import pass15_save as _p15
-            _p15_filter = getattr(self, "pass15_save_filter", None)
+            _p15_filter = pass15_save_filter if callable(pass15_save_filter) else getattr(self, "pass15_save_filter", None)
             if _p15.enabled() and non_manual and not callable(_p15_filter):
                 # Enabled but unwired must not look like a working filter.
                 logger.error(
@@ -670,11 +671,22 @@ class PageProcessingMixin:
                         bubble_mask=rec.get("bubble_mask"),
                     )
                 )
-            segmented = (
-                active_detector.segment_boxes(image, to_seg_boxes)
-                if (to_seg_boxes and can_segment)
-                else []
-            )
+            all_non_manual_cores = [
+                (int(rec["x1"]), int(rec["y1"]), int(rec["x2"]), int(rec["y2"]))
+                for rec in non_manual
+                if all(k in rec for k in ("x1", "y1", "x2", "y2"))
+            ]
+            if to_seg_boxes and can_segment:
+                import inspect
+                seg_params = inspect.signature(active_detector.segment_boxes).parameters
+                if "all_page_cores" in seg_params:
+                    segmented = active_detector.segment_boxes(
+                        image, to_seg_boxes, all_page_cores=all_non_manual_cores
+                    )
+                else:
+                    segmented = active_detector.segment_boxes(image, to_seg_boxes)
+            else:
+                segmented = []
             detector_metrics = active_detector.last_metrics() if to_seg_boxes else {}
             detect_ms = (time.perf_counter() - detect_started_at) * 1000.0
             # No screen() on the deferred path (review 3 P2.5 trade-off):
@@ -1183,6 +1195,7 @@ class PageProcessingMixin:
                 for record in detector_records
             ],
             "balloons": [],
+            "preserve_regions": copy.deepcopy(preserve_regions) if preserve_regions is not None else None,
             "_core_bounds": core_bounds,
             "_allow_multi_box_balloon_merge": bool(
                 getattr(pipeline_profile, "allow_multi_box_balloon_merge", True)

@@ -413,7 +413,7 @@ def test_f6_webtoon_saved_genre_restored_on_pass2_resume(monkeypatch):
         if tag == "l1_read":
             payload = _rows([it.seq for it in items])
             return (payload, json.dumps(payload), {}, 0.0)
-        prompts_seen.append(messages[-1]["content"])
+        prompts_seen.append("\n".join(str(m.get("content") or "") for m in messages))
         ids = _script_ids_from_l4(messages)
         return ({"translations": [{"id": i, "text": f"V{i}"} for i in ids]}, "{}", {}, 0.0)
 

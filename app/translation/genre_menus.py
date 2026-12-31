@@ -213,12 +213,21 @@ def select_genre(
 
 
 def menu_block(genre: str, *, tick: bool = True) -> str:
-    """CORE + genre menu (+ tick spec) as rulebook lines."""
+    """CORE + genre menu (+ tick spec) as rulebook lines.
+
+    When ``tick=False``, strip the ``(tick each)`` header cue and ``☐`` boxes
+    so weak models never invent a nested ``menu`` JSON field.
+    """
     menu = GENRE_MENUS.get(genre) or GENERIC_WEBTOON_MENU
     parts = [CORE_MENU, menu]
     if tick:
         parts.append(TICK_SPEC)
-    return "\n".join(parts)
+        return "\n".join(parts)
+    cleaned = [
+        block.replace(" (tick each)", "").replace("☐ ", "")
+        for block in parts
+    ]
+    return "\n".join(cleaned)
 
 
 def genre_menu_lines(

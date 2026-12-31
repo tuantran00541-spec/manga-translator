@@ -549,15 +549,17 @@ def test_reader_first_archived_image_session_reads_3_per_turn_and_translates_in_
     assert len(l1_calls[0]) == 2 and l1_calls[0][0]["role"] == "system"
     assert sum(1 for p in l1_calls[0][1]["content"] if p.get("type") == "image_url") == 3
     assert "1:bubble" in l1_calls[0][1]["content"][0]["text"]
-    # Turn 2: Turn 1 images ARCHIVED (text only!), Turn 1 JSON transcript kept, Turn 2 has 3 fresh images
-    assert len(l1_calls[1]) == 4
-    assert isinstance(l1_calls[1][1]["content"], str) and "archived" in l1_calls[1][1]["content"]
-    assert l1_calls[1][2]["role"] == "assistant"
-    assert sum(1 for p in l1_calls[1][3]["content"] if p.get("type") == "image_url") == 3
-    # Pass 2 is NOT seeded with the archived Pass-1 transcript (script
-    # lines already carry src/kind/spk/to): system + chunk + full rulebook
+    # Turn 2 (Chaos 3-slot): Slot 0 frozen system, Slot 1 single append-only
+    # <chapter_transcript> (images archived, text only!), Slot 2 fresh images.
+    assert len(l1_calls[1]) == 3
+    assert l1_calls[1][0] == l1_calls[0][0]
+    assert isinstance(l1_calls[1][1]["content"], str) and "<chapter_transcript>" in l1_calls[1][1]["content"]
+    assert "data:image" not in l1_calls[1][1]["content"]
+    assert sum(1 for p in l1_calls[1][2]["content"] if p.get("type") == "image_url") == 3
+    # Pass 2 is NOT seeded with the archived Pass-1 transcript: frozen system
+    # (rulebook + schema + base context) + volatile chunk tail.
     assert len(l4_calls) == 1 and len(l4_calls[0]) == 2
-    assert "<rulebook>" in l4_calls[0][-1]["content"]
+    assert "<rulebook>" in l4_calls[0][0]["content"]
     assert "data:image" not in str(l4_calls[0])
     # Checkpoint persisted archived turns without base64
     assert saved_states and len(saved_states[-1]["pass1_session_turns"]) == 2
@@ -588,7 +590,7 @@ def test_reader_first_webtoon_classifies_genre_before_pass2_chunk1(monkeypatch: 
             )
         if tag == "scan":
             return ({"genre": "murim"}, "{}", {"prompt_tokens": 100}, 0.0)
-        l4_prompts.append(messages[-1]["content"])
+        l4_prompts.append("\n".join(str(m.get("content") or "") for m in messages))
         return (
             {
                 "menu": [{"id": "C1", "done": True, "evidence": [1, 2]}, {"id": "MU6", "done": False, "evidence": []}],
@@ -628,8 +630,8 @@ def test_reader_first_pass2_multiturn_prefix_and_overflow_fallback(monkeypatch: 
         l4_calls.append(list(messages))
         last_text = messages[-1]["content"]
         chunk = _json.loads(last_text.split("script = ", 1)[1])
-        # Simulate ContextOverflow on first attempt of chunk 3 (len(messages) == 5)
-        if len(messages) == 5 and not overflow_triggered["done"]:
+        # Simulate ContextOverflow on first attempt of chunk 3 (Slot 1 carries <chunk n="2">)
+        if len(messages) == 3 and '<chunk n="2">' in str(messages[1]["content"]) and not overflow_triggered["done"]:
             overflow_triggered["done"] = True
             raise ContextOverflow("context too long", usage={}, cost=0.0)
         payload = {
@@ -637,22 +639,23 @@ def test_reader_first_pass2_multiturn_prefix_and_overflow_fallback(monkeypatch: 
             "characters": {"A": "hero"},
             "translations": [{"id": r["id"], "text": f"V{r['id']}"} for r in chunk],
         }
-        return (payload, _json.dumps(payload, ensure_ascii=False), {"prompt_tokens": 2000, "cache_read_input_tokens": 1500 if len(messages) > 1 else 0}, 0.0)
+        return (payload, _json.dumps(payload, ensure_ascii=False), {"prompt_tokens": 2000, "cache_read_input_tokens": 1500 if len(messages) > 2 else 0}, 0.0)
 
     monkeypatch.setattr(client, "_call_chat_json", fake_chat)
     res = client.run_chapter(items, image_loader=lambda _pi: img)
     assert not res.errors
-    assert len(l4_calls) == 4  # chunk 1, chunk 2 (3 msgs), chunk 3 overflow (5 msgs), chunk 3 fallback (1 msg)
-    assert len(l4_calls[0]) == 1
+    assert len(l4_calls) == 4  # chunk 1, chunk 2 (3-slot), chunk 3 overflow (3-slot), chunk 3 reset (2-slot)
+    assert len(l4_calls[0]) == 2 and l4_calls[0][0]["role"] == "system"
     assert "<rulebook>" in l4_calls[0][0]["content"]
-    # Chunk 2 carries exact [user1, assistant1] prefix for KV-cache hit
+    # Chunk 2 carries exact frozen system + append-only <translated_history>
     assert len(l4_calls[1]) == 3
     assert l4_calls[1][0] == l4_calls[0][0]
-    assert l4_calls[1][1]["role"] == "assistant"
-    # Chunk 3 retried single-turn cleanly with learned setting in chapter_updates
-    assert len(l4_calls[3]) == 1
-    assert 'chapter_updates = ' in l4_calls[3][0]["content"]
-    assert '"setting": "murim"' in l4_calls[3][0]["content"]
+    assert "<translated_history>" in l4_calls[1][1]["content"]
+    # Chunk 3 overflow cleared Slot 1 history, retained frozen system, and injected learned setting
+    assert len(l4_calls[3]) == 2
+    assert l4_calls[3][0] == l4_calls[0][0]
+    assert 'chapter_updates = ' in l4_calls[3][1]["content"]
+    assert '"setting": "murim"' in l4_calls[3][1]["content"]
     assert res.prompt_cache["cached_tokens"] == 1500
     assert all(it.vi_text == f"V{it.seq}" for it in items)
 
@@ -919,8 +922,9 @@ def test_reader_first_chunk2_receives_locked_chapter_updates(monkeypatch: pytest
     chunk2_last_user = str(l4_calls[1][-1]["content"])
     assert "Locked chapter_updates" in chunk2_last_user
     assert "Xuân Hạ Tín" in chunk2_last_user
-    # Prior turns from chunk 1 stay byte-identical in chunk 2 messages prefix.
-    assert l4_calls[1][:len(l4_calls[0])] == l4_calls[0]
+    # Frozen system stays byte-identical; Slot 1 carries append-only <translated_history>.
+    assert l4_calls[1][0] == l4_calls[0][0]
+    assert "<translated_history>" in str(l4_calls[1][1]["content"])
 
 
 def test_pass2_unrepaired_leak_is_dropped_for_rescue(monkeypatch: pytest.MonkeyPatch) -> None:

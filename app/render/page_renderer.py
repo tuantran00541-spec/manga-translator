@@ -1129,9 +1129,21 @@ def render_text_objects(
                             if fb_used:
                                 _restore_scratch(render_base, fb_stats.get("draw_box"), fb_patch.box)
                             c_im, c_mask, c_box = fb_patch.patch_view()
+                            fb_obstacles = (
+                                (placed_mask[c_box[1]:c_box[3], c_box[0]:c_box[2]]
+                                 | protected_mask[c_box[1]:c_box[3], c_box[0]:c_box[2]])
+                                if c_box is not None else None
+                            )
+                            fb_collides = bool(
+                                fb_obstacles is not None
+                                and c_mask is not None
+                                and fb_obstacles.shape == c_mask.shape
+                                and np.any(c_mask & fb_obstacles)
+                            )
                             if (
                                 c_box is not None
                                 and fb_stats.get("visible_glyph") is not False
+                                and not fb_collides
                             ):
                                 _paste_ink(image, c_im, c_mask, c_box)
                                 _invalidate_img_scratch()
@@ -1313,7 +1325,7 @@ def render_text_objects(
                                 if auto_contrast_scope:
                                     median_contrast = _median_render_contrast(image, scandidate, smask, sbox_ink)
                                     low_contrast_painted = median_contrast is not None and median_contrast < 45.0
-                                image.paste(scandidate)
+                                _paste_ink(image, scandidate, smask, sbox_ink)
                                 _invalidate_img_scratch()
                                 placed_boxes.append(sbox_ink)
                                 placed_mask |= smask
@@ -1366,7 +1378,7 @@ def render_text_objects(
                             if auto_contrast_scope:
                                 median_contrast = _median_render_contrast(image, scandidate, smask, sbox_ink)
                                 low_contrast_painted = median_contrast is not None and median_contrast < 45.0
-                            image.paste(scandidate)
+                            _paste_ink(image, scandidate, smask, sbox_ink)
                             _invalidate_img_scratch()
                             placed_boxes.append(sbox_ink)
                             placed_mask |= smask
@@ -1454,10 +1466,9 @@ def render_text_objects(
                 headers={"X-Failed-Object-Id": str(oid)},
             ) from e
 
-    # Try several priority orders without displacing already rendered
-    # objects, bounded by _RETRY_TIME_BUDGET_S (see helpers module).
-    if (not _priority and 2 <= len(text_objects) <= 40
-            and time.monotonic() - started < _RETRY_TIME_BUDGET_S):
+    # Try deterministic priority orders without displacing already rendered
+    # objects (fixed iteration cap, never wall-clock gated so output is reproducible).
+    if not _priority and 2 <= len(text_objects) <= 40:
         new_verdicts = verdicts[verdict_start:]
         failed = {v["id"] for v in new_verdicts if v.get("guard") == "skipped_collision"}
         regions = {obj["id"]: box_bounds(_render_region_for_text_object(obj)) for obj in text_objects if obj.get("id")}
@@ -1479,12 +1490,10 @@ def render_text_objects(
                 single = frozenset((oid,))
                 if single not in priorities:
                     priorities.append(single)
-                if len(priorities) == 4:
+                if len(priorities) == 3:
                     break
             passed = {v["id"] for v in new_verdicts if not v.get("review")}
             for priority in priorities:
-                if time.monotonic() - started > _RETRY_TIME_BUDGET_S:
-                    break
                 alternative = clean.copy()
                 alternate_verdicts = []
                 alternate_count = render_text_objects(

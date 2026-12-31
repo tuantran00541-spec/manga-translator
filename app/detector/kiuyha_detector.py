@@ -1623,6 +1623,100 @@ def _cross_group_nms(boxes: list[BubbleBox]) -> list[BubbleBox]:
     return kept
 
 
+def _core_letter_span(
+    letters: np.ndarray | None,
+    rect: tuple[int, int, int, int],
+    core: tuple[int, int, int, int],
+) -> tuple[float, float, float]:
+    """Return (core_cov, span_w_ratio, span_h_ratio) of ``letters`` inside ``core``."""
+    cx1, cy1, cx2, cy2 = core
+    bw, bh = max(1, cx2 - cx1), max(1, cy2 - cy1)
+    if letters is None or not getattr(letters, "size", 0):
+        return 0.0, 0.0, 0.0
+    rx1, ry1, rx2, ry2 = rect
+    lh, lw = letters.shape[:2]
+    if lw <= 0 or lh <= 0:
+        return 0.0, 0.0, 0.0
+    ix1, iy1 = max(rx1, cx1), max(ry1, cy1)
+    ix2, iy2 = min(rx2, cx2, rx1 + lw), min(ry2, cy2, ry1 + lh)
+    if ix2 <= ix1 or iy2 <= iy1:
+        return 0.0, 0.0, 0.0
+    sub = letters[iy1 - ry1:iy2 - ry1, ix1 - rx1:ix2 - rx1] > 0
+    ys, xs = np.nonzero(sub)
+    if not len(xs):
+        return 0.0, 0.0, 0.0
+    core_cov = float(len(xs)) / float(bw * bh)
+    span_w = float(int(xs.max()) - int(xs.min()) + 1) / float(bw)
+    span_h = float(int(ys.max()) - int(ys.min()) + 1) / float(bh)
+    return core_cov, span_w, span_h
+
+
+def _is_fragment_letters_mask(
+    letters: np.ndarray | None,
+    rect: tuple[int, int, int, int],
+    core: tuple[int, int, int, int],
+) -> bool:
+    """True when CTD only caught a small corner fragment of a mid/large box."""
+    bw, bh = core[2] - core[0], core[3] - core[1]
+    if min(bw, bh) < 40:
+        return False
+    core_cov, span_w, span_h = _core_letter_span(letters, rect, core)
+    if core_cov <= 0.0:
+        return True
+    return core_cov < 0.05 and (span_w < 0.45 or span_h < 0.45)
+
+
+def _is_severe_sfx_fragment(
+    image: np.ndarray,
+    core: tuple[int, int, int, int],
+    rect: tuple[int, int, int, int],
+    mask: np.ndarray,
+    letters: np.ndarray | None,
+) -> bool:
+    """True when after all mask rescues a large box still has only a tiny corner
+    fragment while strong unmasked glyph strokes remain across the core box.
+
+    Deferring here stops LaMa from smearing one corner of a drawn SFX on art
+    and leaving source glyphs behind for render-time symptom guards.
+    """
+    cx1, cy1, cx2, cy2 = core
+    bw, bh = cx2 - cx1, cy2 - cy1
+    if bw < 80 or bh < 80:
+        return False
+    core_cov, span_w, span_h = _core_letter_span(letters, rect, core)
+    if core_cov >= 0.03 or not (span_w < 0.35 and span_h < 0.35):
+        return False
+    h_im, w_im = image.shape[:2]
+    kx1, ky1 = max(0, cx1), max(0, cy1)
+    kx2, ky2 = min(w_im, cx2), min(h_im, cy2)
+    if kx2 - kx1 < 40 or ky2 - ky1 < 40:
+        return False
+    crop = image[ky1:ky2, kx1:kx2]
+    gray = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY) if crop.ndim == 3 else crop
+    edges = cv2.Canny(gray, 70, 170) > 0
+    # Subtract the already-masked region from edge evidence.
+    rx1, ry1, rx2, ry2 = rect
+    mh, mw = mask.shape[:2]
+    covered = np.zeros(gray.shape, dtype=bool)
+    ix1, iy1 = max(kx1, rx1), max(ky1, ry1)
+    ix2, iy2 = min(kx2, rx2, rx1 + mw), min(ky2, ry2, ry1 + mh)
+    if ix2 > ix1 and iy2 > iy1:
+        covered[iy1 - ky1:iy2 - ky1, ix1 - kx1:ix2 - kx1] = (
+            mask[iy1 - ry1:iy2 - ry1, ix1 - rx1:ix2 - rx1] > 0
+        )
+    unmasked_edges = edges & ~covered
+    edge_ratio = float(np.count_nonzero(unmasked_edges)) / float(max(1, gray.size))
+    if edge_ratio < 0.04:
+        return False
+    # Require unmasked edges to span across the box (drawn lettering, not one thin border).
+    ey, ex = np.nonzero(unmasked_edges)
+    if not len(ex):
+        return False
+    e_span_w = float(int(ex.max()) - int(ex.min()) + 1) / float(max(1, gray.shape[1]))
+    e_span_h = float(int(ey.max()) - int(ey.min()) + 1) / float(max(1, gray.shape[0]))
+    return e_span_w >= 0.50 and e_span_h >= 0.50
+
+
 class KiuyhaTextDetector:
     def __init__(
         self,
@@ -3203,23 +3297,45 @@ class KiuyhaTextDetector:
                 float(np.count_nonzero(mask)) / mask.size
                 if mask is not None and mask.size else 0.0
             )
-            if coverage < 0.02 or (mask is not None and mask.size and fills_rectangle(mask)):
-                # Fragment/empty/rect-fill CTD mask: try enhanced letter mask,
-                # then ALWAYS fall through to flat_background_ink if coverage is
-                # still weak or mask fills the full rectangle.
-                enhanced = _enhanced_letter_mask(image, core)
-                if (
-                    enhanced is not None
-                    and enhanced[1] is not None and enhanced[1].size
-                    and enhanced[2] is not None and np.any(enhanced[2])
-                    and not fills_rectangle(enhanced[1])
+            fragment_mask = _is_fragment_letters_mask(letters, (x1, y1, x2, y2), core)
+            if coverage < 0.02 or fragment_mask or (mask is not None and mask.size and fills_rectangle(mask)):
+                # Fragment/empty/rect-fill CTD mask (common on styled/outlined SFX
+                # over art): try enhanced + opponent masks (merging when on the same
+                # rect so multi-stroke SFX recovers full coverage), then fall
+                # through to flat_background_ink if still weak.
+                for cand in (
+                    _enhanced_letter_mask(image, core),
+                    _opponent_letter_mask(image, core, try_rotated=True) if fragment_mask else None,
                 ):
-                    enh_cov = float(np.count_nonzero(enhanced[1])) / max(1, enhanced[1].size)
-                    if enh_cov > coverage or (mask is not None and mask.size and fills_rectangle(mask)):
-                        (x1, y1, x2, y2), mask, letters = enhanced
-                        coverage = enh_cov
+                    if (
+                        cand is None
+                        or cand[1] is None or not cand[1].size
+                        or cand[2] is None or not np.any(cand[2])
+                        or fills_rectangle(cand[1])
+                    ):
+                        continue
+                    crect, cmask, cletters = cand
+                    cand_cov = float(np.count_nonzero(cmask)) / max(1, cmask.size)
+                    if (
+                        mask is not None and mask.size
+                        and not fills_rectangle(mask)
+                        and crect == (x1, y1, x2, y2)
+                    ):
+                        union_mask = ((mask > 0) | (cmask > 0)).astype(np.uint8) * 255
+                        union_letters = (
+                            ((letters > 0) if letters is not None else False) | (cletters > 0)
+                        )
+                        if not fills_rectangle(union_mask):
+                            mask, letters = union_mask, union_letters
+                            coverage = float(np.count_nonzero(mask)) / max(1, mask.size)
+                            chosen_mask_source = "text_segmenter"
+                            continue
+                    if cand_cov > coverage or (mask is not None and mask.size and fills_rectangle(mask)):
+                        (x1, y1, x2, y2), mask, letters = crect, cmask, cletters
+                        coverage = cand_cov
                         chosen_mask_source = "text_segmenter"
-                if coverage < 0.02 or (mask is not None and mask.size and fills_rectangle(mask)):
+                fragment_mask = _is_fragment_letters_mask(letters, (x1, y1, x2, y2), core)
+                if coverage < 0.02 or fragment_mask or (mask is not None and mask.size and fills_rectangle(mask)):
                     crop = image[core[1]:core[3], core[0]:core[2]]
                     ink = flat_background_ink(crop)
                     local = expand_local_ink(ink) if ink is not None else None
@@ -3232,6 +3348,7 @@ class KiuyhaTextDetector:
                         )
                     ):
                         (x1, y1, x2, y2), mask, letters = core, local, ink
+                        coverage = float(np.count_nonzero(mask)) / max(1, mask.size)
                         chosen_mask_source = LOCAL_INK_MASK
             if (
                 mask is not None and mask.size
@@ -3242,10 +3359,17 @@ class KiuyhaTextDetector:
                 cand = expand_local_ink(letters)
                 mask = cand if not fills_rectangle(cand) else (letters.astype(np.uint8) * 255)
                 chosen_mask_source = LOCAL_INK_MASK
+            severe_fragment = (
+                mask is not None and mask.size
+                and letters is not None and letters.any()
+                and not fills_rectangle(mask)
+                and _is_severe_sfx_fragment(image, core, (x1, y1, x2, y2), mask, letters)
+            )
             if (
                 mask is not None and mask.size
                 and letters is not None and letters.any()
                 and not fills_rectangle(mask)
+                and not severe_fragment
             ):
                 seg = _text_box(
                     x1, y1, x2, y2, score,
@@ -3261,7 +3385,8 @@ class KiuyhaTextDetector:
             else:
                 # Explicit deferred proposal, not silence: keep the
                 # piece so the blocker carries geometry + reason
-                # (page_processing flags missing_glyph_mask).
+                # (page_processing flags missing_glyph_mask / fragment_glyph_mask
+                # BEFORE LaMa smears a tiny corner of an uncleaned SFX).
                 results.append([BubbleBox(
                     core[0], core[1], core[2], core[3], score, None,
                     source_model=self.source_model,
@@ -3269,7 +3394,7 @@ class KiuyhaTextDetector:
                     mask_source="kiuyha_fast", safe_to_inpaint=False,
                     ocr_eligible=True, needs_review=True,
                     source_role="text_proposal",
-                    deferred_reason="missing_glyph_mask",
+                    deferred_reason="fragment_glyph_mask" if severe_fragment else "missing_glyph_mask",
                     core=core,
                 )])
 

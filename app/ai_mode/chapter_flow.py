@@ -543,9 +543,11 @@ def glossary_names_from_cast(cast_chars, learned_terms=None) -> list[dict[str, s
         ]
     else:
         items = []
+    from app.series_memory import is_generic_cast_label
+
     for raw_name, raw_note in items:
         src = str(raw_name or "").strip()
-        if not src or src.lower() in seen:
+        if not src or src.lower() in seen or is_generic_cast_label(src):
             continue
         seen.add(src.lower())
         names.append({
@@ -862,10 +864,12 @@ class ChapterFlowMixin:
             dict(a) for a in (settled_mem.get("address") or [])
             if isinstance(a, dict) and a.get("from") and a.get("to")
         ]
-        existing_setting = parse_setting(cur_manifest.get("setting"))
+        existing_setting = parse_setting(cur_manifest.get("setting")) or parse_setting(series.get("setting"))
         from app.translation.genre_menus import parse_genre, select_genre
 
-        manifest_genre = parse_genre(cur_manifest.get("genre"))
+        manifest_genre = parse_genre(cur_manifest.get("genre")) or parse_genre(series.get("genre"))
+        if manifest_genre == "generic-webtoon":
+            manifest_genre = None
         comic_format = str(cur_manifest.get("comic_format") or getattr(self.settings, "comic_format", "manhwa") or "manhwa")
         saved_state = await asyncio.to_thread(load_waterfall_state, self.job.chapter_id)
 
@@ -1053,8 +1057,9 @@ class ChapterFlowMixin:
             latest = load_manifest_raw(self.job.chapter_id)
             if parse_setting(wf_res.setting) and parse_setting(latest.get("setting")) is None:
                 latest["setting"] = parse_setting(wf_res.setting)
-            if parse_genre(latest.get("genre")) is None:
-                latest["genre"] = select_genre(
+            resolved_wf_genre = parse_genre(getattr(wf_res, "genre", ""))
+            if parse_genre(latest.get("genre")) in (None, "generic-webtoon"):
+                latest["genre"] = resolved_wf_genre or select_genre(
                     parse_setting(latest.get("setting")) or existing_setting,
                     manifest_genre,
                     comic_format,

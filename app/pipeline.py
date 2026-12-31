@@ -434,7 +434,14 @@ class ChapterPipeline(PageProcessingMixin, PipelineEditingMixin):
         core = getattr(box, "core", None)
         if core is not None:
             core = (core[0], core[1] + offset_y, core[2], core[3] + offset_y)
+        obb = getattr(box, "obb", None)
+        shifted_obb = (
+            [[int(pt[0]), int(pt[1]) + offset_y] for pt in obb]
+            if isinstance(obb, (list, tuple)) and len(obb) == 4
+            else obb
+        )
         return replace(box, y1=box.y1 + offset_y, y2=box.y2 + offset_y, core=core,
+                       obb=shifted_obb,
                        bubble_mask=shift_bubble_mask(getattr(box, "bubble_mask", None), 0, offset_y))
 
     def _shared_seam_detections(
@@ -509,6 +516,10 @@ class ChapterPipeline(PageProcessingMixin, PipelineEditingMixin):
                     target_page["boxes"] = committed_boxes
                     if page_data.get("balloons") or not target_page.get("balloons"):
                         target_page["balloons"] = page_data.get("balloons", [])
+                    if page_data.get("preserve_regions") is not None:
+                        # Persist ink_mask attached during clean so render/verify
+                        # and re-edits never regress to full-rect preserve restores.
+                        target_page["preserve_regions"] = list(page_data["preserve_regions"])
                     target_page["detection_state"] = page_data.get(
                         "detection_state", "verified"
                     )
@@ -682,6 +693,7 @@ class ChapterPipeline(PageProcessingMixin, PipelineEditingMixin):
         progress_callback: Callable[[int], None] | None = None,
         screen=None,
         cancel_check=None,
+        pass15_save_filter=None,
     ) -> dict:
         run_started_at = time.perf_counter()
         processed_dir = PROCESSED_DIR / chapter_id
@@ -791,6 +803,8 @@ class ChapterPipeline(PageProcessingMixin, PipelineEditingMixin):
             kwargs["pipeline_profile"] = profile
             if chapter_hybrid_batch:
                 kwargs["defer_chapter_ai"] = True
+            if pass15_save_filter is not None:
+                kwargs["pass15_save_filter"] = pass15_save_filter
             return (
                 idx,
                 self._process_page(
@@ -1093,11 +1107,13 @@ class ChapterPipeline(PageProcessingMixin, PipelineEditingMixin):
                             api_applied += 1
                             continue
                     if not item.get("already_local"):
+                        fb_kw = dict(item.get("fallback_kwargs") or {})
                         clean_image = self.inpainter._smart_paint_region(
                             clean_image,
                             item["local_mask"],
                             item["crop_box"],
                             hole=item.get("hole"),
+                            **fb_kw,
                         )
                 logger.info(
                     "Chapter {} page {} Hybrid AI batch: {} candidates -> {} applied, {} fallback",

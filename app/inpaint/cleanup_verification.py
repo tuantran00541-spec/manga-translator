@@ -93,16 +93,10 @@ def retained_source_ink_stats(
         fg = interior_crop & (np.abs(raw_gray.astype(np.int16) - raw_bg) >= 24)
     else:
         fg = _foreground_ink(raw_gray) > 0
-    for region in preserve_regions or ():
-        if not isinstance(region, dict):
-            continue
-        try:
-            a, b = max(x1, int(region["x1"])), max(y1, int(region["y1"]))
-            c, d = min(x2, int(region["x2"])), min(y2, int(region["y2"]))
-        except (KeyError, TypeError, ValueError):
-            continue
-        if c > a and d > b:
-            fg[b - y1:d - y1, a - x1:c - x1] = False
+    if preserve_regions:
+        from app.preserve_ink import clear_preserve_from_mask
+
+        clear_preserve_from_mask(fg, x1, y1, preserve_regions)
 
     rs_stats = _inpaint_rs.cleanup_retained_stats_rs(before, after, fg)
     if rs_stats is not None:
@@ -251,16 +245,10 @@ def residual_ink_mask(
             else:
                 fg_raw[bright_core] = False
 
-    for region in preserve_regions or ():
-        if not isinstance(region, dict):
-            continue
-        try:
-            a, b = max(x1, int(region["x1"])), max(y1, int(region["y1"]))
-            c, d = min(x2, int(region["x2"])), min(y2, int(region["y2"]))
-        except (KeyError, TypeError, ValueError):
-            continue
-        if c > a and d > b:
-            fg_raw[b - y1:d - y1, a - x1:c - x1] = False
+    if preserve_regions:
+        from app.preserve_ink import clear_preserve_from_mask
+
+        clear_preserve_from_mask(fg_raw, x1, y1, preserve_regions)
     ink_count = int(np.count_nonzero(fg_raw))
     if ink_count <= 0:
         return None

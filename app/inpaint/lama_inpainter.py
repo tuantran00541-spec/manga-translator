@@ -1022,6 +1022,15 @@ class Inpainter(LamaSessionRecoveryMixin):
                 cur_crop = result[cy1:cy2, cx1:cx2]
                 score = region_complexity_score(cur_crop, local_mask)
                 if is_complex_for_ai(cur_crop, local_mask):
+                    fb_kw: dict = {"cluster": cluster}
+                    if fill_flat_bubbles:
+                        fb_kw["fill_flat_bubbles"] = True
+                    if reconstruct_broken_rims:
+                        fb_kw["reconstruct_broken_rims"] = True
+                    if prioritize_screentone:
+                        fb_kw["prioritize_screentone"] = True
+                    if dm10g_dilation is not None:
+                        fb_kw["dm10g_dilation"] = dm10g_dilation
                     ai_candidates.append({
                         "score": score,
                         "crop_box": crop_box,
@@ -1029,6 +1038,7 @@ class Inpainter(LamaSessionRecoveryMixin):
                         "hole": hole,
                         "crop": cur_crop.copy(),
                         "already_local": False,
+                        "fallback_kwargs": fb_kw,
                     })
                     continue
 
@@ -1074,7 +1084,7 @@ class Inpainter(LamaSessionRecoveryMixin):
         if ai_candidates:
             if deferred_ai_items is not None:
                 deferred_ai_items.extend(ai_candidates)
-                return result
+                return self._restore_protected_regions(result, image, protected_regions)
 
             ai_candidates.sort(key=lambda item: item["score"], reverse=True)
             pack_atlas = bool(api_cfg.get("pack_atlas", True))
@@ -1128,11 +1138,13 @@ class Inpainter(LamaSessionRecoveryMixin):
                         applied_count += 1
                         continue
                 if not item.get("already_local"):
+                    fb_kw = dict(item.get("fallback_kwargs") or {})
                     result = self._smart_paint_region(
                         result,
                         item["local_mask"],
                         item["crop_box"],
                         hole=item["hole"],
+                        **fb_kw,
                     )
             logger.info(
                 "Hybrid AI inpaint (page): {} candidates -> {} applied, {} fallback (rescue_only={}, max_calls={})",
@@ -1604,8 +1616,14 @@ class Inpainter(LamaSessionRecoveryMixin):
                     return out_img
 
         self._metric_add("lama_regions")
+        dm10g_protect = None
+        if cluster and bubble_rim_guard_enabled(True):
+            dm10g_protect = bubble_border_protect_mask(
+                crop.shape[:2], [_local_box(b, cx1, cy1) for b in cluster], crop
+            )
         out = self._lama_fill(
-            image, crop, local_mask, crop_box, feather=feather, hole=hole, dm10g_dilation=dm10g_dilation
+            image, crop, local_mask, crop_box, feather=feather, hole=hole,
+            dm10g_dilation=dm10g_dilation, protect_mask=dm10g_protect,
         )
         if reconstruct_broken_rims and flat_filled and cluster and orig_crop_for_rim is not None and orig_mask_for_rim is not None:
             self._reconstruct_broken_bubble_rims(
@@ -1619,7 +1637,8 @@ class Inpainter(LamaSessionRecoveryMixin):
 
     def _lama_fill(self, image: np.ndarray, crop: np.ndarray, local_mask: np.ndarray, crop_box: tuple,
                    feather: bool = False, hole: np.ndarray | None = None,
-                   dm10g_dilation: bool | None = None) -> np.ndarray:
+                   dm10g_dilation: bool | None = None,
+                   protect_mask: np.ndarray | None = None) -> np.ndarray:
         write_mask = local_mask
         model_mask = local_mask
         crop_gray = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY) if crop.ndim == 3 else crop
@@ -1654,6 +1673,11 @@ class Inpainter(LamaSessionRecoveryMixin):
                     radius = 2
                 kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (radius * 2 + 1, radius * 2 + 1))
                 model_mask = cv2.dilate(local_mask, kernel, iterations=1)
+                if protect_mask is not None and protect_mask.shape == model_mask.shape:
+                    # Keep DM10G model dilation from blinding LaMa to protected bubble rims.
+                    model_mask = np.where(
+                        (protect_mask > 0) & (write_mask <= 127), np.uint8(0), model_mask
+                    )
             else:
                 # Legacy tight dilation (rollback path): build_mask already applies 7x7-9x9
                 # dilation; keep extra model_mask dilation tight (1-2px on textured art,
