@@ -867,8 +867,12 @@ def render_text_in_box(
     if not glyph.any():
         raise MinimumReadableLayoutError("minimum readable layout: no drawable glyphs")
     if frame_anchored:
-        # The anchored block may overflow its frame and, when larger than the page, the page itself.
+        # Anchored text may slightly overhang a tight source rect, but MUST
+        # still respect verified bubble interiors and reserved_boxes so it
+        # never paints across spiky walls (p008/p024) or over neighbor text (p032).
         inside = np.ones(glyph.shape, dtype=bool)
+        if verified_balloon and _mask is not None and _mask.get("kind") == "bubble":
+            inside &= _interior(footprint_box, _mask, False).astype(bool)
     else:
         inside = np.zeros(glyph.shape, dtype=bool)
         left, top, right, bottom = max(x1, fx0), max(y1, fy0), min(x2, fx1), min(y2, fy1)
@@ -893,12 +897,11 @@ def render_text_in_box(
         if ax0 < ax1 and ay0 < ay1:
             clipped[ay0-fy0:ay1-fy0, ax0-fx0:ax1-fx0] = surface[ay0-sy0:ay1-sy0, ax0-sx0:ax1-sx0]
         inside &= clipped
-    if not frame_anchored:
-        for bx1, by1, bx2, by2 in reserved_boxes:
-            a, b = max(0, bx1-fx0), min(fx1-fx0, bx2-fx0)
-            c, d = max(0, by1-fy0), min(fy1-fy0, by2-fy0)
-            if a < b and c < d:
-                inside[c:d, a:b] = False
+    for bx1, by1, bx2, by2 in reserved_boxes:
+        a, b = max(0, bx1-fx0), min(fx1-fx0, bx2-fx0)
+        c, d = max(0, by1-fy0), min(fy1-fy0, by2-fy0)
+        if a < b and c < d:
+            inside[c:d, a:b] = False
     if not allow_below_readable_fallback and np.any(glyph & ~inside):
         raise MinimumReadableLayoutError("minimum readable layout: raster glyph outside safe frame")
     if profile_glow_radius:

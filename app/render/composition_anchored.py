@@ -133,10 +133,11 @@ def _compose_anchored(image, text, frame, font_path, *, preferred, floor, stroke
 
     ax_lim, ay_lim = ((float(anchor_center[0]), float(anchor_center[1]))
                       if anchor_center is not None else ((x1 + x2) / 2.0, (y1 + y2) / 2.0))
-    fit_w = 2.0 * min(ax_lim - x1, x2 - ax_lim)
-    fit_h = 2.0 * min(ay_lim - y1, y2 - ay_lim)
-    fit_w = fit_w if fit_w > 0 else max(1, x2 - x1)
-    fit_h = fit_h if fit_h > 0 else max(1, y2 - y1)
+    # Use the full interior frame width/height instead of collapsing to
+    # 2 * min(anchor - nearest_edge), which discarded half the bubble whenever
+    # the source ink cluster or +40px display pad was slightly off-center (p024).
+    fit_w = max(1.0, float(x2 - x1))
+    fit_h = max(1.0, float(y2 - y1))
 
     safe = None
     centroid = None
@@ -239,10 +240,11 @@ def _compose_anchored(image, text, frame, font_path, *, preferred, floor, stroke
                     break
             size, rows = best_size, best_rows
         else:
-            # If a single unbreakable token (e.g. elongated scream "GÀOOOO...")
-            # overflows fit_w horizontally even at floor_size, return None so
-            # text_renderer falls back to upright character-level wrapping.
-            if f_max_x - f_min_x > fit_w:
+            # If a single unbreakable token overflows fit_w horizontally, OR if
+            # a verified bubble/spiky mask rejects the floor layout (e.g. wide
+            # single-line floor overflowing spiky walls like p008/p024), return
+            # None so text_renderer falls back to interior-aware multi-line fitting.
+            if f_max_x - f_min_x > fit_w or safe is not None:
                 return None
             size, rows = floor_size, floor_rows
             placed = None

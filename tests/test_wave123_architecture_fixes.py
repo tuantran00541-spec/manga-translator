@@ -35,9 +35,8 @@ def test_genre_menu_tick_false_strips_checkboxes_and_murim_schema_is_consistent(
     assert "ta/ngươi" in murim_schema
     assert "never nested inside menu" not in murim_schema
 
-    # Pass 1.5 must align with Pass 1/2: SFX is saved for cleaning/translation.
-    assert "Do NOT save:\n- SFX" not in pass15_save.PROMPT
-    assert "drawn sound-effect lettering (SFX)" in pass15_save.PROMPT
+    # Pass 1.5 policy (user-locked): SFX is NOT saved for cleaning/translation.
+    assert "Do NOT save:\n- Drawn sound-effect lettering (SFX)" in pass15_save.PROMPT
 
 
 def test_series_memory_filters_generic_labels_locks_genre_and_blocks_notes_loop(

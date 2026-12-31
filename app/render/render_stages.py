@@ -353,7 +353,8 @@ def check_uncleaned_source_box(
         for sid in src_ids
     )
     is_sfx_role = role_key == "sfx"
-    if not (has_deferred_box or is_sfx_role):
+    is_ui_role = role_key in ("system_ui", "ui")
+    if not (has_deferred_box or is_sfx_role or is_ui_role):
         return False
     raw_src = source_image_loader()
     if raw_src is None or raw_src.size != clean.size:
