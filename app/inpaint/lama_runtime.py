@@ -378,6 +378,7 @@ class LamaRuntimeMixin:
             session, self.lama_model_path, expected_dynamic=False
         )
 
+    @staticmethod
     def _resize_mask_preserve_support(
         mask: np.ndarray,
         width: int,

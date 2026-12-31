@@ -31,11 +31,24 @@ class AIModeFinishMixin:
 
         # I-J1: finish is forbidden while any page is stale
         # (clean_revision > render_revision / rendered=false / stale signature)
-        # or carries a fit blocker. Stale pages get one re-render round.
+        # or carries a fit blocker. Stale pages get one re-render round —
+        # skipping pages not yet cleaned or global-seam groups already blocked.
+        _seam_blocked = False
+
         def _rerender_stale(page_index: int) -> None:
+            nonlocal _seam_blocked
+            if _seam_blocked:
+                return
             manifest = _j("load_manifest_raw", load_manifest_raw)(chapter_id)
             page = manifest["pages"][page_index]
-            render_page(_render_request_from_page(chapter_id, page_index, page))
+            if page.get("process_required") or not page.get("clean"):
+                return
+            try:
+                render_page(_render_request_from_page(chapter_id, page_index, page))
+            except Exception as exc:
+                if "Global seam render" in str(exc) or "before processing" in str(exc):
+                    _seam_blocked = True
+                raise
 
         def _rendered_current_in(cur_manifest: dict):
             _b, _f = _signature_context(cur_manifest)
