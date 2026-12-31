@@ -140,8 +140,18 @@ class AIModeRenderingMixin(RenderCheckpointMixin, AIModeFinishMixin):
                         # global_seam group, not only rep_index (members[0]).
                         for m in members:
                             if m != rep_index:
+                                self._progress(
+                                    min(done, total),
+                                    total,
+                                    f"Đang kiểm tra & làm sạch bổ sung lát {m + 1}/{total}...",
+                                )
                                 await asyncio.to_thread(self._ensure_objects, m)
                                 await asyncio.to_thread(self._recover_uncleaned_translated_regions, m)
+                        self._progress(
+                            min(done, total),
+                            total,
+                            f"Đang render lát {rep_index + 1}/{total}...",
+                        )
                         await self._render_one(rep_index)
             except (asyncio.CancelledError,):
                 raise

@@ -266,6 +266,30 @@ def setting_drift_acceptable(state: dict[str, Any], existing_setting: str | None
     return cur == prior_input or (bool(emitted) and cur == emitted)
 
 
+def genre_drift_acceptable(state: dict[str, Any], genre: str | None) -> bool:
+    """True when the current genre matches the checkpoint's input or self-inferred genre.
+
+    Like setting drift, chapter_flow persists Pass 2's inferred genre into
+    manifest["genre"]; resuming after a clean/render crash must not discard
+    Pass 1/2 checkpoints just because the chapter wrote its own genre.
+    An explicit different user genre still invalidates.
+    """
+    if not isinstance(state, dict):
+        return True
+    cur = str(genre or "").strip().lower()
+    if cur == "generic-webtoon":
+        cur = ""
+    prior_input = str(state.get("input_genre") or "").strip().lower()
+    if prior_input == "generic-webtoon":
+        prior_input = ""
+    emitted = str(state.get("pass2_genre") or "").strip().lower()
+    if emitted == "generic-webtoon":
+        emitted = ""
+    if not cur:
+        return True
+    return cur == prior_input or (bool(emitted) and cur == emitted)
+
+
 
 class _StageCacheMonitor:
     """Detects whether the active provider honours prefix KV-cache for a stage.
@@ -324,6 +348,7 @@ def checkpoint_discard_reason(
     pass2_route_ok: bool,
     base_ok: bool,
     setting_ok: bool,
+    genre_ok: bool = True,
 ) -> dict[str, Any] | None:
     """Why saved Pass 1 rows are about to be thrown away, or None if kept.
 
@@ -351,6 +376,7 @@ def checkpoint_discard_reason(
         "pass2_route_ok": bool(pass2_route_ok),
         "base_ok": bool(base_ok),
         "setting_ok": bool(setting_ok),
+        "genre_ok": bool(genre_ok),
         "completed": bool(
             isinstance(checkpoint_state, dict)
             and checkpoint_state.get("completed")

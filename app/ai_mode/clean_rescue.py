@@ -11,6 +11,7 @@ from pathlib import Path
 from app.ai_mode.job_compat import _j
 from app.manifest_utils import (
     get_manifest_lock,
+    get_page_lock,
     load_manifest_raw,
     save_manifest_raw,
 )
@@ -177,12 +178,12 @@ def recover_uncleaned_translated_regions(self, page_index: int) -> None:
     page["rescue_clean_digest"] = after_digest
     try:
         import app.manifest_utils as _mu
-        from app.locks import get_page_lock
 
+        page_lock_fn = _mu.get_page_lock if _mu.get_page_lock is not get_page_lock else _j("get_page_lock", get_page_lock)
         lock_fn = _mu.get_manifest_lock if _mu.get_manifest_lock is not get_manifest_lock else _j("get_manifest_lock", get_manifest_lock)
         load_fn = _mu.load_manifest_raw if _mu.load_manifest_raw is not load_manifest_raw else _j("load_manifest_raw", load_manifest_raw)
         save_fn = _mu.save_manifest_raw if _mu.save_manifest_raw is not save_manifest_raw else _j("save_manifest_raw", save_manifest_raw)
-        with get_page_lock(chapter_id, page_index), lock_fn(chapter_id):
+        with page_lock_fn(chapter_id, page_index), lock_fn(chapter_id):
             cur = load_fn(chapter_id)
             cur_page = (cur.get("pages") or [])[page_index]
             cur_clean = read_image(clean_path)

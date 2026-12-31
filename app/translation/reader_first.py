@@ -62,6 +62,7 @@ from app.translation.prompt_cache import (
     extract_cache_counts,
     prompt_cache_report_from_stage_usages,
 )
+from app.translation.prompts import shared_rulebook
 from app.translation.session_cache import (
     NO_CACHE_MISS_STREAK,
     LLMTransport,
@@ -69,6 +70,7 @@ from app.translation.session_cache import (
     checkpoint_discard_reason,
     compute_base_content_fingerprint,
     compute_waterfall_fingerprint,
+    genre_drift_acceptable,
     route_content_fingerprint,
     setting_drift_acceptable,
 )
@@ -240,6 +242,11 @@ class ReaderFirstClient(Pass1Mixin, Pass2Mixin, LLMTransport):
             "session_mode": self.session_mode,
             "rulebook_include_ingest_rules": False,
         }
+        fp_common_p1 = {
+            "comic_format": comic_format,
+            "session_mode": self.session_mode,
+            "rulebook_include_ingest_rules": False,
+        }
         fp = compute_waterfall_fingerprint(
             items=items,
             provider_id=vision_route.provider_id,
@@ -255,14 +262,14 @@ class ReaderFirstClient(Pass1Mixin, Pass2Mixin, LLMTransport):
             **fp_common,
         )
         # Per-pass fingerprints: Pass 1 cache validity follows the vision
-        # lane, Pass 2 follows the text lane, and the route-less base
-        # fingerprint proves the checkpoint belongs to this content at all.
-        # Legacy single-route checkpoints carry only content_fingerprint,
-        # which equals the pass fingerprint of whichever lane still matches.
+        # lane (independent of genre, which Pass 1 never sees and Pass 2
+        # writes into manifest["genre"]), Pass 2 follows the text lane,
+        # and the route-less base fingerprint proves the checkpoint belongs
+        # to this chapter content regardless of self-inferred genre/setting.
         pass1_fp = route_content_fingerprint(
             items=items, route=vision_route, target_lang=self.target_lang,
             story_notes=story_notes, image_digests=image_digests,
-            extra_prompts=rf_pass1_prompts, **fp_common,
+            extra_prompts=rf_pass1_prompts, **fp_common_p1,
         )
         pass2_fp = route_content_fingerprint(
             items=items, route=text_route, target_lang=self.target_lang,
@@ -273,7 +280,7 @@ class ReaderFirstClient(Pass1Mixin, Pass2Mixin, LLMTransport):
         base_fp = compute_base_content_fingerprint(
             items=items, target_lang=self.target_lang, story_notes=story_notes,
             image_digests=image_digests,
-            extra_prompts=rf_pass1_prompts + rf_pass2_prompts, **fp_common,
+            extra_prompts=rf_pass1_prompts, **fp_common_p1,
         )
         legacy_content_fp = (
             str(checkpoint_state.get("content_fingerprint") or "")
@@ -302,19 +309,20 @@ class ReaderFirstClient(Pass1Mixin, Pass2Mixin, LLMTransport):
             )
         )
         # Accept the checkpoint when the full fingerprint matches, or when
-        # only setting/series drifted (this chapter's own translate phase
-        # writes the inferred setting to the manifest and finish learns
-        # series memory; neither may invalidate Pass 1 reads or finished
-        # Pass 2 translations after a render-stage crash).  A lane swap is
-        # not drift: the base fingerprint still matches, and each pass keeps
-        # exactly the cache its own lane fingerprint validates.
+        # only setting/genre/series drifted (this chapter's own translate
+        # phase writes inferred setting and genre to the manifest and finish
+        # learns series memory; neither may invalidate Pass 1 reads or
+        # finished Pass 2 translations after a clean/review/render crash).
+        # Also allow reusing a completed translate checkpoint when the job
+        # itself resumed mid-pipeline (clean/render crash).
         setting_ok = setting_drift_acceptable(checkpoint_state, existing_setting)
+        genre_ok = genre_drift_acceptable(checkpoint_state, genre)
         state_fresh = full_fp_match or (
             isinstance(checkpoint_state, dict)
             and checkpoint_state.get("version") == WATERFALL_CHECKPOINT_VERSION
-            and not checkpoint_state.get("completed")
             and base_ok
             and setting_ok
+            and genre_ok
         )
         discard = checkpoint_discard_reason(
             checkpoint_state,
@@ -324,6 +332,7 @@ class ReaderFirstClient(Pass1Mixin, Pass2Mixin, LLMTransport):
             pass2_route_ok=pass2_route_ok,
             base_ok=base_ok,
             setting_ok=setting_ok,
+            genre_ok=genre_ok,
         )
         if discard is not None:
             logger.warning(
@@ -353,6 +362,7 @@ class ReaderFirstClient(Pass1Mixin, Pass2Mixin, LLMTransport):
         state["pass1_fingerprint"] = pass1_fp
         state["pass2_fingerprint"] = pass2_fp
         state.setdefault("input_setting", existing_setting)
+        state.setdefault("input_genre", str(genre or "").strip())
 
         pass1_by_seq: dict[int, dict[str, Any]] = {}
         # Pass 1 / Pass 2 cache is measured separately: Pass 1 sheets have
