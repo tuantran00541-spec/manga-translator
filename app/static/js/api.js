@@ -218,9 +218,9 @@ async function loadRecentChapters() {
 
       const meta = document.createElement("span");
       meta.className = "recent-meta";
-      meta.appendChild(
-        document.createTextNode(`${Number(ch?.total_pages) || 0} trang · `),
-      );
+      const pageCount = Number(ch?.total_pages) || 0;
+      const pagesLabel = window.t ? window.t(`${pageCount} trang`) : `${pageCount} trang`;
+      appendText(meta, "span", "recent-pages", pagesLabel);
       const rawStage = String(ch?.workflow?.stage || "");
       appendText(
         meta,

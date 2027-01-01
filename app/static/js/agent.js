@@ -2297,7 +2297,8 @@
       iconWrap.append(svg("svg", { viewBox: "0 0 24 24", "aria-hidden": "true" }, item.icon.map((d) => svg("path", { d }))));
       const copy = el("span", "agent-starter-copy");
       const headRow = el("span", "agent-starter-head");
-      headRow.append(el("span", "agent-starter-title", item.title), el("span", "agent-starter-tag", item.tag));
+      headRow.append(el("span", "agent-starter-title", item.title));
+      if (item.tag) headRow.append(el("span", "agent-starter-tag", item.tag));
       copy.append(headRow, el("span", "agent-starter-desc", item.desc));
       card.append(iconWrap, copy);
       starters.append(card);

@@ -77,6 +77,14 @@
   --elev-1: 0 1px 2px rgba(0, 0, 0, 0.06), 0 1px 3px rgba(0, 0, 0, 0.05);
   --elev-2: 0 4px 12px rgba(0, 0, 0, 0.09), 0 2px 4px rgba(0, 0, 0, 0.05);
   --elev-3: 0 12px 32px rgba(0, 0, 0, 0.14), 0 4px 8px rgba(0, 0, 0, 0.07);
+  --btn-sheen: inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  --panel-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 8px 24px -14px rgba(0, 0, 0, 0.1);
+  --surface-btn: #ffffff;
+  --surface-btn-hover: #f4f4f6;
+  --surface-segment-track: #f1f1f3;
+  --surface-segment-active: #ffffff;
+  --surface-card-selected: #eff6ff;
+  --border-card-selected: #2563eb;
   --shadow-quiet: var(--elev-1);
   --shadow-lift: var(--elev-2);
   --shadow-subtle: var(--elev-1);
@@ -152,16 +160,16 @@ body:not([data-app-stage="landing"]) {
 }
 
 :root[data-resolved-theme="dark"] {
-  --surface-app: color-mix(in srgb, #000000 91%, #ffffff);
-  --surface-canvas: color-mix(in srgb, #000000 91%, #ffffff);
-  --surface-panel: color-mix(in srgb, #000000 87%, #ffffff);
-  --surface-raised: color-mix(in srgb, #000000 82%, #ffffff);
-  --surface-hover: color-mix(in srgb, #000000 77%, #ffffff);
-  --surface-overlay: rgba(0, 0, 0, 0.6);
-  --surface-input: color-mix(in srgb, #000000 85%, #ffffff);
-  --surface-canvas-deep: color-mix(in srgb, #000000 94%, #ffffff);
-  --surface-media: #0a0a0a;
-  --surface-popover: rgba(46, 46, 46, 0.94);
+  --surface-app: #09090b;
+  --surface-canvas: #09090b;
+  --surface-panel: #111114;
+  --surface-raised: #18181c;
+  --surface-hover: #222228;
+  --surface-overlay: rgba(0, 0, 0, 0.68);
+  --surface-input: #0d0d10;
+  --surface-canvas-deep: #060608;
+  --surface-media: #0a0a0c;
+  --surface-popover: rgba(24, 24, 28, 0.96);
   --overlay-03: rgba(255, 255, 255, 0.03);
   --overlay-05: rgba(255, 255, 255, 0.05);
   --overlay-06: rgba(255, 255, 255, 0.06);
@@ -183,17 +191,17 @@ body:not([data-app-stage="landing"]) {
   --text-on-media: #fafafa;
   --text-on-media-muted: color-mix(in srgb, #ffffff 68%, transparent);
   --border-on-media: color-mix(in srgb, #ffffff 16%, transparent);
-  --border-subtle: color-mix(in srgb, #ffffff 11%, transparent);
-  --border-strong: color-mix(in srgb, #ffffff 20%, transparent);
-  --text-primary: #ffffff;
-  --text-secondary: color-mix(in srgb, #ffffff 80%, transparent);
-  --text-muted: color-mix(in srgb, #ffffff 68%, transparent);
-  --text-disabled: color-mix(in srgb, #ffffff 42%, transparent);
-  --accent: #ffffff;
-  --accent-hover: color-mix(in srgb, #ffffff 88%, #000000);
-  --accent-pressed: color-mix(in srgb, #ffffff 80%, #000000);
-  --accent-contrast: #000000;
-  --accent-soft: color-mix(in srgb, #ffffff 9%, transparent);
+  --border-subtle: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.16);
+  --text-primary: #f4f4f5;
+  --text-secondary: #a1a1aa;
+  --text-muted: #71717a;
+  --text-disabled: rgba(255, 255, 255, 0.34);
+  --accent: #fafafa;
+  --accent-hover: #e4e4e7;
+  --accent-pressed: #d4d4d8;
+  --accent-contrast: #09090b;
+  --accent-soft: rgba(255, 255, 255, 0.08);
   --success: #22c55e;
   --success-soft: rgba(34, 197, 94, 0.14);
   --on-success: #052e16;
@@ -220,9 +228,17 @@ body:not([data-app-stage="landing"]) {
   --format-manga: #c084fc;
   --format-manga-bg: #271733;
   --selection: rgba(59, 130, 246, .28);
-  --elev-1: 0 1px 2px rgba(0, 0, 0, 0.4);
-  --elev-2: 0 4px 12px rgba(0, 0, 0, 0.45), 0 2px 4px rgba(0, 0, 0, 0.35);
-  --elev-3: 0 12px 32px rgba(0, 0, 0, 0.55), 0 4px 8px rgba(0, 0, 0, 0.4);
+  --elev-1: 0 1px 2px rgba(0, 0, 0, 0.45);
+  --elev-2: 0 6px 16px rgba(0, 0, 0, 0.52), 0 2px 4px rgba(0, 0, 0, 0.38);
+  --elev-3: 0 14px 36px rgba(0, 0, 0, 0.62), 0 4px 10px rgba(0, 0, 0, 0.45);
+  --btn-sheen: inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  --panel-shadow: 0 1px 2px rgba(0, 0, 0, 0.45), 0 10px 28px -14px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  --surface-btn: #18181c;
+  --surface-btn-hover: #222228;
+  --surface-segment-track: #0c0c0f;
+  --surface-segment-active: #1e1e24;
+  --surface-card-selected: #171821;
+  --border-card-selected: rgba(255, 255, 255, 0.36);
 }
 
 @media (max-width: 1000px) {

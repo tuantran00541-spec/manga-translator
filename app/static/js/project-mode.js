@@ -41,12 +41,12 @@
         <input name="url" type="url" placeholder="Dán URL chương…" aria-label="URL chương">
         <button class="ui-btn ui-btn-compact" type="submit">Thêm chương</button>
         <button class="ui-btn ui-btn-compact ui-btn-primary project-run" type="button">Chạy nối tiếp</button>
-        <button class="ui-btn ui-btn-compact project-stop" type="button">Dừng chạy</button>
-        <button class="ui-btn ui-btn-compact project-delete" type="button">Xoá project</button>
+        <button class="ui-btn ui-btn-compact ui-btn-ghost project-stop" type="button">Dừng chạy</button>
+        <button class="ui-btn ui-btn-compact ui-btn-danger project-delete" type="button">Xoá project</button>
       </form>
       <details class="project-memory-editor">
         <summary>Bộ nhớ bộ truyện (tính theo project)</summary>
-        <textarea class="project-memory-text" rows="4" maxlength="20000" data-no-i18n placeholder="Mỗi dòng một mục: Tên gốc = Tên dịch · term: Thuật ngữ = Bản dịch · A -> B: tôi / cậu"></textarea>
+        <textarea class="project-memory-text" aria-label="Bộ nhớ bộ truyện" rows="4" maxlength="20000" placeholder="Mỗi dòng một mục: Tên gốc = Tên dịch · term: Thuật ngữ = Bản dịch · A -> B: tôi / cậu"></textarea>
         <button class="ui-btn ui-btn-compact project-memory-save" type="button">Lưu bộ nhớ</button>
       </details>
       <details class="project-memory-chapter">
@@ -56,12 +56,34 @@
     </article>`;
   }
 
+  const createDrawer = document.getElementById("project-create-drawer");
+  const createToggle = document.getElementById("project-create-toggle");
+  function setCreateOpen(open) {
+    if (!createDrawer) return;
+    const isOpen = Boolean(open);
+    createDrawer.open = isOpen;
+    if (createToggle) {
+      createToggle.setAttribute("aria-expanded", String(isOpen));
+      createToggle.classList.toggle("ui-btn-primary", !isOpen);
+      createToggle.classList.toggle("ui-btn-secondary", isOpen);
+      createToggle.textContent = isOpen ? "Đóng" : "+ Tạo project";
+      window.applyI18n?.(createToggle);
+    }
+  }
+  if (createToggle && createDrawer) {
+    createToggle.addEventListener("click", () => {
+      setCreateOpen(!createDrawer.open);
+      if (createDrawer.open) document.getElementById("project-name")?.focus();
+    });
+  }
+
   async function load() {
     try {
       const { projects } = await api("/api/project_mode/projects");
       listEl.innerHTML = projects.length
         ? projects.map(projectCard).join("")
-        : '<p class="project-muted">Chưa có project nào. Tạo project đầu tiên ở trên.</p>';
+        : '<p class="project-muted">Chưa có project nào. Bấm "+ Tạo project" để bắt đầu.</p>';
+      if (projects.length === 0) setCreateOpen(true);
       statusEl.textContent = "";
     } catch (err) {
       statusEl.textContent = `Không tải được project: ${err.message}`;
@@ -84,6 +106,7 @@
         }),
       });
       form.reset();
+      setCreateOpen(false);
       await load();
     } catch (err) {
       statusEl.textContent = `Không tạo được project: ${err.message}`;
