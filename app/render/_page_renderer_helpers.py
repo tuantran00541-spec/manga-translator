@@ -2,28 +2,16 @@
 from __future__ import annotations
 
 import re
-import sys as _sys
 from pathlib import Path
 
 import numpy as np
-from fastapi import HTTPException
 from PIL import Image
 
-from app.logging_config import logger
 from app.ocr.visual_metadata import has_manual_color_profile, has_raw_color_profile
 from app.region_policy import page_preserve_regions
-from app.render.font_metrics import MinimumReadableLayoutError
-from app.render.placement import detector_position, ink_window, source_ink_bounds
-from app.render.text_renderer import render_text_in_box
 from app.schemas import RenderRequest
-from app.translation.vision import collapse_repeated_lines
 
 LETTER_MARGIN = 0.15
-
-
-def _get_render_text_in_box():
-    mod = _sys.modules.get("app.render.page_renderer")
-    return getattr(mod, "render_text_in_box", render_text_in_box) if mod is not None else render_text_in_box
 
 
 def style_get(d: dict, idx: int, default=None):
@@ -207,142 +195,77 @@ def render_boxes_legacy(
     source_image_loader=None,
     verdicts=None,
 ) -> int:
-    rendered_count = 0
-    protected = tuple(_protected_boxes(page_preserve_regions(page), *image.size))
-    clean = image.copy() if source_image_loader is not None else image
-    box_indices = set()
-    for box_key in req.translations.keys():
+    """Adapter: convert legacy manifest `boxes` + `drafts` into unified text_objects."""
+    from app.render.page_renderer import render_text_objects
+
+    boxes = page.get("boxes") or []
+    box_indices: set[int] = set()
+    for box_key in (req.translations or {}).keys():
         try:
             box_indices.add(int(box_key))
         except (TypeError, ValueError):
             continue
-
-    for draft_key, d_val in drafts.items():
+    for draft_key, d_val in (drafts or {}).items():
         parts = str(draft_key).split("_")
         if len(parts) == 2 and parts[0] == str(req.page_index):
             try:
-                b_idx = int(parts[1])
                 if isinstance(d_val, dict) and d_val.get("text"):
-                    box_indices.add(b_idx)
+                    box_indices.add(int(parts[1]))
             except ValueError:
                 pass
 
+    synthetic_objects: list[dict] = []
     for box_idx in sorted(box_indices):
-        if box_idx < 0 or box_idx >= len(page["boxes"]):
+        if box_idx < 0 or box_idx >= len(boxes):
             continue
-        box = page["boxes"][box_idx]
+        box = boxes[box_idx]
         if not isinstance(box, dict) or box.get("removed"):
             continue
-
-        draft_key = f"{req.page_index}_{box_idx}"
-        draft_item = drafts.get(draft_key, {})
-
+        draft_item = (drafts or {}).get(f"{req.page_index}_{box_idx}", {}) or {}
         translation = style_get(req.translations, box_idx)
         if translation is None:
             translation = draft_item.get("text", "")
-        translation = collapse_repeated_lines(translation)
-        if not (translation or "").strip():
+        if not str(translation or "").strip():
             continue
-
-        img_w, img_h = image.size
-        x1 = max(0, min(img_w, int(box["x1"])))
-        y1 = max(0, min(img_h, int(box["y1"])))
-        x2 = max(0, min(img_w, int(box["x2"])))
-        y2 = max(0, min(img_h, int(box["y2"])))
-        if x2 <= x1 or y2 <= y1:
-            logger.warning(
-                "Chapter {} page {} box {} invalid coordinates ({},{},{},{}) for image size ({},{}), skipping",
-                req.chapter_id, req.page_index, box_idx, x1, y1, x2, y2, img_w, img_h,
-            )
-            continue
-        coords = (x1, y1, x2, y2)
-        locked = source_image_loader is not None and detector_position(box, {})
-        if locked:
-            anchor = source_ink_bounds(box, source_image_loader(), clean)
-            if anchor is None:
-                if verdicts is not None:
-                    verdicts.append({"id": str(box_idx), "guard": "placement_unverified", "review": True})
-                continue
-            coords = ink_window(anchor, coords)
-
-        box_color = style_get(colors_dict, box_idx)
-        if box_color is None:
-            box_color = draft_item.get("color", "auto")
-        box_font = style_get(fonts_dict, box_idx)
-        if box_font is None:
-            box_font = draft_item.get("font", "default")
-        box_size = style_get(font_sizes_dict, box_idx)
-        if box_size is None:
-            box_size = draft_item.get("fontSize", "auto")
-        bold_val = style_get(bolds_dict, box_idx)
-        if bold_val is None:
-            bold_val = draft_item.get("bold", False)
-        box_bold = bool(bold_val) if bold_val is not None else False
-        stroke_w = style_get(stroke_w_dict, box_idx)
-        if stroke_w is None:
-            stroke_w = draft_item.get("strokeWidth", "auto")
-        stroke_c = style_get(stroke_c_dict, box_idx)
-        if stroke_c is None:
-            stroke_c = draft_item.get("strokeColor", "auto")
-        bg_c = style_get(bg_colors_dict, box_idx)
-        if bg_c is None:
-            bg_c = draft_item.get("bgColor", "transparent")
-        r_raw = style_get(radii_dict, box_idx)
-        if r_raw is None:
-            r_raw = draft_item.get("cornerRadius", 0)
-        stats = {"attempt_box": coords}
-        try:
-            r_val = int(r_raw or 0)
-        except (TypeError, ValueError):
-            r_val = 0
-
-        try:
-            legacy_profile = (
-                box.get("ocr_color_profile")
-                if _is_auto_style(box_color) and isinstance(box.get("ocr_color_profile"), dict)
-                else None
-            )
-            candidate = _get_render_text_in_box()(
-                image.copy(),
-                translation.strip(),
-                coords,
-                fill=box_color,
-                font_size=box_size,
-                is_bold=box_bold,
-                font_name=box_font or "default",
-                stroke_width=stroke_w,
-                stroke_color=stroke_c,
-                bg_color=bg_c,
-                corner_radius=r_val,
-                color_profile=legacy_profile,
-                adapt_contrast=_is_auto_style(box_color),
-                lock_frame=locked,
-                stats=stats,
-            )
-            if protected and any(_ink_mask(image.crop(area), candidate.crop(area)).any() for area in protected):
-                if verdicts is not None:
-                    verdicts.append({"id": str(box_idx), "guard": "skipped_collision", "review": True})
-                continue
-            changed, ink = _render_diff(image, candidate, stats)
-            if ink is None or stats.get("visible_glyph") is False:
-                if verdicts is not None:
-                    verdicts.append({"id": str(box_idx), "guard": "no_visible_ink", "review": True})
-                continue
-            if locked and not _ink_inside_placement(changed, ink, coords, None):
-                if verdicts is not None:
-                    verdicts.append({"id": str(box_idx), "guard": "placement_outside_bounds", "review": True})
-                continue
-            image.paste(candidate)
-            rendered_count += 1
-        except Exception as e:
-            if isinstance(e, MinimumReadableLayoutError):
-                if verdicts is not None:
-                    verdicts.append({"id": str(box_idx), "guard": "placement_overset", "review": True})
-                continue
-            logger.opt(exception=True).error(
-                "Chapter {} page {} box {} operation 'render_text_in_box' failed: {}",
-                req.chapter_id, req.page_index, box_idx, e,
-            )
-            raise HTTPException(500, f"Chèn chữ thất bại (ô {box_idx})") from e
-
-    return rendered_count
+        synthetic_objects.append({
+            "id": str(box_idx),
+            "translation": str(translation),
+            "region": {
+                "x1": int(box["x1"]),
+                "y1": int(box["y1"]),
+                "x2": int(box["x2"]),
+                "y2": int(box["y2"]),
+            },
+            "container": str(box.get("container") or "bubble"),
+            "ocr_color_profile": box.get("ocr_color_profile"),
+            "style": {
+                "color": draft_item.get("color", "auto"),
+                "font": draft_item.get("font", "default"),
+                "fontSize": draft_item.get("fontSize", "auto"),
+                "bold": bool(draft_item.get("bold", False)),
+                "strokeWidth": draft_item.get("strokeWidth", "auto"),
+                "strokeColor": draft_item.get("strokeColor", "auto"),
+                "bgColor": draft_item.get("bgColor", "transparent"),
+                "cornerRadius": draft_item.get("cornerRadius", 0),
+            },
+        })
+    if not synthetic_objects:
+        return 0
+    return render_text_objects(
+        image,
+        req,
+        synthetic_objects,
+        colors_dict,
+        fonts_dict,
+        font_sizes_dict,
+        bolds_dict,
+        stroke_w_dict,
+        stroke_c_dict,
+        bg_colors_dict,
+        radii_dict,
+        {},
+        {},
+        verdicts=verdicts,
+        source_image_loader=source_image_loader,
+        protected_regions=page_preserve_regions(page),
+    )

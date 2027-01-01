@@ -219,7 +219,7 @@ def bubble_mask_is_clean(bmask: dict | None, kbox: tuple[int, int, int, int], so
     # 3. Hollow/L-shaped mask wrapping around characters (only when polygon/span geometry exists).
     inter = None
     if bmask.get("pixel_spans") or bmask.get("rows"):
-        from app.render.composition import _interior
+        from app.render.balloon_layout import _interior
         try:
             inter = _interior((bx1, by1, bx2, by2), bmask, False)
             if inter is not None and inter.size > 0:

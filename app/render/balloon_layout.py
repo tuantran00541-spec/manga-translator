@@ -1,22 +1,152 @@
+import copy
 import hashlib
 import json
 import math
+import threading
 from collections import OrderedDict
 from statistics import median
 
 import cv2
 import numpy as np
+from PIL import Image
 
 from app.detector.bubble_mask import MASK_ROWS, PageEdges, derive_bubble_mask, find_waist, mask_row_spans, split_bubble_mask
 from app.mask_store import decode_mask_value
 from app.ocr.reading_order import reconstruct_reading_order
-from app.render.composition import _edge_distances, _interior
 from app.render.source_size import source_cap_px
-from app.render.text_fitting import _derived_mask, _mask_has_narrow_waist
 from app.region_policy import geometry_center_in_regions, overlap_share
 
 
 REGION_KEYS = ("x1", "y1", "x2", "y2")
+_DERIVED_MASK_CACHE: OrderedDict = OrderedDict()
+_DERIVED_MASK_CACHE_LOCK = threading.Lock()
+_DERIVED_MASK_CACHE_MAX = 256
+
+
+def _interior(frame, mask, ellipse):
+    x1, y1, x2, y2 = frame
+    w, h = x2 - x1, y2 - y1
+    inside = np.ones((h, w), dtype=np.uint8)
+    if mask is not None:
+        inside.fill(0)
+        if mask.get("kind") != "none" and isinstance(mask.get("rows"), list):
+            bbox = mask.get("bbox")
+            rows = mask.get("rows") or []
+            if isinstance(bbox, (list, tuple)) and len(bbox) == 4 and rows:
+                mx1, my1, mx2, my2 = (int(v) for v in bbox)
+                mh = max(1, my2 - my1)
+                n_rows = len(rows)
+                for idx, spans in enumerate(rows):
+                    top = my1 + int(idx * mh / n_rows)
+                    bottom = my1 + int((idx + 1) * mh / n_rows)
+                    ya, yb = max(0, top - y1), min(h, bottom - y1)
+                    if ya >= yb or not isinstance(spans, (list, tuple)):
+                        continue
+                    for span in spans:
+                        if isinstance(span, (list, tuple)) and len(span) >= 2:
+                            a, b = max(0, int(span[0]) - x1), min(w, int(span[1]) - x1)
+                            if a < b:
+                                inside[ya:yb, a:b] = 1
+    elif ellipse:
+        inside.fill(0)
+        cv2.ellipse(
+            inside, (w // 2, h // 2), (max(1, w // 2 - 1), max(1, h // 2 - 1)),
+            0, 0, 360, 1, -1,
+        )
+    return inside
+
+
+def _edge_distances(inside):
+    return cv2.distanceTransform(np.pad(inside, 1), cv2.DIST_L2, cv2.DIST_MASK_PRECISE)[1:-1, 1:-1]
+
+
+def _mask_has_narrow_waist(mask) -> bool:
+    waist = find_waist(mask)
+    if waist is None:
+        return False
+    if waist["orientation"] == "vertical":
+        return True
+    lobe_widths = waist.get("lobe_widths")
+    if not lobe_widths:
+        return False
+    narrowest = max((b - a for a, b in mask_row_spans(mask, waist["cut_y"])), default=0)
+    return 2 * narrowest < min(lobe_widths)
+
+
+def _shift_derived_mask(mask: dict, dx: int, dy: int) -> dict:
+    if not dx and not dy:
+        return mask
+    x1, y1, x2, y2 = mask["bbox"]
+    shifted = dict(mask)
+    shifted["bbox"] = [x1 + dx, y1 + dy, x2 + dx, y2 + dy]
+    if "cx" in shifted:
+        shifted["cx"] = shifted["cx"] + dx
+    if "cy" in shifted:
+        shifted["cy"] = shifted["cy"] + dy
+    return shifted
+
+
+def _to_bgr(arr: np.ndarray) -> np.ndarray:
+    return arr[:, :, :3][:, :, ::-1].copy() if arr.ndim == 3 else arr
+
+
+def _derived_mask(image, box, letter_box):
+    box_t = tuple(int(v) for v in box)
+    letter_t = tuple(int(v) for v in letter_box) if letter_box is not None else None
+    is_pil = isinstance(image, Image.Image)
+    if is_pil:
+        width, height = image.size
+        mode_sig = image.mode
+        arr_full = None
+    else:
+        arr_full = np.asarray(image)
+        height, width = arr_full.shape[:2]
+        mode_sig = (arr_full.shape[2:] if arr_full.ndim > 2 else (), str(arr_full.dtype))
+
+    x1, y1, x2, y2 = box_t
+    margin = max(120, max(x2 - x1, y2 - y1))
+    cx1, cy1 = max(0, x1 - margin), max(0, y1 - margin)
+    cx2, cy2 = min(width, x2 + margin), min(height, y2 + margin)
+    has_crop = cx2 > cx1 and cy2 > cy1
+    crop_arr = None
+    if has_crop:
+        if is_pil:
+            crop_pil = image.crop((cx1, cy1, cx2, cy2))
+            try:
+                crop_arr = np.ascontiguousarray(crop_pil)
+            finally:
+                crop_pil.close()
+        else:
+            crop_arr = np.ascontiguousarray(arr_full[cy1:cy2, cx1:cx2])
+        digest = hashlib.md5(memoryview(crop_arr)).hexdigest()
+    else:
+        digest = ""
+
+    key = (box_t, letter_t, (width, height), mode_sig, digest)
+    with _DERIVED_MASK_CACHE_LOCK:
+        hit = _DERIVED_MASK_CACHE.get(key)
+        if hit is not None:
+            _DERIVED_MASK_CACHE.move_to_end(key)
+            return copy.deepcopy(hit)
+
+    seed = ((letter_t[0] + letter_t[2]) // 2, (letter_t[1] + letter_t[3]) // 2) if letter_t is not None else None
+    mask = None
+    full_crop = (cx1 == 0 and cy1 == 0 and cx2 == width and cy2 == height)
+    if has_crop and crop_arr is not None:
+        local_box = (x1 - cx1, y1 - cy1, x2 - cx1, y2 - cy1)
+        local_seed = (seed[0] - cx1, seed[1] - cy1) if seed is not None else None
+        local_mask = derive_bubble_mask(_to_bgr(crop_arr), local_box, seed=local_seed)
+        mask = _shift_derived_mask(local_mask, cx1, cy1)
+    if mask is None:
+        arr = np.asarray(image) if is_pil else arr_full
+        mask = derive_bubble_mask(_to_bgr(arr), box_t, seed=seed)
+
+    with _DERIVED_MASK_CACHE_LOCK:
+        _DERIVED_MASK_CACHE[key] = copy.deepcopy(mask)
+        _DERIVED_MASK_CACHE.move_to_end(key)
+        while len(_DERIVED_MASK_CACHE) > _DERIVED_MASK_CACHE_MAX:
+            _DERIVED_MASK_CACHE.popitem(last=False)
+    return mask
 
 
 def box_bounds(box):

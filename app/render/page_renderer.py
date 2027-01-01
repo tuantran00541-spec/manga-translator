@@ -10,6 +10,7 @@ Render has exactly two responsibilities:
 from __future__ import annotations
 
 import math
+import unicodedata
 from pathlib import Path
 
 import numpy as np
@@ -31,8 +32,6 @@ from app.render.font_metrics import (
 )
 from app.render.placement import user_position
 from app.render.source_size import matching_font_px
-from app.render.text_fitting import _wrap_text
-from app.render.text_renderer import render_text_in_box
 from app.schemas import RenderRequest
 from app.translation.vision import PLACEHOLDER_TRANSLATIONS, collapse_repeated_lines
 
@@ -57,7 +56,6 @@ from app.render._page_renderer_helpers import (
 __all__ = [
     "RenderRequest",
     "render_text_objects",
-    "render_text_in_box",
     "balloon_chambers",
     "style_get",
     "_ink_mask",
@@ -68,6 +66,85 @@ __all__ = [
     "cleanup_tmp",
     "render_boxes_legacy",
 ]
+
+
+def _measure_w(draw, text: str, font, *, stroke_w: int = 0, bold_extra: int = 0) -> float:
+    if not text:
+        return 0.0
+    _x0, _y0, _x1, _y1, w, _h = measure_line_ink(draw, text, font, stroke_w=stroke_w, bold=bool(bold_extra))
+    return float(w)
+
+
+def _balanced_wrap(draw, words: list[str], font, box_w: int, *, stroke_w: int = 0, bold_extra: int = 0) -> list[str]:
+    n = len(words)
+    if n <= 1:
+        return list(words)
+    # DP: minimize squared slack so multi-line dialogue balances visually inside bubbles.
+    dp = [(float("inf"), 0)] * (n + 1)
+    dp[n] = (0.0, n)
+    for i in range(n - 1, -1, -1):
+        line = ""
+        for j in range(i, n):
+            line = f"{line} {words[j]}".strip()
+            w = _measure_w(draw, line, font, stroke_w=stroke_w, bold_extra=bold_extra)
+            if w > box_w and j > i:
+                break
+            slack = 0.0 if j == n - 1 else (box_w - min(w, box_w)) ** 2
+            cost = slack + dp[j + 1][0]
+            if cost < dp[i][0]:
+                dp[i] = (cost, j + 1)
+    out: list[str] = []
+    idx = 0
+    while idx < n:
+        nxt = dp[idx][1]
+        out.append(" ".join(words[idx:nxt]))
+        idx = nxt
+    return out
+
+
+def _wrap_text(
+    draw, text: str, font, box_w: int, *, balance: bool = False, join_lines: bool = False,
+    keep_compounds: bool = False, stroke_w: int = 0, bold_extra: int = 0,
+) -> list[str]:
+    if join_lines:
+        text = " ".join(text.split())
+    all_wrapped: list[str] = []
+    for raw_line in text.splitlines():
+        if not raw_line.strip():
+            continue
+        words = raw_line.split()
+        if balance and all(_measure_w(draw, w, font, stroke_w=stroke_w, bold_extra=bold_extra) <= box_w for w in words):
+            all_wrapped.extend(_balanced_wrap(draw, words, font, box_w, stroke_w=stroke_w, bold_extra=bold_extra))
+            continue
+        current = ""
+        for word in words:
+            if _measure_w(draw, word, font, stroke_w=stroke_w, bold_extra=bold_extra) > box_w:
+                if current:
+                    all_wrapped.append(current)
+                    current = ""
+                clusters: list[str] = []
+                for ch in word:
+                    if clusters and (unicodedata.category(ch).startswith("M") or ch == "\u200d" or clusters[-1].endswith("\u200d")):
+                        clusters[-1] += ch
+                    else:
+                        clusters.append(ch)
+                for ch in clusters:
+                    cand = f"{current}{ch}"
+                    if _measure_w(draw, cand, font, stroke_w=stroke_w, bold_extra=bold_extra) <= box_w or not current:
+                        current = cand
+                    else:
+                        all_wrapped.append(current)
+                        current = ch
+            else:
+                cand = f"{current} {word}".strip()
+                if _measure_w(draw, cand, font, stroke_w=stroke_w, bold_extra=bold_extra) <= box_w or not current:
+                    current = cand
+                else:
+                    all_wrapped.append(current)
+                    current = word
+        if current:
+            all_wrapped.append(current)
+    return all_wrapped
 
 
 def _resolve_target_box(
@@ -433,35 +510,82 @@ def render_text_objects(
         if isinstance(font, ZeroFontFace) and stroke_w > 0:
             stroke_w = 0 if size < 28 else min(stroke_w, max(1, size // 18))
 
-        total_h = lh * len(lines)
-        if v_align == "top":
-            start_y = y1
-        elif v_align == "bottom":
-            start_y = y2 - total_h
-        else:
-            start_y = y1 + (box_h - total_h) // 2
+        try:
+            rotation = float(obj.get("rotation") or 0.0)
+        except (TypeError, ValueError):
+            rotation = 0.0
+        if not math.isfinite(rotation):
+            rotation = 0.0
 
+        total_h = lh * len(lines)
         offsets = ((0, 0), (1, 0)) if is_bold else ((0, 0),)
-        for idx, line in enumerate(lines):
-            _bx0, _by0, _bx1, _by1, line_w, _line_h = measure_line_ink(
-                draw, line, font, stroke_w=stroke_w, bold=is_bold,
-            )
-            if h_align == "left":
-                start_x = x1
-            elif h_align == "right":
-                start_x = x2 - line_w
+
+        if abs(rotation) >= 0.5:
+            # Render onto a padded RGBA patch, rotate around box center, and composite.
+            pad = max(16, int(max(box_w, box_h) * 0.35))
+            pw, ph = box_w + 2 * pad, box_h + 2 * pad
+            patch = Image.new("RGBA", (pw, ph), (0, 0, 0, 0))
+            pdraw = ImageDraw.Draw(patch)
+            if v_align == "top":
+                py0 = pad
+            elif v_align == "bottom":
+                py0 = pad + box_h - total_h
             else:
-                start_x = x1 + (box_w - line_w) // 2
-            cur_y = start_y + idx * lh
-            for dx, dy in offsets:
-                draw.text(
-                    (start_x + dx, cur_y + dy),
-                    line,
-                    font=font,
-                    fill=fill,
-                    stroke_width=stroke_w,
-                    stroke_fill=stroke_c if stroke_w > 0 else None,
+                py0 = pad + (box_h - total_h) // 2
+            rgba_fill = (*fill, 255)
+            rgba_stroke = (*stroke_c, 255) if stroke_w > 0 else None
+            for idx, line in enumerate(lines):
+                _bx0, _by0, _bx1, _by1, line_w, _line_h = measure_line_ink(
+                    pdraw, line, font, stroke_w=stroke_w, bold=is_bold,
                 )
+                if h_align == "left":
+                    px0 = pad
+                elif h_align == "right":
+                    px0 = pad + box_w - line_w
+                else:
+                    px0 = pad + (box_w - line_w) // 2
+                cur_y = py0 + idx * lh
+                for dx, dy in offsets:
+                    pdraw.text(
+                        (px0 + dx, cur_y + dy),
+                        line,
+                        font=font,
+                        fill=rgba_fill,
+                        stroke_width=stroke_w,
+                        stroke_fill=rgba_stroke,
+                    )
+            rotated = patch.rotate(-rotation, resample=Image.Resampling.BICUBIC, expand=True)
+            cx, cy = (x1 + x2) // 2, (y1 + y2) // 2
+            dest_x = cx - rotated.width // 2
+            dest_y = cy - rotated.height // 2
+            image.paste(rotated, (dest_x, dest_y), rotated)
+        else:
+            if v_align == "top":
+                start_y = y1
+            elif v_align == "bottom":
+                start_y = y2 - total_h
+            else:
+                start_y = y1 + (box_h - total_h) // 2
+            for idx, line in enumerate(lines):
+                _bx0, _by0, _bx1, _by1, line_w, _line_h = measure_line_ink(
+                    draw, line, font, stroke_w=stroke_w, bold=is_bold,
+                )
+                if h_align == "left":
+                    start_x = x1
+                elif h_align == "right":
+                    start_x = x2 - line_w
+                else:
+                    start_x = x1 + (box_w - line_w) // 2
+                cur_y = start_y + idx * lh
+                for dx, dy in offsets:
+                    draw.text(
+                        (start_x + dx, cur_y + dy),
+                        line,
+                        font=font,
+                        fill=fill,
+                        stroke_width=stroke_w,
+                        stroke_fill=stroke_c if stroke_w > 0 else None,
+                    )
 
         rendered_count += 1
         local_verdicts.append({
