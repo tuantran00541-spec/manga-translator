@@ -797,25 +797,6 @@ def _complete_once(provider: AIProvider, api_key: str, model: str, messages: lis
             response.close()
             continue
 
-        if attempt < 6 and response.status_code == 400 and any(k in payload for k in ("max_tokens", "max_completion_tokens")) and re.search(r"max_(completion_)?tokens", response.text, re.I):
-            fixed = api_proxy.adjust_token_limit(payload, response.text, is_gemini=False)
-            if fixed is not None:
-                payload, desc = fixed
-                if "max_tokens" in payload and isinstance(payload["max_tokens"], int):
-                    cap_val = payload["max_tokens"]
-                elif "max_completion_tokens" in payload and isinstance(payload["max_completion_tokens"], int):
-                    cap_val = payload["max_completion_tokens"]
-                else:
-                    cap_val = 0
-                with _CLIENT_LOCK:
-                    _bound_client_map(OUTPUT_CAPS, (provider.api_base, model))
-                    OUTPUT_CAPS[(provider.api_base, model)] = cap_val
-                errors_seen.append({"attempt": attempt, "status": response.status_code, "category": "token_limit", "detail": _safe_error_detail(response, api_key)[:200]})
-                rescues_applied.append(desc)
-                rescue_types.append("token_limit")
-                response.close()
-                continue
-
         if attempt < 6 and stream_active and response.status_code == 400 and "stream_options" in response.text.lower():
             payload.pop("stream_options", None)
             errors_seen.append({"attempt": attempt, "status": 400, "category": "unsupported_field", "detail": _safe_error_detail(response, api_key)[:200]})

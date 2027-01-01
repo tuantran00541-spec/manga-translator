@@ -154,8 +154,8 @@ class AgentLoopMixin:
         return system, specs
 
     def _match_rule(self, live: dict) -> dict | None:
-        max_out = max(int(self._max_out or 0), int(self.profile["max_output_tokens"] or 0))
-        if max_out > 0 and live.get("arg_chars", 0) > max_out * 3 and self._fired.get("long_call", 0) < 3:
+        base_out = int(self.profile["max_output_tokens"] or 0) or 16384
+        if live.get("arg_chars", 0) > base_out * 3 and self._fired.get("long_call", 0) < 3:
             return {"name": "long_call", "message": LONG_CALL}
         rules = self.profile["stream_rules"]
         if not rules:
@@ -1272,18 +1272,10 @@ class AgentLoopMixin:
             calls = turn.get("calls") or []
             turn_text = str(turn.get("text") or "")
             turn_reasoning = str(turn.get("reasoning") or "")
-            used_out = int(usage.get("completion_tokens") or 0)
-            if used_out > 0 and self._max_out < self._out_ceiling() and used_out >= int(self._max_out * 0.7):
-                self._max_out = min(max(1024, self._max_out * 2), self._out_ceiling())
             if not turn_text and not calls:
                 empties += 1
                 used = usage.get("completion_tokens") or 0
                 debug = turn.get("debug") or {}
-                if debug.get("finish") == "length" and self._max_out < self._out_ceiling():
-                    self._max_out = min(max(1024, self._max_out * 2), self._out_ceiling())
-                    self.emit("notice", text=f"Model dùng hết {used} token để suy luận, nâng giới hạn lên {self._max_out:,}.")
-                    empties -= 1
-                    continue
                 if empties > EMPTY_RETRIES:
                     self.emit("error", text=f"Đã dừng: model trả về rỗng {empties} lần ({debug}).")
                     break
@@ -1305,9 +1297,8 @@ class AgentLoopMixin:
             if not calls:
                 if turn.get("finish") == "length" and cuts < EMPTY_RETRIES:
                     cuts += 1
-                    self._max_out = min(max(1024, self._max_out * 2), self._out_ceiling())
                     self.history.append({"role": "user", "content": CUT_NUDGE})
-                    self.emit("notice", text=f"Câu trả lời bị cắt, nhắc model viết tiếp ({self._max_out:,} token).")
+                    self.emit("notice", text="Câu trả lời bị cắt, nhắc model viết tiếp.")
                     continue
                 if self._more_work():
                     continue
