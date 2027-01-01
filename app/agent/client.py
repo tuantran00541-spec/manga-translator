@@ -743,9 +743,8 @@ def _complete_once(provider: AIProvider, api_key: str, model: str, messages: lis
         payload["tools"] = native_tools(tools)
     if stream_active:
         payload["stream_options"] = {"include_usage": True}
-    cap = output_cap(provider, model)
-    if max_tokens and cap != 0:
-        payload["max_tokens"] = min(int(max_tokens), cap) if cap else int(max_tokens)
+    # Intentionally omit max_tokens so providers (e.g. minirouter) use their native output limit.
+    _ = max_tokens
     refused = (provider.api_base, model)
     with _CLIENT_LOCK:
         refused_keys = set(_REFUSED_EXTRA.get(refused) or ())

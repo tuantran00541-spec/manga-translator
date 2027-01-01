@@ -810,11 +810,11 @@ class LLMTransport:
         if not provider.builtin:
             validate_url(url)
 
+        _ = max_tokens
         payload: dict[str, Any] = {
             "model": model,
             "temperature": 0.0,
             "messages": messages,
-            "max_tokens": max_tokens,
             "stream": False,
         }
         if json_mode:
@@ -963,11 +963,12 @@ class LLMTransport:
                             b64_data = url_str.split(";base64,", 1)[1]
                             image_count += 1
                             inputs.append({"type": "image", "data": b64_data, "mime_type": "image/jpeg"})
+        _ = max_tokens
         payload = {
             "model": model,
             "store": False,
             "input": inputs,
-            "generation_config": {"thinking_level": "low", "max_output_tokens": max_tokens},
+            "generation_config": {"thinking_level": "low"},
         }
         if json_mode:
             payload["response_format"] = {"type": "text", "mime_type": "application/json"}
@@ -1060,8 +1061,7 @@ def post_single_completion(
             "stream": False,
             "messages": list(messages or []),
         }
-        if max_tokens is not None:
-            payload["max_tokens"] = int(max_tokens)
+        _ = max_tokens
         if json_object:
             payload["response_format"] = {"type": "json_object"}
         if hasattr(provider, "chat_completion_extras"):

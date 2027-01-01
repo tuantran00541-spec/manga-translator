@@ -309,11 +309,11 @@ def _openai(provider, model, api_key, prompt, encoded, *, max_tokens, reasoning_
     for label, data in encoded:
         content.append({"type": "text", "text": label})
         content.append({"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{data}"}})
+    _ = max_tokens
     payload = {
         "model": model,
         "messages": [{"role": "user", "content": content}],
         "response_format": {"type": "json_object"},
-        "max_tokens": max_tokens,
         "stream": False,
     }
     payload.update(provider.chat_completion_extras(model))
@@ -393,12 +393,13 @@ def _gemini(model, api_key, prompt, encoded, *, schema, max_tokens, cancel_check
     response_format = {"type": "text", "mime_type": "application/json"}
     if schema is not None:
         response_format["schema"] = schema
+    _ = max_tokens
     payload = {
         "model": model,
         "store": False,
         "input": inputs,
         "response_format": response_format,
-        "generation_config": {"thinking_level": _thinking_level(model), "max_output_tokens": max_tokens},
+        "generation_config": {"thinking_level": _thinking_level(model)},
     }
     response = None
     try:

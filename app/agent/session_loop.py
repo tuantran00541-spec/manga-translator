@@ -200,10 +200,6 @@ class AgentLoopMixin:
         hooks_token = client.CANCEL_HOOKS.set(self._cancel_hooks)
         try:
             extra = {"on_delta": self._on_delta} if streams else {}
-            if self._base_complete is client.complete:
-                if self.effort in ("high", "max") and self._max_out < 16384:
-                    self._max_out = min(16384, self._out_ceiling())
-                extra["max_tokens"] = self._max_out
             chain = [self.profile["prewalk_model"] if self._prewalk else self.model] + self.profile["fallback_models"]
             self._fallback_at = max(0, min(self._fallback_at, len(chain) - 1))
             while True:
@@ -493,7 +489,7 @@ class AgentLoopMixin:
                 store.seal_active()
                 if tail:
                     store.forget(tail)
-                    store.sync(tail)
+                    store.sync_history(tail)
             except OSError as exc:
                 logger.warning("Agent session {} could not register compact derivative: {}", self.id, exc)
         self.cache_log["compactions"] += 1

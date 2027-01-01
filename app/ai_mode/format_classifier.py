@@ -217,7 +217,6 @@ def _build_request(
             "response_format": {"type": "text", "mime_type": "application/json"},
             "generation_config": {
                 "thinking_level": thinking_level,
-                "max_output_tokens": 4096,
             },
         }
         return GEMINI_INTERACTIONS_URL, headers, payload
@@ -227,7 +226,6 @@ def _build_request(
     payload = {
         "model": model,
         "temperature": 0,
-        "max_tokens": 4096,
         "messages": [
             {
                 "role": "user",
