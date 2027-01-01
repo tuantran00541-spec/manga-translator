@@ -369,11 +369,11 @@ class Pass2Mixin:
             messages = [{"role": "user", "content": user_prompt}]
         else:
             # Chaos 3-slot Pass 2:
-            # Slot 0 (system): frozen rulebook + schema + stable base context
-            #   (byte-identical from chunk 1 through the last rescue).
-            # Slot 1 (user, chunk 2+): single append-only <translated_history>
-            #   packet (never rewrites prior chunks); contracts automatically on
-            #   no-cache providers (e.g. Luna) or when exceeding epoch/char cap.
+            # Slot 0 (system): pure cross-chapter static rulebook + schema
+            #   (byte-identical across chapters of the same genre/lang, so
+            #   Project Mode hits cache on chunk 1 of ch2..chN too).
+            # Slot 1 (user, chunk 2+): chapter base context + append-only
+            #   <translated_history> packet (byte-identical prefix across chunks).
             # Slot 2 (user, volatile tail): incremental updates + current script.
             frozen_sys = str(p2_state.get("frozen_system") or "")
             if not frozen_sys:
@@ -386,9 +386,9 @@ class Pass2Mixin:
                     + self._pass2_prompt_skeleton()
                     + f"{rulebook}\n"
                     + self._pass2_output_schema(genre=genre)
-                    + f"context = {json.dumps(context_block, ensure_ascii=False)}"
                 )
                 p2_state["frozen_system"] = frozen_sys
+            context_line = f"context = {json.dumps(context_block, ensure_ascii=False)}"
 
             entries: list[dict[str, Any]] = list(p2_state.get("entries") or [])
             history_packet = ""
@@ -400,14 +400,12 @@ class Pass2Mixin:
                 _p2_chars = getattr(_rf_mod, "PASS2_COMPACT_CHARS", PASS2_COMPACT_CHARS) if _rf_mod else PASS2_COMPACT_CHARS
                 _p2_seed = getattr(_rf_mod, "PASS2_EPOCH_SEED_CHUNKS", PASS2_EPOCH_SEED_CHUNKS) if _rf_mod else PASS2_EPOCH_SEED_CHUNKS
                 if p2_monitor.is_no_cache:
-                    # No-cache provider (e.g. Luna): minimal rolling context
-                    # prevents O(T^2) uncached re-billing across chunks.
                     trimmed = entries[-_p2_keep:]
                     locked_ctx = updates_block or None
-                    history_packet = _build_pass2_history_packet(trimmed, locked_context=locked_ctx)
+                    history_packet = context_line + "\n" + _build_pass2_history_packet(trimmed, locked_context=locked_ctx)
                 else:
                     locked_ctx = p2_state.get("epoch_locked_ctx")
-                    candidate = _build_pass2_history_packet(entries, locked_context=locked_ctx)
+                    candidate = context_line + "\n" + _build_pass2_history_packet(entries, locked_context=locked_ctx)
                     if (
                         len(entries) >= _p2_epoch
                         or len(candidate) > _p2_chars
@@ -417,7 +415,7 @@ class Pass2Mixin:
                         p2_state["entries"] = entries
                         p2_state["epoch_locked_ctx"] = locked_ctx
                         p2_state["compactions"] = int(p2_state.get("compactions") or 0) + 1
-                        history_packet = _build_pass2_history_packet(entries, locked_context=locked_ctx)
+                        history_packet = context_line + "\n" + _build_pass2_history_packet(entries, locked_context=locked_ctx)
                     else:
                         history_packet = candidate
 
@@ -444,14 +442,13 @@ class Pass2Mixin:
                 prefix_chars = len(frozen_sys) + len(history_packet)
             else:
                 if p2_state.get("overflow_reset") and updates_block:
-                    # Preserve all context learned before ContextOverflow for subsequent chunks.
                     p2_state["epoch_locked_ctx"] = copy.deepcopy(updates_block)
                 upd_line = (
                     f"chapter_updates = {json.dumps(updates_block, ensure_ascii=False)}\n"
                     if updates_block
                     else ""
                 )
-                user_prompt = upd_line + f"script:\n{script_block}"
+                user_prompt = context_line + "\n" + upd_line + f"script:\n{script_block}"
                 messages = [
                     {"role": "system", "content": frozen_sys},
                     {"role": "user", "content": user_prompt},

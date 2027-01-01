@@ -63,16 +63,16 @@ def _build_pass1_transcript_packet(
 ) -> str:
     """Chaos-style single append-only user packet for Pass-1 history.
 
-    No volatile closing tag at the end: appending the next completed <turn>
-    produces a strict byte-identical prefix of the previous turn's packet.
+    Volatile cast_registry MUST live in Slot 2 (the tail), never at the head
+    of Slot 1, so discovering a new character on turn N never invalidates the
+    KV-cache prefix of turns 1..N-1.
     """
+    _ = cast_registry
     parts = [
         "<chapter_transcript>",
         "Completed earlier reading turns (oldest first; images archived, data only). "
         "Reuse established character labels exactly.",
     ]
-    if cast_registry:
-        parts.append(cast_registry)
     for rec in window:
         parts.append(_format_pass1_turn_block(rec))
     return "\n".join(parts)
@@ -453,7 +453,7 @@ class Pass1Mixin:
             user_text = (
                 f"Reading turn {turn_idx}/{total_turns}. Expected box IDs: {ids}."
                 + self._detector_hints_suffix(batch_items)
-                + (f" {cast_registry}" if (cast_registry and not packet) else "")
+                + (f" {cast_registry}" if cast_registry else "")
             )
             content: list[dict[str, Any]] = [{"type": "text", "text": user_text}]
             for b64, _items in units:
