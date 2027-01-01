@@ -368,7 +368,13 @@ def render_text_objects(
         font_path = get_font_path(str(box_font))
         if not is_zero_font_spec(font_path):
             font_path = Path(font_path)
-        font_path, clean_text = drawable(font_path, translation.strip())
+        try:
+            font_path, clean_text = drawable(font_path, translation.strip())
+        except Exception as exc:
+            logger.warning("Skipping undrawable text object {} ({!r}): {}", oid, translation[:40], exc)
+            continue
+        if not clean_text.strip():
+            continue
         container = str(obj.get("container") or "").lower()
         if container in ("bubble", "spiky"):
             clean_text = _reflow_dialogue(clean_text)

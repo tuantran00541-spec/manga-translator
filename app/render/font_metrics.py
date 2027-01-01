@@ -186,6 +186,30 @@ def font_face_ids(spec: str | Path) -> list[str]:
     return list(_resolved_font_face_ids(spec_str, default_key, catalog_key))
 
 
+def _strip_unsupported_symbols(text: str, check_fn) -> str:
+    """Remove emoji / variation selectors / unsupported pictographs so a single
+    stray emoji from an LLM translation can never crash page rendering."""
+    kept: list[str] = []
+    for cluster in graphemes(str(text or "")):
+        if cluster.isspace() or check_fn(cluster):
+            kept.append(cluster)
+            continue
+        # Drop variation selectors / ZWJ / emoji / pictographs / unsupported symbols
+        cats = {unicodedata.category(ch) for ch in cluster}
+        if cats <= {"So", "Cf", "Mn", "Sk", "Cn"} or any(ord(ch) >= 0x1F000 for ch in cluster):
+            continue
+        # Try stripping combining marks / variation selectors inside the cluster
+        stripped = "".join(
+            ch for ch in cluster
+            if unicodedata.category(ch) not in ("Cf", "So") and ord(ch) < 0x1F000
+        )
+        if stripped and check_fn(stripped):
+            kept.append(stripped)
+    out = "".join(kept)
+    out = "\n".join(" ".join(line.split()) for line in out.splitlines()).strip()
+    return out
+
+
 def drawable(font_path, text: str) -> tuple[Path | str, str]:
     if is_zero_font_spec(font_path):
         from app.render.zero_font import supports_zero_font_text
@@ -195,6 +219,9 @@ def drawable(font_path, text: str) -> tuple[Path | str, str]:
         plain = _plain_punctuation(font_path, text)
         if supports_zero_font_text(plain):
             return str(font_path), plain
+        cleaned = _strip_unsupported_symbols(plain, supports_zero_font_text)
+        if cleaned and supports_zero_font_text(cleaned):
+            return str(font_path), cleaned
         raise MinimumReadableLayoutError(
             "minimum readable layout: Zero-Font does not cover all graphemes in text "
             "(unsupported script or combining mark; no .ttf fallback fonts installed)"
@@ -220,6 +247,13 @@ def drawable(font_path, text: str) -> tuple[Path | str, str]:
     plain = _plain_punctuation(font_path,text)
     if font_draws_text(font_path,plain):
         return font_path,plain
+    cleaned = _strip_unsupported_symbols(plain, lambda g: font_draws_text(font_path, g))
+    if cleaned and font_draws_text(font_path, cleaned):
+        return font_path, cleaned
+    if cleaned:
+        paths2 = choose_faces(cleaned, candidates, _covers_grapheme)
+        if paths2 is not None:
+            return (Path(paths2[0]) if len(paths2) == 1 else _CASCADE_PREFIX + json.dumps(paths2)), cleaned
     raise MinimumReadableLayoutError("minimum readable layout: no installed font covers all graphemes")
 
 
