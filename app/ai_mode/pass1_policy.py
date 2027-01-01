@@ -191,6 +191,12 @@ def _collect_pass1_skip_and_preserve(items, objs_by_page, pending_set):
             # at least one skip/title (credit/staff/banner page): preserve
             # non-watermark text instead of wiping it with LaMa.
             non_story_pages.add(pi_k)
+    # Collect active dialogue regions per page first so a stray/overlapping
+    # unread, skip, or sfx box NEVER registers a preserve_region that pastes
+    # original English ink back on top of a cleaned translated bubble
+    # (01b35e59 p25 & p65).
+    active_dialogue_by_page: dict[int, list[dict]] = {}
+    deferred_decisions: list[tuple[object, dict, bool, bool]] = []
     for it in items:
         if it.page_index not in pending_set:
             continue
@@ -211,6 +217,8 @@ def _collect_pass1_skip_and_preserve(items, objs_by_page, pending_set):
                 # Strict SFX policy for real art SFX; if Pass 1 mislabeled a
                 # multi-word sentence as sfx, let it clean & translate as speech.
                 if not _looks_like_art_text(it.raw_text, "sfx"):
+                    if isinstance(obj.get("region"), dict):
+                        active_dialogue_by_page.setdefault(it.page_index, []).append(obj["region"])
                     continue
                 preserve = skip = True
             elif kind == "skip":
@@ -219,16 +227,25 @@ def _collect_pass1_skip_and_preserve(items, objs_by_page, pending_set):
                 # Speech inside a verified bubble mislabeled as title must
                 # still clean & translate normally.
                 if has_bubble_evidence(obj):
+                    if isinstance(obj.get("region"), dict):
+                        active_dialogue_by_page.setdefault(it.page_index, []).append(obj["region"])
                     continue
                 preserve = True
                 skip = _looks_like_art_text(it.raw_text, kind)
             else:
+                if isinstance(obj.get("region"), dict):
+                    active_dialogue_by_page.setdefault(it.page_index, []).append(obj["region"])
                 continue
+        deferred_decisions.append((it, obj, skip, preserve))
+
+    for it, obj, skip, preserve in deferred_decisions:
         if skip:
             for ref in (obj.get("source_boxes") or []):
                 skip_ids_by_page.setdefault(it.page_index, set()).add(str(ref))
         if preserve and isinstance(obj.get("region"), dict):
             region = dict(obj["region"])
+            if _region_overlaps_any(region, active_dialogue_by_page.get(it.page_index) or []):
+                continue
             # Preserve the glyph ink, not the rect: a rect restore revives
             # neighbouring dialogue inside it (ch2 p15).  Objects without
             # letters yet get their ink attached during clean, when the
