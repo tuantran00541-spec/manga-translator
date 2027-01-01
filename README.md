@@ -1,5 +1,5 @@
 <div align="center">
-  <h1>Manga Translator</h1>
+  <h1>Chaos Studio</h1>
   <p><strong>Translate a manga, manhwa or webtoon chapter on your own computer. No GPU, no account.</strong></p>
   <p>
     <a href="https://github.com/tuantran00541-spec/manga-translator/releases/latest">Download</a> ·
