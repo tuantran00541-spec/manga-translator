@@ -18,7 +18,6 @@ from app.inpaint.panel_fill import fit_panel_grid
 from app.logging_config import logger
 from app.manifest_utils import assign_stable_detector_box_ids
 from app.region_policy import geometry_in_preserve_regions, subtract_regions_from_mask
-from app.inpaint.mask_geometry import remap_local_mask_page_space
 from app.mask_store import decode_mask_value
 from app.parameters import (
     DETECTION_CONTENT_STD_MIN,

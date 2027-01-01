@@ -3,24 +3,18 @@ from __future__ import annotations
 
 import copy
 from functools import lru_cache
-from pathlib import Path
 
 import numpy as np
 from fastapi import HTTPException
 from PIL import Image
 
 import app.config as _app_config
-from app.logging_config import logger
 from app.security import validate_managed_path
-from app.ocr.visual_metadata import refresh_page_source_colors, set_source_color
-from app.pipelines import PipelineProfile, resolve_pipeline_profile
+from app.ocr.visual_metadata import refresh_page_source_colors
+from app.pipelines import PipelineProfile
 from app.region_policy import geometry_in_preserve_regions, page_preserve_regions, text_object_in_preserve_region
-from app.render.font_catalog import FontNotFoundError, load_font_catalog
 from app.render.font_selection import resolve_object_font
-from app.render.global_seam import cache_global_raster, group_indices, group_key, mirror_style_changed, render_global_once
-from app.render.identity import _font_files_revision, render_input_signature, stamp_render_artifact
-from app.render.page_renderer import cleanup_tmp, render_boxes_legacy, render_text_objects, style_get
-from app.render.size_bands import chapter_size_bands
+from app.render.page_renderer import render_boxes_legacy, render_text_objects, style_get
 from app.schemas import RenderRequest
 
 _LAYOUT_REASONS = {

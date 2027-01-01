@@ -8,8 +8,6 @@ from __future__ import annotations
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextvars import copy_context
 import copy
-import hashlib
-import json
 import os
 import re
 import threading
@@ -18,7 +16,6 @@ from typing import Any, Callable
 
 import numpy as np
 
-from app.ai_mode.checkpoint import is_state_fresh, state_fingerprint
 from app.logging_config import logger
 from app.translation.genre_menus import parse_genre
 from app.translation.lane_routing import TEXT, VISION
@@ -38,23 +35,15 @@ from app.translation.pass1_read import (
     _compose_sheet,
     _draw_annotated_tile,
     _encode_png_b64,
-    _format_pass1_turn_block,
     _normalize_kind,
     _pack_pass1_turn_groups,
     _pass1_history_window,
 )
 from app.translation.pass2_translate import (
-    NO_CACHE_KEEP_CHUNKS,
     PASS2_CHUNK_SIZE,
-    PASS2_COMPACT_CHARS,
-    PASS2_EPOCH_CHUNKS,
-    PASS2_EPOCH_SEED_CHUNKS,
     Pass2Mixin,
-    _build_pass2_history_packet,
-    _format_pass2_chunk_block,
     _parse_translations,
     _script_line_hash,
-    _strip_diacritics,
     _translation_needs_repair,
     enforce_glossary_diacritics,
 )
@@ -62,34 +51,21 @@ from app.translation.prompt_cache import (
     extract_cache_counts,
     prompt_cache_report_from_stage_usages,
 )
-from app.translation.prompts import shared_rulebook
 from app.translation.session_cache import (
-    NO_CACHE_MISS_STREAK,
     LLMTransport,
     _StageCacheMonitor,
     checkpoint_discard_reason,
-    compute_base_content_fingerprint,
-    compute_waterfall_fingerprint,
-    genre_drift_acceptable,
-    route_content_fingerprint,
-    setting_drift_acceptable,
 )
-from app.translation.token_budget import ContextOverflow, OutputTruncated
 from app.translation.translation_cache import (
     chunk_context_key,
     context_digest as _semantic_context_digest,
     get_translation_cache,
 )
 from app.translation.types import (
-    VALID_L1_KINDS,
-    WATERFALL_CHECKPOINT_VERSION,
     WaterfallItem,
     WaterfallResult,
-    effective_char_budget,
-    is_placeholder_translation,
     is_verbatim_non_translatable,
     normalize_speaker_pair,
-    page_image_digest,
 )
 
 NO_CACHE_MIN_PREFIX_CHARS = 2_000

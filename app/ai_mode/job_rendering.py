@@ -11,12 +11,7 @@ from app.ai_mode.clean_rescue import recover_uncleaned_translated_regions
 from app.ai_mode.job_compat import _j
 from app.ai_mode.job_finish import AIModeFinishMixin
 from app.ai_mode.job_utils import append_capped, detail
-from app.ai_mode.render_checkpoint_mixin import (
-    RenderCheckpointMixin,
-    _has_unrecorded_skipped,
-    _render_entries_match,
-    _render_output_path,
-)
+from app.ai_mode.render_checkpoint_mixin import RenderCheckpointMixin, _has_unrecorded_skipped
 from app.manifest_utils import (
     get_manifest_lock,
     load_manifest_raw,
@@ -25,23 +20,6 @@ from app.manifest_utils import (
 from app.render.identity import _signature_context
 
 MAX_PAGE_RENDER_ATTEMPTS = 4
-
-
-def _has_unrecorded_skipped(manifest: dict, page_index: int) -> bool:
-    pages = manifest.get("pages") or []
-    if not 0 <= page_index < len(pages) or not isinstance(pages[page_index], dict):
-        return False
-    page = pages[page_index]
-    blocked_ids = {
-        str(entry.get("object_id"))
-        for entry in page.get("render_blockers") or []
-        if isinstance(entry, dict) and entry.get("object_id")
-    }
-    return any(
-        str(oid) not in blocked_ids
-        for oid in page.get("render_skipped_objects") or []
-    )
-
 
 
 def _page_needs_render(chapter_id: str, page_index: int, manifest: dict,

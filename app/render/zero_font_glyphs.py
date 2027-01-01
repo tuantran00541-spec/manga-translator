@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import os
 import struct
-import threading
 import unicodedata
 import zlib
 from functools import lru_cache

@@ -1,7 +1,6 @@
 """Anchored text composition around a detector/source letter anchor."""
 from __future__ import annotations
 
-import math
 from functools import lru_cache
 
 import numpy as np
@@ -11,16 +10,11 @@ from app.render.composition_geometry import (
     Composition,
     _break_costs,
     _drift_cap_px,
-    _exclude_art,
-    _ink_rows,
     _interior,
-    _line_spans,
-    _place_ink_rows,
     _search_offset_px,
     _word_spans,
 )
 from app.render.font_metrics import get_font_object
-from app.render.text_fitting import DEFAULT_BODY_FONT_SIZE, REFERENCE_PAGE_WIDTH
 
 
 def _compose_anchored(image, text, frame, font_path, *, preferred, floor, stroke, bold,

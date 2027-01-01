@@ -9,15 +9,8 @@ import numpy as np
 
 from app.detector.boxes import BubbleBox
 from app.detector.ctd_mask import letter_mask, probability
-from app.detector.geometry_nms import _clip_core, _overlaps, _text_box, _welded_words
-from app.detector.ink_mask import (
-    CLOSED_FLAT_MASK,
-    LOCAL_INK_MASK,
-    PRECISE_INK_MASK_SOURCES,
-    expand_local_ink,
-    fills_rectangle,
-    flat_background_ink,
-)
+from app.detector.geometry_nms import _clip_core
+from app.detector.ink_mask import LOCAL_INK_MASK, fills_rectangle
 from app.parameters import DETECTOR_MAX_BOX_AREA_RATIO
 
 AUX_MODEL_NAME = "kiuyha-tuned-new5.onnx"

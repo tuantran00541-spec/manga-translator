@@ -16,7 +16,6 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 from app.logging_config import logger
-from app.ocr.visual_metadata import has_manual_color_profile, has_raw_color_profile
 from app.render.balloon_layout import balloon_chambers
 from app.render.font_catalog import is_zero_font_spec
 from app.render.font_metrics import (

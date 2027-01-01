@@ -2,10 +2,8 @@ from __future__ import annotations
 
 import copy
 import uuid
-from functools import lru_cache
 from pathlib import Path
 
-import numpy as np
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse
 from PIL import Image
@@ -18,26 +16,24 @@ from app.manifest_utils import (
     normalize_manifest_schema, publish_then_commit, publish_group_then_commit,
     record_render_fit_blockers, save_manifest_raw, stamp_render_revision,
 )
-from app.ocr.visual_metadata import refresh_page_source_colors, set_source_color
-from app.pipelines import PipelineProfile, resolve_pipeline_profile
+from app.ocr.visual_metadata import set_source_color
+from app.pipelines import resolve_pipeline_profile
 from app.render.font_catalog import FontNotFoundError, load_font_catalog
 from app.render.identity import _font_files_revision, render_input_signature, stamp_render_artifact
 from app.render.global_seam import (
     cache_global_raster, group_indices, group_key, mirror_style_changed, render_global_once,
 )
-from app.render.font_selection import resolve_object_font
-from app.render.page_renderer import cleanup_tmp, render_boxes_legacy, render_text_objects, style_get
+from app.render.page_renderer import cleanup_tmp, style_get
 from app.render.size_bands import chapter_size_bands
 from app.render.text_renderer import list_available_fonts
 from app.schemas import RenderRequest
 from app.security import validate_chapter_id, validate_managed_path
-from app.region_policy import geometry_in_preserve_regions, page_preserve_regions, text_object_in_preserve_region
+from app.region_policy import text_object_in_preserve_region
 from app.text_objects import clear_resolved_untranslated
 
 router = APIRouter(prefix="/api", tags=["render"])
 
 from app.routers.render_snapshot import (
-    _LAYOUT_REASONS,
     _render_snapshot,
     _request_style_maps,
     _resolve_snapshot_fonts,

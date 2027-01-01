@@ -177,15 +177,6 @@ def _resolved_font_face_ids(spec: str, default_font_key: str, catalog_key: tuple
     )
 
 
-def font_face_ids(spec: str | Path) -> list[str]:
-    spec_str = str(spec)
-    if is_zero_font_spec(spec_str):
-        return ["default"]
-    default_key = str(DEFAULT_FONT.resolve())
-    catalog_key = tuple((str(record.path.resolve()), record.id) for record in load_font_catalog().records)
-    return list(_resolved_font_face_ids(spec_str, default_key, catalog_key))
-
-
 def _strip_unsupported_symbols(text: str, check_fn) -> str:
     """Remove emoji / variation selectors / unsupported pictographs so a single
     stray emoji from an LLM translation can never crash page rendering."""

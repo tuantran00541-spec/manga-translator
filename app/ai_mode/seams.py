@@ -1,44 +1,18 @@
 """Seam geometry helpers and compatibility facade for seam mirrors & overlap deduplication."""
 from __future__ import annotations
 
-import copy
-import re
-import unicodedata
 
 from app.ai_mode.seam_mirrors import (
     LETTERING_KEYS,
-    OWNER_SHARE,
-    _core,
-    _dup_stacked,
-    _global_bubble,
-    _neighbor_candidates,
-    _norm_words,
     _owner,
-    _rect,
-    _separate_lobes,
-    _shifted,
-    _shifted_letters,
-    _source_texts_agree,
-    _source_words,
-    _trim_leading_words,
     create_seam_mirrors,
     drop_duplicated_leading_text,
     seam_mirror_ids,
     sync_seam_mirrors,
 )
 from app.ai_mode.seam_overlap import (
-    _area,
-    _bubble_bboxes_overlap,
-    _fold_words,
-    _is_repeated_token,
-    _letter_rect,
-    _rect_iou,
-    _regions_touch,
-    _same_bubble,
     _shared,
-    _text_duplicate_kind_words,
     _translations_duplicate,
-    _union_rect,
     drop_overlapping_letters,
     enforce_overlap_text_invariant,
 )

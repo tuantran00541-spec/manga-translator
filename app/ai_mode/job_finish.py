@@ -3,11 +3,9 @@ from __future__ import annotations
 
 import asyncio
 import json
-import time
 
 from app import series_memory
 from app.ai_mode.job_compat import _j
-from app.ai_mode.job_utils import append_capped, detail
 from app.config import OUTPUT_DIR
 from app.manifest_utils import (
     get_manifest_lock,

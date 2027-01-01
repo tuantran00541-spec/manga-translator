@@ -5,21 +5,12 @@ import math
 import unicodedata
 from functools import lru_cache
 
-import cv2
 import numpy as np
 from PIL import ImageDraw
 
 from app.render.composition_anchored import _compose_anchored
 from app.render.composition_geometry import (
-    DRIFT_CAP_FRACTION,
-    DRIFT_CAP_MAX_PX,
-    DRIFT_CAP_MIN_PX,
-    SEARCH_OFFSET_FRACTION,
-    SEARCH_OFFSET_MAX_PX,
     Composition,
-    _BREAK_BEFORE,
-    _UNSPACED,
-    _VI_FORWARD_WORDS,
     _break_costs,
     _drift_cap_px,
     _edge_distances,

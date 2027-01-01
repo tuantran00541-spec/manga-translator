@@ -10,14 +10,11 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from app.bubble_evidence import has_bubble_evidence, has_source_ink, item_has_bubble_evidence
+from app.bubble_evidence import has_bubble_evidence, item_has_bubble_evidence
 from app.config import PROCESSED_DIR, RAW_DIR
 from app.image_io import read_image, write_image
 from app.inpaint.cleanup_verification import retained_source_ink_stats
-from app.logging_config import logger
-from app.manifest_utils import atomic_replace
 from app.preserve_ink import attach_preserve_ink, restore_preserve_region
-from app.region_policy import geometry_in_preserve_regions
 from app.security import validate_managed_path
 from app.translation.request_ledger import CHAPTER_REQUEST_LIMIT
 
@@ -37,15 +34,7 @@ def _is_scanlator_watermark(text: str) -> bool:
 
 
 
-def _hallucination_or_watermark_reason(
-    chapter_id: str,
-    pi: int,
-    obj: dict,
-    page: dict,
-    raw_src: str,
-    vi_text: str,
-    raw_cache: dict[int, object],
-) -> str | None:
+def _hallucination_or_watermark_reason(raw_src: str, vi_text: str) -> str | None:
     """Only block explicit scanlator watermarks/credits — never drop real dialogue via CV."""
     from app.region_policy import is_non_story_credit_text
 

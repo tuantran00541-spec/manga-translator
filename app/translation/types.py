@@ -7,7 +7,6 @@ import math
 import re
 from typing import Any
 
-import cv2
 import numpy as np
 
 from app.bubble_evidence import derive_container_hint, has_bubble_evidence

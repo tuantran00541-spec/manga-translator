@@ -1,18 +1,14 @@
 from __future__ import annotations
 
-import math
 import re
-import unicodedata
 from dataclasses import dataclass
-from functools import lru_cache
 
 import cv2
 import numpy as np
 from PIL import Image, ImageDraw
 
 from app.detector.bubble_mask import _mask_spans
-from app.render.font_metrics import get_font_object
-from app.render.text_fitting import DEFAULT_BODY_FONT_SIZE, REFERENCE_PAGE_WIDTH, _word_units
+from app.render.text_fitting import _word_units
 
 
 _UNSPACED = re.compile(r"[\u2e80-\u9fff\uac00-\ud7af]")

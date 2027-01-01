@@ -5,19 +5,14 @@ import copy
 import hashlib
 import json
 import os
-import re
-import unicodedata
 from typing import Any
 
-from app.ai_mode.checkpoint import state_fingerprint
 from app.logging_config import logger
 from app.translation.genre_menus import GENRE_DESCRIPTIONS, parse_genre
-from app.translation.lane_routing import TEXT
 from app.translation.prompts import UNTRUSTED_DATA_RULE, compact_translation_menu, shared_rulebook
 from app.translation.session_cache import _StageCacheMonitor
-from app.translation.token_budget import ContextOverflow, OutputTruncated
+from app.translation.token_budget import ContextOverflow
 from app.translation.translation_cache import translation_cache_key
-from app.translation.types import is_placeholder_translation
 
 PASS2_CHUNK_SIZE = max(1, int(os.getenv("MANGA_PASS2_CHUNK_SIZE", "30") or 30))
 PASS2_COMPACT_CHARS = max(8_000, int(os.getenv("MANGA_PASS2_COMPACT_CHARS", "64000") or 64000))

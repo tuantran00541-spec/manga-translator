@@ -16,7 +16,6 @@ from PIL import Image, ImageFont
 from app.render import zero_font_native as _zfn
 
 from app.render.zero_font_dna import (
-    _SERIF_FEET,
     _catmull_rom,
     _default_style,
     _resample_linear,
@@ -26,8 +25,6 @@ from app.render.zero_font_glyphs import (
     ZERO_FONT_ENV,
     ZERO_FONT_ID,
     ZERO_FONT_SFX_ID,
-    _is_arabic_char,
-    _is_cjk_char,
     _visual_line_order,
     decompose_vi_char,
     get_glyph_strokes,
@@ -42,14 +39,11 @@ from app.render.zero_font_raster import (
     _DESCENT_RATIO,
     _build_rs_line_inputs,
     _cached_glyph_splines,
-    _cached_glyph_stroke_bytes,
-    _char_advance_and_base,
     _draw_styled_stroke,
     _line_units,
     _mark_geometry,
     _rasterize_line_mask,
     _stroke_radius,
-    _wrap_text,
 )
 
 __all__ = [

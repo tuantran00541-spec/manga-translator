@@ -3,13 +3,8 @@ from __future__ import annotations
 import hashlib
 
 from app.parameters import EDITORIAL_STORY_CANDIDATE_CONFIDENCE
-from app.region_policy import (
-    geometry_in_preserve_regions,
-    object_non_story_credit_text,
-    overlap_share,
-    text_object_in_preserve_region,
-)
-from app.text_objects import UNTRANSLATED_DISPOSITION, ensure_page_text_objects, source_box_ids
+from app.region_policy import object_non_story_credit_text
+from app.text_objects import ensure_page_text_objects, source_box_ids
 
 
 EDITORIAL_DISPOSITIONS = frozenset(

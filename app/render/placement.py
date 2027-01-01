@@ -136,45 +136,6 @@ def source_ink_bounds(record, original, clean):
     return None
 
 
-def detector_anchors(obj, source_boxes, original, clean):
-    """Require an independent ink anchor for each source joined into an automatic text object."""
-    refs = source_box_ids(obj)
-    records = [source_boxes.get(ref) for ref in sorted(refs)] if refs else [
-        {**(obj.get("region") or {}), "letters_mask": obj.get("letters_mask")}
-    ]
-    if any(record is None or record.get("removed") or
-           (record.get("ocr_eligible") is False and not obj.get("seam_owner")) for record in records):
-        return ()
-    anchors = []
-    for record in records:
-        anchor = source_ink_bounds(record, original, clean)
-        if anchor is None:
-            # Retry bounded OCR geometry with independent source evidence;
-            # never silently discard a fragment belonging to a joined object.
-            bounds = box_bounds(record)
-            hint = box_bounds(record.get("ocr_text_region"))
-            if bounds is not None and hint is not None and (
-                bounds[0] <= hint[0] < hint[2] <= bounds[2] and bounds[1] <= hint[1] < hint[3] <= bounds[3]
-            ):
-                anchor = source_ink_bounds(dict(zip(("x1","y1","x2","y2"), hint)), original, clean)
-        if anchor is None:
-            return ()
-        anchors.append(anchor)
-    return tuple(anchors)
-
-
-def anchor_union(anchors):
-    return tuple((min if i < 2 else max)(anchor[i] for anchor in anchors) for i in range(4))
-
-
-def covers_source_ink(region, anchor):
-    left, top, right, bottom = region
-    x1, y1, x2, y2 = anchor
-    width = max(0, min(x2, right) - max(x1, left))
-    height = max(0, min(y2, bottom) - max(y1, top))
-    return width * height >= .72 * (x2 - x1) * (y2 - y1)
-
-
 def ink_window(anchor, region):
     """Allow typographic breathing room inside the actual detection around measured ink."""
     x1, y1, x2, y2 = anchor

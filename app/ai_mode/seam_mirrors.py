@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import copy
 import re
-import unicodedata
 
 from app.ai_mode.seam_overlap import _area, _fold_words, _rect_iou, _shared
 

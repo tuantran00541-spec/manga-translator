@@ -11,8 +11,7 @@ import numpy as np
 
 from app.api_proxy import ImageLimitExceeded
 from app.logging_config import logger
-from app.translation.lane_routing import VISION
-from app.translation.prompts import NON_STORY_SKIP_TAXONOMY, UNTRUSTED_DATA_RULE
+from app.translation.prompts import NON_STORY_SKIP_TAXONOMY
 from app.translation.types import VALID_L1_KINDS, WaterfallItem
 
 PAGES_PER_SHEET = 4

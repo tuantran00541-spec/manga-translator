@@ -184,15 +184,6 @@ def _report_from_stage_buckets(
     return report
 
 
-def prompt_cache_report_from_stage_buckets(
-    stage_buckets: dict[str, dict[str, Any]],
-    *,
-    pass_buckets: dict[str, dict[str, Any]] | None = None,
-) -> dict[str, Any]:
-    """Report from pre-aggregated per-stage buckets (waterfall stage stats)."""
-    return _report_from_stage_buckets(stage_buckets or {}, pass_buckets=pass_buckets)
-
-
 def prompt_cache_report_from_stage_usages(
     stage_usages: dict[str, Iterable[dict[str, Any] | None]],
 ) -> dict[str, Any]:

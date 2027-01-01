@@ -13,7 +13,6 @@ from app.manifest_utils import (
     load_manifest_raw,
     save_manifest_raw,
 )
-from app.pipelines import resolve_pipeline_profile
 from app.secret_store import get_provider_config
 from app.security import validate_managed_path, validate_url
 from app.text_objects import ensure_page_text_objects

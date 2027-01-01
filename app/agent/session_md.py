@@ -33,13 +33,6 @@ def _sha(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8", "replace")).hexdigest()
 
 
-def _tail_words(text: str, limit: int) -> str:
-    words = list(_WORD_RE.finditer(text or ""))
-    if len(words) <= limit:
-        return text
-    return text[words[-limit].start():]
-
-
 def _chunks_by_words(text: str, limit: int) -> list[str]:
     words = list(_WORD_RE.finditer(text or ""))
     if len(words) <= limit:

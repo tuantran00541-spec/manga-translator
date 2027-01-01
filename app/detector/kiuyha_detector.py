@@ -279,10 +279,6 @@ class KiuyhaTextDetector(KiuyhaLegacyMixin, KiuyhaSegmentMixin):
             if float(b[4]) >= self.conf_threshold
         ]
         low = getattr(self._low_cache, "value", None) or []
-        for bx1, by1, bx2, by2, score in sorted(low, key=lambda b: -b[4]):
-            if score >= self.conf_threshold:
-                if bx2 - bx1 >= 15 and by2 - by1 >= 10:
-                    groups.append([int(bx1), int(by1), int(bx2), int(by2), float(score)])
         added = 0
         for bx1, by1, bx2, by2, score in sorted(low, key=lambda b: -b[4]):
             if added >= 4 or not (RESCUE_MIN_SCORE <= score < self.conf_threshold):

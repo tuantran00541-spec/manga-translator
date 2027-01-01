@@ -9,7 +9,6 @@ import numpy as np
 
 from app.detector.boxes import BubbleBox
 from app.detector.bubble_mask import mask_row_spans
-from app.parameters import MASK_DILATE_KERNEL_SIZE
 
 # Harness ablation switch for closed-bubble rim barrier (GOAT removal path:
 # disable via MANGA_HARNESS_BUBBLE_RIM_GUARD=0 to measure paired ON vs OFF).

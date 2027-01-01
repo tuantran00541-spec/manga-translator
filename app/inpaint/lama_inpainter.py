@@ -6,11 +6,7 @@ import threading
 import cv2
 import numpy as np
 
-from app.config import (
-    LAMA_DYNAMIC_FALLBACK_MODEL,
-    LAMA_DYNAMIC_MODEL,
-    LAMA_MODEL,
-)
+from app.config import LAMA_DYNAMIC_FALLBACK_MODEL, LAMA_DYNAMIC_MODEL
 from app.detector.boxes import BubbleBox
 from app.detector.ink_mask import CLOSED_FLAT_MASK, PANEL_INK_MASK
 from app.detector.mask_builder import (
@@ -38,9 +34,6 @@ from app.inpaint.lama_runtime import (
     _dm10g_enabled,
     _lama_model_candidates,
     _local_box,
-    _optional_env_flag,
-    _should_recycle_fixed_session,
-    _tight_cgroup_memory_limit,
 )
 from app.inpaint.lama_session import LamaSessionRecoveryMixin
 from app.inpaint.router import apply_api_batch, iter_manual_mask_components

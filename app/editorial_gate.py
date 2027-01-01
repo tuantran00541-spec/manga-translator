@@ -4,8 +4,6 @@ from __future__ import annotations
 from app.editorial_coverage import (
     _join_accounted_for,
     _overlap_drop_accounted_for,
-    _rect_covers,
-    _rect_or_none,
     _seam_mirror_accounted_for,
     _unresolved_chapter_regions,
     _zero_box_issue_unresolved,
@@ -15,8 +13,6 @@ from app.editorial_dispositions import (
     CLEANUP_DISPOSITIONS,
     EDITORIAL_DISPOSITIONS,
     EDITORIAL_DROP_DISPOSITIONS,
-    STORY_CLASS_NAMES,
-    STORY_SEMANTIC_TYPES,
     _append_blocker,
     _blocker,
     _cleanup_disposition,
@@ -37,7 +33,7 @@ from app.region_policy import (
     overlap_share,
     text_object_in_preserve_region,
 )
-from app.text_objects import UNTRANSLATED_DISPOSITION, ensure_page_text_objects, source_box_ids
+from app.text_objects import UNTRANSLATED_DISPOSITION, source_box_ids
 
 
 def editorial_preflight(

@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import copy
 import os
-from collections import OrderedDict
 
 import cv2
 import numpy as np

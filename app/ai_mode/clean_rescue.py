@@ -6,7 +6,6 @@ render begins.
 """
 from __future__ import annotations
 
-from pathlib import Path
 
 from app.ai_mode.job_compat import _j
 from app.manifest_utils import (

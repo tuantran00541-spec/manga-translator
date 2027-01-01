@@ -8,11 +8,7 @@ from app.editorial_dispositions import (
     _reviewed_disposition,
     is_story_candidate,
 )
-from app.region_policy import (
-    geometry_in_preserve_regions,
-    overlap_share,
-    text_object_in_preserve_region,
-)
+from app.region_policy import geometry_in_preserve_regions, text_object_in_preserve_region
 from app.text_objects import source_box_ids
 
 

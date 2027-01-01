@@ -5,7 +5,6 @@ import base64
 import copy
 import json
 import re
-from typing import Any
 
 import cv2
 import numpy as np

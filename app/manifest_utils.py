@@ -1,18 +1,14 @@
 """Manifest I/O, locking, revisioning, and compatibility facade."""
 from __future__ import annotations
 
-import copy
-import hashlib
 import json
 import marshal
 import os
-import shutil
 import time
 import uuid
 from contextlib import contextmanager
 from pathlib import Path
 from fastapi import HTTPException
-from PIL import Image
 from filelock import FileLock, Timeout
 
 from app.config import OUTPUT_DIR, PROCESSED_DIR
@@ -20,8 +16,6 @@ from app.logging_config import logger
 from app.mask_store import externalize_page_masks, prune_page_masks
 from app.manifest_blockers import (
     RENDER_FIT_FAILURE_GUARDS,
-    _get_manual_mask_state,
-    _is_inactive_object,
     capture_processing_state,
     clear_render_fit_blockers,
     collect_render_fit_blockers,
@@ -33,36 +27,21 @@ from app.manifest_blockers import (
     stale_clean_by_fingerprint,
 )
 from app.manifest_schema import (
-    MANIFEST_SCHEMA_VERSION,
-    _box_iou,
-    _legacy_box_id,
-    _normalize_box_ocr_cache,
-    _try_file_revision,
-    _try_image_dimensions,
     assign_stable_detector_box_ids,
     bump_page_revision,
     new_box_id,
     normalize_manifest_schema,
 )
 from app.manifest_transactions import (
-    _ARTIFACT_TRANSACTION_PATTERN,
     _STALE_TEMP_PATTERNS,
     PageArtifactTransaction,
-    _artifact_path_under,
-    _copy_rollback_snapshot,
-    _manifest_page_artifact_state,
     atomic_replace,
     cleanup_stale_temp_artifacts,
     publish_group_then_commit,
     publish_then_commit,
     recover_page_artifact_transactions,
 )
-from app.parameters import (
-    DETECTOR_STABLE_ID_IOU_MIN,
-    MANIFEST_LOCK_TIMEOUT_SECONDS,
-    PAGE_LOCK_TIMEOUT_SECONDS,
-    STALE_TEMP_MAX_AGE_SECONDS,
-)
+from app.parameters import MANIFEST_LOCK_TIMEOUT_SECONDS, PAGE_LOCK_TIMEOUT_SECONDS
 from app.security import validate_chapter_id, validate_managed_path
 
 

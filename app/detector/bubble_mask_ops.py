@@ -6,15 +6,7 @@ from collections import OrderedDict
 
 import numpy as np
 
-from app.detector.bubble_mask import (
-    MASK_ROWS,
-    _empty_rows,
-    _exact_spans,
-    _intersect_interval_lists,
-    _mask_spans,
-    _merge_intervals,
-    _rows_from_spans,
-)
+from app.detector.bubble_mask import MASK_ROWS, _exact_spans, _mask_spans, _rows_from_spans
 
 
 def _mask_from_spans(spans: list[tuple[int, int, list[tuple[int, int]]]],

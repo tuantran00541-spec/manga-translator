@@ -4,12 +4,10 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
-import os
 import uuid
 from pathlib import Path
 from PIL import Image
 
-from app.config import PROCESSED_DIR
 from app.inpaint.mask_geometry import reconcile_detector_geometry_override
 from app.ocr.identity import (
     OCR_CACHE_FIELDS,

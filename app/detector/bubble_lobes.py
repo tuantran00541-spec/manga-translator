@@ -22,9 +22,7 @@ from app.detector.bubble_mask import (
     WAIST_MAX_RATIO,
     WAIST_MIN_HEIGHT_PX,
     WAIST_MIN_HEIGHT_SHARE,
-    _exact_spans,
     _mask_spans,
-    _rows_from_spans,
 )
 
 

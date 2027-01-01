@@ -6,7 +6,7 @@ import math
 import cv2
 import numpy as np
 
-from app.detector.boxes import BubbleBox, _merge_mask_evidence, apply_final_nms
+from app.detector.boxes import BubbleBox
 from app.detector.bubble_mask import (
     GAP_MIN_CONTAINMENT,
     GAP_MIN_SIDE_SHARE,
@@ -16,7 +16,6 @@ from app.detector.bubble_mask import (
     find_waist,
     split_bubble_mask,
 )
-from app.detector.ctd_mask import letter_mask
 from app.knobs import knob
 from app.parameters import KIUYHA_F2_ALLNMS_IOU, KIUYHA_F2_ALLNMS_OVERLAP_SHARE
 

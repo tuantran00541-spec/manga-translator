@@ -2,8 +2,6 @@
 from __future__ import annotations
 
 import asyncio
-import json
-from pathlib import Path
 from collections import OrderedDict
 import math
 import os
@@ -33,7 +31,7 @@ class _BoundedImageDict(OrderedDict):
 from fastapi import HTTPException
 
 from app.ai_mode.job_utils import append_capped, detail
-from app.bubble_evidence import has_bubble_evidence, has_source_ink, item_has_bubble_evidence
+from app.bubble_evidence import has_bubble_evidence, has_source_ink
 from app.translation.prompt_cache import merge_prompt_cache_with_ledger
 from app.translation.request_ledger import CHAPTER_REQUEST_LIMIT, request_lane
 
@@ -48,7 +46,6 @@ from app.ai_mode.pass1_policy import (
     _is_scanlator_watermark,
     _looks_like_art_text,
     _promote_skipped_bubble_ocr,
-    _proposal_box_ink_mask,
     _region_overlaps_any,
     _review_page_digest,
     chapter_request_limit,
@@ -583,9 +580,7 @@ class ChapterFlowMixin:
                 if obj is None:
                     continue
                 role = KIND_TO_TYPOGRAPHY_ROLE.get(it.kind, "dialogue")
-                hall_reason = _hallucination_or_watermark_reason(
-                    self.job.chapter_id, pi, obj, page, it.raw_text, it.vi_text, raw_cache_wf,
-                )
+                hall_reason = _hallucination_or_watermark_reason(it.raw_text, it.vi_text)
                 _bubble_evidence = has_bubble_evidence(obj)
                 # Policy: standalone art SFX outside bubbles stays untouched
                 # (preserved raw, not translated/cleaned). Bubble-enclosed SFX

@@ -2,14 +2,9 @@
 from __future__ import annotations
 
 import copy
-import hashlib
-import json
-import os
 from pathlib import Path
 
-from app.config import OUTPUT_DIR, PROCESSED_DIR
 from app.logging_config import logger
-from app.security import validate_managed_path
 
 
 RENDER_FIT_FAILURE_GUARDS = frozenset({

@@ -8,10 +8,8 @@ import time
 import uuid
 from pathlib import Path
 
-from app.config import OUTPUT_DIR, PROCESSED_DIR
 from app.logging_config import logger
 from app.parameters import STALE_TEMP_MAX_AGE_SECONDS
-from app.security import validate_chapter_id, validate_managed_path
 
 _STALE_TEMP_PATTERNS = (
     "manifest.json.*.tmp",

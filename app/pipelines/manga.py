@@ -19,7 +19,7 @@ from PIL import Image
 from app.config import MANGA_TEXT_MODEL
 from app.detector import ctd_native as _cn
 from app.detector.boxes import BubbleBox, apply_final_nms
-from app.detector.ctd_mask import letter_mask, still_reads
+from app.detector.ctd_mask import letter_mask
 from app.detector.ink_mask import (
     CLOSED_FLAT_MASK,
     LOCAL_INK_MASK,

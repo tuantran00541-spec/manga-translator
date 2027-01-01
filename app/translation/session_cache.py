@@ -1,8 +1,6 @@
 """Unified LLM transport, lane routing, cache monitoring, and checkpoint fingerprints."""
 from __future__ import annotations
 
-import copy
-import hashlib
 import json
 import os
 import re
@@ -13,8 +11,8 @@ import requests
 from fastapi import HTTPException
 
 from app import api_proxy
-from app.ai_mode.checkpoint import is_state_fresh, state_fingerprint
-from app.ai_mode.vision_json import parse_json_object, sum_usage_dicts
+from app.ai_mode.checkpoint import state_fingerprint
+from app.ai_mode.vision_json import parse_json_object
 from app.ai_providers import (
     PROVIDERS,
     AIProvider,
@@ -45,18 +43,13 @@ from app.translation.lane_routing import (
     probe_interval_s,
     role_for_messages,
 )
-from app.translation.prompt_cache import (
-    add_usage_to_bucket,
-    empty_cache_bucket,
-    extract_cache_counts,
-)
+from app.translation.prompt_cache import extract_cache_counts
 from app.translation.request_ledger import RequestLedger, active_ledger, route_context
 from app.translation.token_budget import BillableResponseError, ContextOverflow, OutputTruncated
 from app.translation.types import (
     WATERFALL_CHECKPOINT_VERSION,
     WATERFALL_PROMPT_VERSION,
     WaterfallItem,
-    _is_all_caps_alpha,
 )
 from app.visual_qc.deepseek_region_client import _extract_output_text, _safe_error_detail
 from app.visual_qc.gemini_interactions import (

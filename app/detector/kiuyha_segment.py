@@ -1,136 +1,38 @@
 """CTD / flat-island / display-cluster segmentation mixin for KiuyhaTextDetector."""
 from __future__ import annotations
 
-import math
-import os
-import threading
 import time
-from pathlib import Path
 
 import cv2
 import numpy as np
 
-from app.detector import ctd_native as _cn
-from app.detector.boxes import BubbleBox, _merge_mask_evidence, apply_final_nms
-from app.detector.bubble_mask import (
-    GAP_MIN_CONTAINMENT,
-    GAP_MIN_SIDE_SHARE,
-    PageEdges,
-    _letters_inside_mask,
-    derive_bubble_mask,
-    find_waist,
-    split_bubble_mask,
-)
-from app.detector.ctd_mask import letter_mask, probability, still_reads
+from app.detector.boxes import BubbleBox
+from app.detector.ctd_mask import letter_mask, probability
 from app.detector.display_split import (
     DISPLAY_ENCLOSURE_MIN,
     enclosure_share,
     filled_silhouette,
     split_display_letters,
 )
-from app.detector.geometry_nms import (
-    BLOCK_GAP,
-    BLOCK_LINE_SPREAD,
-    BLOCK_MIN_WIDTH,
-    BLOCK_OFFSET,
-    BLOCK_SPACING,
-    JOIN_STACK_CENTRE,
-    JOIN_STACK_GAP,
-    OBB_AREA_GAIN_MAX_RATIO,
-    SAME_DETECTION_IOU,
-    SAME_LINE,
-    SAME_LINE_X,
-    UNION_SHARE,
-    _attach_bubble_masks,
-    _attach_solo_obb,
-    _attach_solo_obbs,
-    _box_foreground_bool,
-    _box_iou,
-    _clip_core,
-    _clip_letters_to_cut,
-    _contact_pivoted_obb,
-    _core_letters,
-    _cross_group_nms,
-    _dominant_text_angle,
-    _downgrade_ui_container_masks,
-    _has_border_wall,
-    _letter_geometry,
-    _letters_coherent,
-    _line_runs,
-    _overlap_is_separate_bubble,
-    _overlaps,
-    _rows,
-    _same_detection,
-    _separate,
-    _split_blocks,
-    _split_shared_union_masks,
-    _split_sideways,
-    _text_box,
-    _tight_letter_rect_and_pts,
-    _trim_bubble_mask,
-    _waist_letter_shares,
-    _welded_words,
-)
+from app.detector.geometry_nms import _attach_bubble_masks, _attach_solo_obbs, _text_box
 from app.detector.ink_mask import (
     CLOSED_FLAT_MASK,
     LOCAL_INK_MASK,
-    PRECISE_INK_MASK_SOURCES,
     expand_local_ink,
     fills_rectangle,
     flat_background_ink,
 )
 from app.detector.segmenter import (
-    AUX_MODEL_ENV,
-    AUX_MODEL_NAME,
-    BRAILLE_UI_CONF,
-    BRAILLE_UI_MIN_CHROMA,
-    BRAILLE_UI_MIN_REGION_AREA,
-    BRAILLE_UI_MIN_SHARE,
-    BRAILLE_UI_MIN_VALUE,
-    MASKLESS_DARK_DROP,
     MASKLESS_MAX_LETTER_FILL,
     MASKLESS_MIN_COVERAGE,
-    MASKLESS_MIN_PIECES,
-    MASKLESS_MIN_SCORE,
-    MASKLESS_PIECE_PX,
-    MASKLESS_PIECE_SHARE,
-    MASKLESS_SMALL_BOX_AREA,
-    OVERVIEW_WHITE_BUBBLE_BRIGHT_L,
-    OVERVIEW_WHITE_BUBBLE_DARK_L,
-    OVERVIEW_WHITE_BUBBLE_DARK_SHARE,
-    OVERVIEW_WHITE_BUBBLE_MIN_SHARE,
-    OVERVIEW_WHITE_BUBBLE_MIN_WIDTH_SHARE,
-    _bright_pieces,
-    _build_ui_braille_canvas,
-    _chromatic_contrast_probe,
     _clamp_to_core,
-    _core_letter_span,
-    _dark_pieces,
     _enhanced_letter_mask,
-    _has_letter_piece,
-    _has_strong_aux_letter_evidence,
     _is_fragment_letters_mask,
     _is_severe_sfx_fragment,
     _is_white_bubble_display,
-    _mask_coverage,
-    _opponent_braille_crop,
     _opponent_letter_mask,
-    _passes_anti_junk,
-    _passes_glyph_plausibility,
-    _resolve_aux_model_path,
-    _restore_outline_glyphs,
     _rotated_letter_mask,
-    _stretch,
     _white_bubble_display_mask,
-    _word_blobs,
-)
-from app.knobs import knob
-from app.model_contracts import validate_kiuyha_session
-from app.ort_utils import SessionCpuFallback, make_session
-from app.parameters import (
-    DETECTOR_MAX_BOX_AREA_RATIO,
-    KIUYHA_F2_ALLNMS_IOU,
-    KIUYHA_F2_ALLNMS_OVERLAP_SHARE,
 )
 from app.detector.kiuyha_constants import *
 

@@ -1,11 +1,8 @@
-import os
-from dataclasses import dataclass
 
 import numpy as np
 import cv2
 
 from app.detector.boxes import BubbleBox
-from app.detector.bubble_mask import mask_row_spans
 from app.detector.ink_mask import PRECISE_INK_MASK_SOURCES, expand_local_ink, fills_rectangle, flat_background_ink
 from app.parameters import DETECTOR_CONFIDENCE_MAX
 from app.logging_config import logger
@@ -24,19 +21,13 @@ AUTO_DESTRUCTIVE_MASK_SOURCES = frozenset(
 
 from app.detector.rim_protect import (
     HARNESS_BUBBLE_RIM_GUARD_ENV,
-    _BandGeometry,
     _border_ink_components,
-    _border_ink_components_cropped,
-    _bubble_border_band_cropped,
     _bubble_interior_masks,
-    _exempt_letter_mask,
-    bubble_border_band,
     bubble_border_protect_mask,
     bubble_interior_masks,
     bubble_rim_guard_enabled,
     clip_mask_to_bubble_borders,
     manual_mask_protect_mask,
-    protect_bubble_borders,
 )
 
 
