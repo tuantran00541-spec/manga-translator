@@ -327,13 +327,15 @@ def editorial_preflight(
                 )
                 continue
 
-            source_text = str(obj.get("ocr_text") or "").strip()
+            source_text = str(obj.get("ocr_text") or obj.get("source_read") or "").strip()
             translation = str(obj.get("translation") or "").strip()
             if "source_read_conflict" in obj and not script_review_is_current(obj):
                 _append_blocker(blockers, blocker_keys, _blocker(
                     "source_read_conflict", page_index, obj=obj,
                     reason="OCR and vision source readings disagree; verify the source and translation"))
             if not source_text and not translation:
+                if obj.get("translation_attempted") and _norm(obj.get("vision_kind")) in ("skip", "sfx", "fragment"):
+                    continue
                 _append_blocker(
                     blockers,
                     blocker_keys,

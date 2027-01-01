@@ -214,9 +214,11 @@ def _collect_pass1_skip_and_preserve(items, objs_by_page, pending_set):
             if kind in ("skip", "sfx", "title") and is_non_story_credit_text(it.raw_text):
                 preserve = skip = True
             elif kind == "sfx":
-                # Strict SFX policy for real art SFX; if Pass 1 mislabeled a
-                # multi-word sentence as sfx, let it clean & translate as speech.
-                if not _looks_like_art_text(it.raw_text, "sfx"):
+                # Strict SFX policy for standalone art SFX; rescue dialogue
+                # mislabeled as sfx when it is a multi-word sentence OR short
+                # Latin speech inside a verified speech bubble ("HMM", "I CAN'T").
+                is_in_bubble_speech = has_bubble_evidence(obj) and bool(re.search(r"[A-Za-zÀ-ỹ]", str(it.raw_text or "")))
+                if not _looks_like_art_text(it.raw_text, "sfx") or is_in_bubble_speech:
                     if isinstance(obj.get("region"), dict):
                         active_dialogue_by_page.setdefault(it.page_index, []).append(obj["region"])
                     continue

@@ -216,153 +216,25 @@ class ReaderFirstClient(Pass1Mixin, Pass2Mixin, LLMTransport):
 
         vision_route = self.lane_router.route_for(VISION)
         text_route = self.lane_router.route_for(TEXT)
-        # Bind fingerprints to page pixels like the waterfall path: item
-        # signatures are coordinates only, so replaced raw pages with
-        # unchanged detections must not replay stale Pass 1 reads.
-        image_digests: dict[str, str] = {}
-        for page_index in sorted({it.page_index for it in items}):
-            try:
-                image_digests[str(page_index)] = page_image_digest(image_loader(page_index))
-            except Exception:
-                image_digests[str(page_index)] = "load-error"
-        rf_pass1_prompts = [
-            self._reading_guidance(session=False),
-            self._reading_guidance(session=True),
-            self._build_pass1_system_prompt(session=False),
-            self._build_pass1_system_prompt(session=True),
-        ]
-        rf_pass2_prompts = [
-            self._pass2_static_prompt(),
-            self._pass2_prompt_version(genre, comic_format),
-            self._build_pass2_system_prompt(),
-        ]
-        fp_common = {
-            "genre": genre,
-            "comic_format": comic_format,
-            "session_mode": self.session_mode,
-            "rulebook_include_ingest_rules": False,
-        }
-        fp_common_p1 = {
-            "comic_format": comic_format,
-            "session_mode": self.session_mode,
-            "rulebook_include_ingest_rules": False,
-        }
-        fp = compute_waterfall_fingerprint(
-            items=items,
-            provider_id=vision_route.provider_id,
-            model=vision_route.model,
-            target_lang=self.target_lang,
+        from app.translation.reader_first_checkpoint import (
+            build_pass2_script_lines,
+            init_reader_first_checkpoint,
+        )
+
+        state, state_fresh, pass1_ok, pass2_route_ok = init_reader_first_checkpoint(
+            self,
+            items,
+            image_loader=image_loader,
+            vision_route=vision_route,
+            text_route=text_route,
             story_notes=story_notes,
             existing_setting=existing_setting,
+            genre=genre,
+            comic_format=comic_format,
             series_characters=series_characters,
             series_glossary=series_glossary,
-            provider_base=vision_route.provider_base,
-            image_digests=image_digests,
-            extra_prompts=rf_pass1_prompts + rf_pass2_prompts,
-            **fp_common,
+            checkpoint_state=checkpoint_state,
         )
-        # Per-pass fingerprints: Pass 1 cache validity follows the vision
-        # lane (independent of genre, which Pass 1 never sees and Pass 2
-        # writes into manifest["genre"]), Pass 2 follows the text lane,
-        # and the route-less base fingerprint proves the checkpoint belongs
-        # to this chapter content regardless of self-inferred genre/setting.
-        pass1_fp = route_content_fingerprint(
-            items=items, route=vision_route, target_lang=self.target_lang,
-            story_notes=story_notes, image_digests=image_digests,
-            extra_prompts=rf_pass1_prompts, **fp_common_p1,
-        )
-        pass2_fp = route_content_fingerprint(
-            items=items, route=text_route, target_lang=self.target_lang,
-            story_notes=story_notes, image_digests=image_digests,
-            extra_prompts=rf_pass2_prompts, **fp_common,
-        )
-        content_fp = pass1_fp
-        base_fp = compute_base_content_fingerprint(
-            items=items, target_lang=self.target_lang, story_notes=story_notes,
-            image_digests=image_digests,
-            extra_prompts=rf_pass1_prompts, **fp_common_p1,
-        )
-        legacy_content_fp = (
-            str(checkpoint_state.get("content_fingerprint") or "")
-            if isinstance(checkpoint_state, dict) else ""
-        )
-        full_fp_match = is_state_fresh(checkpoint_state, fp)
-        pass1_ok = full_fp_match or (
-            isinstance(checkpoint_state, dict)
-            and (
-                str(checkpoint_state.get("pass1_fingerprint") or "") == pass1_fp
-                or legacy_content_fp == pass1_fp
-            )
-        )
-        pass2_route_ok = full_fp_match or (
-            isinstance(checkpoint_state, dict)
-            and (
-                str(checkpoint_state.get("pass2_fingerprint") or "") == pass2_fp
-                or legacy_content_fp == pass2_fp
-            )
-        )
-        base_ok = full_fp_match or (
-            isinstance(checkpoint_state, dict)
-            and (
-                str(checkpoint_state.get("base_content_fingerprint") or "") == base_fp
-                or legacy_content_fp in (pass1_fp, pass2_fp)
-            )
-        )
-        # Accept the checkpoint when the full fingerprint matches, or when
-        # only setting/genre/series drifted (this chapter's own translate
-        # phase writes inferred setting and genre to the manifest and finish
-        # learns series memory; neither may invalidate Pass 1 reads or
-        # finished Pass 2 translations after a clean/review/render crash).
-        # Also allow reusing a completed translate checkpoint when the job
-        # itself resumed mid-pipeline (clean/render crash).
-        setting_ok = setting_drift_acceptable(checkpoint_state, existing_setting)
-        genre_ok = genre_drift_acceptable(checkpoint_state, genre)
-        state_fresh = full_fp_match or (
-            isinstance(checkpoint_state, dict)
-            and checkpoint_state.get("version") == WATERFALL_CHECKPOINT_VERSION
-            and base_ok
-            and setting_ok
-            and genre_ok
-        )
-        discard = checkpoint_discard_reason(
-            checkpoint_state,
-            state_fresh=state_fresh,
-            pass1_ok=pass1_ok,
-            full_fp_match=full_fp_match,
-            pass2_route_ok=pass2_route_ok,
-            base_ok=base_ok,
-            setting_ok=setting_ok,
-            genre_ok=genre_ok,
-        )
-        if discard is not None:
-            logger.warning(
-                "Reader-First checkpoint Pass 1 discarded (re-read required): {}",
-                discard,
-            )
-        state = copy.deepcopy(checkpoint_state) if state_fresh else {
-            "version": WATERFALL_CHECKPOINT_VERSION,
-            "fingerprint": fp,
-            "mode": "reader_first",
-        }
-        if state_fresh and not pass1_ok:
-            # Vision lane changed but content is identical (base
-            # fingerprint matched): keep Pass 1 rows/turns and read only
-            # what is missing.  Mid-job fallback already mixes models
-            # per row (route_by_seq keeps provenance); wiping here forced
-            # a full chapter re-read on a provider-store change
-            # (Grand Duke ch1: 39 turns replayed).
-            logger.info(
-                "Reader-First vision lane changed on resume; keeping {} "
-                "Pass 1 rows (same content), reading only missing turns",
-                len(state.get("pass1_by_seq") or {}),
-            )
-        state["fingerprint"] = fp
-        state["content_fingerprint"] = content_fp
-        state["base_content_fingerprint"] = base_fp
-        state["pass1_fingerprint"] = pass1_fp
-        state["pass2_fingerprint"] = pass2_fp
-        state.setdefault("input_setting", existing_setting)
-        state.setdefault("input_genre", str(genre or "").strip())
 
         pass1_by_seq: dict[int, dict[str, Any]] = {}
         # Pass 1 / Pass 2 cache is measured separately: Pass 1 sheets have
@@ -726,45 +598,7 @@ class ReaderFirstClient(Pass1Mixin, Pass2Mixin, LLMTransport):
             if isinstance(g, dict) and g.get("source") and g.get("target"):
                 known_glossary[str(g["source"]).strip()] = str(g["target"]).strip()
 
-        from app.ai_mode.pass1_policy import _looks_like_art_text
-        from app.bubble_evidence import item_has_bubble_evidence
-
-        _norm_ocr_re = re.compile(r"[^\w\u00c0-\u1ef9\u3040-\u30ff\u4e00-\u9fff\uac00-\ud7a3]+")
-        script_lines: list[dict[str, Any]] = []
-        for it in items:
-            # Rescue dialogue mislabeled by Pass 1:
-            # - A multi-word sentence labeled 'sfx' is dialogue, not art SFX.
-            # - A box inside a verified speech bubble labeled 'title' is dialogue.
-            # Real short art SFX, non-bubble titles, and skips still NEVER leak into Pass 2.
-            if it.raw_text:
-                if it.kind == "sfx" and not _looks_like_art_text(it.raw_text, "sfx"):
-                    it.kind = "speech"
-                elif it.kind == "title" and item_has_bubble_evidence(it):
-                    it.kind = "speech"
-            if it.kind in ("sfx", "title", "skip") or not it.raw_text:
-                continue
-            # Also reject bracketed visual descriptions (e.g. "[eyes]") if a
-            # model ever emits them with a dialogue kind.
-            _src_clean = str(it.raw_text or "").strip()
-            if _src_clean.startswith("[") and _src_clean.endswith("]") and len(_src_clean) <= 40:
-                it.kind = "skip"
-                continue
-            if is_verbatim_non_translatable(it.raw_text):
-                it.vi_text = it.raw_text
-                it.vi_before_qa = it.raw_text
-                continue
-            line_entry: dict[str, Any] = {
-                "id": it.seq,
-                "src": it.raw_text,
-                "kind": it.kind,
-                "spk": it.spk,
-                "to": it.to,
-                "max_chars": effective_char_budget(it.char_budget, it.raw_text),
-            }
-            ocr_txt = str(it.ocr_text or "").strip()
-            if ocr_txt and _norm_ocr_re.sub("", ocr_txt.lower()) != _norm_ocr_re.sub("", it.raw_text.lower()):
-                line_entry["ocr"] = ocr_txt
-            script_lines.append(line_entry)
+        script_lines = build_pass2_script_lines(items)
 
         setting_out = str(existing_setting or "").strip()
         trans_by_id: dict[int, str] = {}
@@ -1079,20 +913,17 @@ class ReaderFirstClient(Pass1Mixin, Pass2Mixin, LLMTransport):
                 except Exception as exc:
                     errors.append(f"Reader-First Pass 2 chunk {start // PASS2_CHUNK_SIZE + 1}: {str(exc)[:180]}")
 
-            # Rescue missing translations at shrinking chunk sizes down
-            # to per-line calls. The old single bounded round at full
-            # chunk size turned a transient provider 524 / model omission
-            # into permanently untranslated dialogue (Genius ch1 18 lines,
-            # ch3 5 lines); there is no round cap here, only smaller
-            # chunks until every line has had a single-line attempt.
-            for rescue_size in (PASS2_CHUNK_SIZE, 10, 3, 1):
+            # Bounded 2-round rescue for any IDs Pass 2 omitted — calls
+            # _translate_script_chunk directly (never nesting recursive
+            # binary-split resilience inside a multi-round rescue loop).
+            for rescue_size in (12, 4):
                 missed_lines = [line for line in script_lines if line["id"] not in trans_by_id]
                 if not missed_lines:
                     break
                 for rstart in range(0, len(missed_lines), rescue_size):
                     rchunk = missed_lines[rstart : rstart + rescue_size]
                     try:
-                        rescue_res, rescue_usages = self._translate_chunk_resilient(
+                        rescue_res, rescue_usages = self._translate_script_chunk(
                             rchunk,
                             story_notes=story_notes,
                             existing_setting=setting_out or existing_setting,
