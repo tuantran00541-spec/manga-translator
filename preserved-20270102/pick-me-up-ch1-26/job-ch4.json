@@ -1,0 +1,5435 @@
+{
+ "job_id": "0643c2bc63644fb1b695257790528fe9",
+ "status": "completed_with_blockers",
+ "stage": "finish",
+ "stages": [
+  {
+   "key": "download",
+   "label": "Tải chương",
+   "status": "done",
+   "done": 1,
+   "total": 1,
+   "detail": "63 lát",
+   "elapsed_s": 0.0
+  },
+  {
+   "key": "detect",
+   "label": "Dò khung chữ (Kiuyha)",
+   "status": "done",
+   "done": 63,
+   "total": 63,
+   "detail": "Dò khung chữ (Kiuyha)",
+   "elapsed_s": 103.2
+  },
+  {
+   "key": "translate",
+   "label": "Đọc & dịch chương (Reader-First)",
+   "status": "done",
+   "done": 63,
+   "total": 63,
+   "detail": "Hoàn tất Reader-First · 184 vùng đã dịch",
+   "elapsed_s": 225.4
+  },
+  {
+   "key": "clean",
+   "label": "Tách chữ & tẩy nền (CTD + LaMa)",
+   "status": "done",
+   "done": 63,
+   "total": 63,
+   "detail": "",
+   "elapsed_s": 194.6
+  },
+  {
+   "key": "review",
+   "label": "QC nền cục bộ",
+   "status": "done",
+   "done": 63,
+   "total": 63,
+   "detail": "Bỏ qua QC CTD chậm (chỉ xử lý seam)",
+   "elapsed_s": 0.5
+  },
+  {
+   "key": "render",
+   "label": "Kết xuất ảnh",
+   "status": "done",
+   "done": 63,
+   "total": 63,
+   "detail": "Đang render lát 63/63...",
+   "elapsed_s": 416.8
+  },
+  {
+   "key": "finish",
+   "label": "Hoàn tất",
+   "status": "done",
+   "done": 1,
+   "total": 1,
+   "detail": "Xong",
+   "elapsed_s": 7.5
+  }
+ ],
+ "chapter_id": "b4027b53",
+ "url": "",
+ "provider": "sovinfra",
+ "model": "qwen3.8-27b",
+ "translate_provider": null,
+ "translate_model": null,
+ "routes": {
+  "roles": {
+   "vision": {
+    "provider": "sovinfra",
+    "provider_label": "SovInfra",
+    "provider_base": "https://api.sovinfra.ai/v1",
+    "model": "qwen3.8-27b",
+    "generation": 0,
+    "fallback": null,
+    "fallback_active": false,
+    "circuit_open": false,
+    "circuit_retry_in_s": 0.0,
+    "failure_class": "transient",
+    "consecutive_transient_failures": 0,
+    "last_status": 200,
+    "last_error": ""
+   },
+   "text": {
+    "provider": "sovinfra",
+    "provider_label": "SovInfra",
+    "provider_base": "https://api.sovinfra.ai/v1",
+    "model": "qwen3.8-27b",
+    "generation": 0,
+    "fallback": null,
+    "fallback_active": false,
+    "circuit_open": false,
+    "circuit_retry_in_s": 0.0,
+    "failure_class": "transient",
+    "consecutive_transient_failures": 0,
+    "last_status": 200,
+    "last_error": ""
+   }
+  },
+  "text_explicit": false,
+  "history": []
+ },
+ "target_lang": "vi",
+ "cost_usd": null,
+ "budget_usd": 0.3,
+ "request_ledger": {
+  "requests": 35,
+  "unknown_cost_requests": 35,
+  "known_cost_usd": 0.0,
+  "reserved_unknown_usd": 0.0,
+  "reserved_estimated_usd": 0.0,
+  "unbounded_unknown_requests": 35,
+  "budget_committed_usd": 0.0,
+  "budget_exceeded": false,
+  "total_cost_usd": null,
+  "prompt_cache": {
+   "prompt_tokens": 199673,
+   "cached_tokens": 30656,
+   "cache_creation_tokens": 0,
+   "hit_pct": 15.4,
+   "calls": 35,
+   "calls_with_hit": 9,
+   "translate": {
+    "calls": 35,
+    "prompt_tokens": 199673,
+    "cached_tokens": 30656,
+    "cache_creation_tokens": 0,
+    "hit_pct": 15.4,
+    "calls_with_hit": 9
+   },
+   "postprocess": {
+    "calls": 0,
+    "prompt_tokens": 0,
+    "cached_tokens": 0,
+    "cache_creation_tokens": 0,
+    "hit_pct": 0.0,
+    "calls_with_hit": 0
+   },
+   "overall": {
+    "calls": 35,
+    "prompt_tokens": 199673,
+    "cached_tokens": 30656,
+    "cache_creation_tokens": 0,
+    "hit_pct": 15.4,
+    "calls_with_hit": 9
+   },
+   "stages": {
+    "translate": {
+     "calls": 35,
+     "prompt_tokens": 199673,
+     "cached_tokens": 30656,
+     "cache_creation_tokens": 0,
+     "hit_pct": 15.4,
+     "calls_with_hit": 9
+    }
+   }
+  },
+  "stages": {
+   "translate": {
+    "requests": 35,
+    "unknown_cost_requests": 35,
+    "known_cost_usd": 0.0,
+    "usage": {
+     "prompt_tokens": 199673,
+     "total_tokens": 209484,
+     "completion_tokens": 9811,
+     "prompt_tokens_details": {
+      "cached_tokens": 30656
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 0
+     }
+    }
+   }
+  },
+  "routes": {
+   "vision:sovinfra:qwen3.8-27b-fp8": {
+    "route_role": "vision",
+    "provider": "sovinfra",
+    "provider_base": "https://api.sovinfra.ai/v1",
+    "model": "qwen3.8-27b",
+    "routed_model": "qwen3.8-27b-fp8",
+    "requests": 22,
+    "ok_requests": 22,
+    "known_cost_usd": 0.0,
+    "usage": {
+     "prompt_tokens": 146070,
+     "total_tokens": 151947,
+     "completion_tokens": 5877,
+     "prompt_tokens_details": {
+      "cached_tokens": 0
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 0
+     }
+    }
+   },
+   "text:sovinfra:qwen3.8-27b-fp8": {
+    "route_role": "text",
+    "provider": "sovinfra",
+    "provider_base": "https://api.sovinfra.ai/v1",
+    "model": "qwen3.8-27b",
+    "routed_model": "qwen3.8-27b-fp8",
+    "requests": 13,
+    "ok_requests": 13,
+    "known_cost_usd": 0.0,
+    "usage": {
+     "prompt_tokens": 53603,
+     "total_tokens": 57537,
+     "completion_tokens": 3934,
+     "prompt_tokens_details": {
+      "cached_tokens": 30656
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 0
+     }
+    }
+   }
+  },
+  "attempts": [
+   {
+    "stage": "translate",
+    "lane": "primary",
+    "route_role": "vision",
+    "route_generation": 0,
+    "provider": "sovinfra",
+    "provider_base": "https://api.sovinfra.ai/v1",
+    "model": "qwen3.8-27b",
+    "routed_provider": "sovinfra",
+    "routed_model": "qwen3.8-27b-fp8",
+    "response_model": "qwen3.8-27b-fp8",
+    "attempt": 1,
+    "status": 200,
+    "elapsed_ms": 7211,
+    "finish_reason": "stop",
+    "usage": {
+     "prompt_tokens": 7669,
+     "total_tokens": 7896,
+     "completion_tokens": 227,
+     "prompt_tokens_details": {
+      "cached_tokens": 0
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 0
+     }
+    },
+    "cost_usd": null,
+    "cost_source": "unknown",
+    "billing_state": "unbounded_unknown",
+    "reserved_usd": 0.0,
+    "provider_error_code": null,
+    "provider_request_id": null,
+    "retryable": false,
+    "retry_after_s": null,
+    "request_id": 1
+   },
+   {
+    "stage": "translate",
+    "lane": "primary",
+    "route_role": "vision",
+    "route_generation": 0,
+    "provider": "sovinfra",
+    "provider_base": "https://api.sovinfra.ai/v1",
+    "model": "qwen3.8-27b",
+    "routed_provider": "sovinfra",
+    "routed_model": "qwen3.8-27b-fp8",
+    "response_model": "qwen3.8-27b-fp8",
+    "attempt": 1,
+    "status": 200,
+    "elapsed_ms": 7530,
+    "finish_reason": "stop",
+    "usage": {
+     "prompt_tokens": 8439,
+     "total_tokens": 8546,
+     "completion_tokens": 107,
+     "prompt_tokens_details": {
+      "cached_tokens": 0
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 0
+     }
+    },
+    "cost_usd": null,
+    "cost_source": "unknown",
+    "billing_state": "unbounded_unknown",
+    "reserved_usd": 0.0,
+    "provider_error_code": null,
+    "provider_request_id": null,
+    "retryable": false,
+    "retry_after_s": null,
+    "request_id": 2
+   },
+   {
+    "stage": "translate",
+    "lane": "primary",
+    "route_role": "vision",
+    "route_generation": 0,
+    "provider": "sovinfra",
+    "provider_base": "https://api.sovinfra.ai/v1",
+    "model": "qwen3.8-27b",
+    "routed_provider": "sovinfra",
+    "routed_model": "qwen3.8-27b-fp8",
+    "response_model": "qwen3.8-27b-fp8",
+    "attempt": 1,
+    "status": 200,
+    "elapsed_ms": 4222,
+    "finish_reason": "stop",
+    "usage": {
+     "prompt_tokens": 5503,
+     "total_tokens": 5595,
+     "completion_tokens": 92,
+     "prompt_tokens_details": {
+      "cached_tokens": 0
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 0
+     }
+    },
+    "cost_usd": null,
+    "cost_source": "unknown",
+    "billing_state": "unbounded_unknown",
+    "reserved_usd": 0.0,
+    "provider_error_code": null,
+    "provider_request_id": null,
+    "retryable": false,
+    "retry_after_s": null,
+    "request_id": 3
+   },
+   {
+    "stage": "translate",
+    "lane": "primary",
+    "route_role": "vision",
+    "route_generation": 0,
+    "provider": "sovinfra",
+    "provider_base": "https://api.sovinfra.ai/v1",
+    "model": "qwen3.8-27b",
+    "routed_provider": "sovinfra",
+    "routed_model": "qwen3.8-27b-fp8",
+    "response_model": "qwen3.8-27b-fp8",
+    "attempt": 1,
+    "status": 200,
+    "elapsed_ms": 7541,
+    "finish_reason": "stop",
+    "usage": {
+     "prompt_tokens": 6976,
+     "total_tokens": 7230,
+     "completion_tokens": 254,
+     "prompt_tokens_details": {
+      "cached_tokens": 0
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 0
+     }
+    },
+    "cost_usd": null,
+    "cost_source": "unknown",
+    "billing_state": "unbounded_unknown",
+    "reserved_usd": 0.0,
+    "provider_error_code": null,
+    "provider_request_id": null,
+    "retryable": false,
+    "retry_after_s": null,
+    "request_id": 4
+   },
+   {
+    "stage": "translate",
+    "lane": "primary",
+    "route_role": "vision",
+    "route_generation": 0,
+    "provider": "sovinfra",
+    "provider_base": "https://api.sovinfra.ai/v1",
+    "model": "qwen3.8-27b",
+    "routed_provider": "sovinfra",
+    "routed_model": "qwen3.8-27b-fp8",
+    "response_model": "qwen3.8-27b-fp8",
+    "attempt": 1,
+    "status": 200,
+    "elapsed_ms": 6331,
+    "finish_reason": "stop",
+    "usage": {
+     "prompt_tokens": 6650,
+     "total_tokens": 6880,
+     "completion_tokens": 230,
+     "prompt_tokens_details": {
+      "cached_tokens": 0
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 0
+     }
+    },
+    "cost_usd": null,
+    "cost_source": "unknown",
+    "billing_state": "unbounded_unknown",
+    "reserved_usd": 0.0,
+    "provider_error_code": null,
+    "provider_request_id": null,
+    "retryable": false,
+    "retry_after_s": null,
+    "request_id": 5
+   },
+   {
+    "stage": "translate",
+    "lane": "primary",
+    "route_role": "vision",
+    "route_generation": 0,
+    "provider": "sovinfra",
+    "provider_base": "https://api.sovinfra.ai/v1",
+    "model": "qwen3.8-27b",
+    "routed_provider": "sovinfra",
+    "routed_model": "qwen3.8-27b-fp8",
+    "response_model": "qwen3.8-27b-fp8",
+    "attempt": 1,
+    "status": 200,
+    "elapsed_ms": 6075,
+    "finish_reason": "stop",
+    "usage": {
+     "prompt_tokens": 5785,
+     "total_tokens": 6155,
+     "completion_tokens": 370,
+     "prompt_tokens_details": {
+      "cached_tokens": 0
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 0
+     }
+    },
+    "cost_usd": null,
+    "cost_source": "unknown",
+    "billing_state": "unbounded_unknown",
+    "reserved_usd": 0.0,
+    "provider_error_code": null,
+    "provider_request_id": null,
+    "retryable": false,
+    "retry_after_s": null,
+    "request_id": 6
+   },
+   {
+    "stage": "translate",
+    "lane": "primary",
+    "route_role": "vision",
+    "route_generation": 0,
+    "provider": "sovinfra",
+    "provider_base": "https://api.sovinfra.ai/v1",
+    "model": "qwen3.8-27b",
+    "routed_provider": "sovinfra",
+    "routed_model": "qwen3.8-27b-fp8",
+    "response_model": "qwen3.8-27b-fp8",
+    "attempt": 1,
+    "status": 200,
+    "elapsed_ms": 5956,
+    "finish_reason": "stop",
+    "usage": {
+     "prompt_tokens": 6570,
+     "total_tokens": 6945,
+     "completion_tokens": 375,
+     "prompt_tokens_details": {
+      "cached_tokens": 0
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 0
+     }
+    },
+    "cost_usd": null,
+    "cost_source": "unknown",
+    "billing_state": "unbounded_unknown",
+    "reserved_usd": 0.0,
+    "provider_error_code": null,
+    "provider_request_id": null,
+    "retryable": false,
+    "retry_after_s": null,
+    "request_id": 7
+   },
+   {
+    "stage": "translate",
+    "lane": "primary",
+    "route_role": "vision",
+    "route_generation": 0,
+    "provider": "sovinfra",
+    "provider_base": "https://api.sovinfra.ai/v1",
+    "model": "qwen3.8-27b",
+    "routed_provider": "sovinfra",
+    "routed_model": "qwen3.8-27b-fp8",
+    "response_model": "qwen3.8-27b-fp8",
+    "attempt": 1,
+    "status": 200,
+    "elapsed_ms": 5642,
+    "finish_reason": "stop",
+    "usage": {
+     "prompt_tokens": 6722,
+     "total_tokens": 7096,
+     "completion_tokens": 374,
+     "prompt_tokens_details": {
+      "cached_tokens": 0
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 0
+     }
+    },
+    "cost_usd": null,
+    "cost_source": "unknown",
+    "billing_state": "unbounded_unknown",
+    "reserved_usd": 0.0,
+    "provider_error_code": null,
+    "provider_request_id": null,
+    "retryable": false,
+    "retry_after_s": null,
+    "request_id": 8
+   },
+   {
+    "stage": "translate",
+    "lane": "primary",
+    "route_role": "vision",
+    "route_generation": 0,
+    "provider": "sovinfra",
+    "provider_base": "https://api.sovinfra.ai/v1",
+    "model": "qwen3.8-27b",
+    "routed_provider": "sovinfra",
+    "routed_model": "qwen3.8-27b-fp8",
+    "response_model": "qwen3.8-27b-fp8",
+    "attempt": 1,
+    "status": 200,
+    "elapsed_ms": 5323,
+    "finish_reason": "stop",
+    "usage": {
+     "prompt_tokens": 6521,
+     "total_tokens": 6738,
+     "completion_tokens": 217,
+     "prompt_tokens_details": {
+      "cached_tokens": 0
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 0
+     }
+    },
+    "cost_usd": null,
+    "cost_source": "unknown",
+    "billing_state": "unbounded_unknown",
+    "reserved_usd": 0.0,
+    "provider_error_code": null,
+    "provider_request_id": null,
+    "retryable": false,
+    "retry_after_s": null,
+    "request_id": 9
+   },
+   {
+    "stage": "translate",
+    "lane": "primary",
+    "route_role": "vision",
+    "route_generation": 0,
+    "provider": "sovinfra",
+    "provider_base": "https://api.sovinfra.ai/v1",
+    "model": "qwen3.8-27b",
+    "routed_provider": "sovinfra",
+    "routed_model": "qwen3.8-27b-fp8",
+    "response_model": "qwen3.8-27b-fp8",
+    "attempt": 1,
+    "status": 200,
+    "elapsed_ms": 7557,
+    "finish_reason": "stop",
+    "usage": {
+     "prompt_tokens": 8432,
+     "total_tokens": 8778,
+     "completion_tokens": 346,
+     "prompt_tokens_details": {
+      "cached_tokens": 0
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 0
+     }
+    },
+    "cost_usd": null,
+    "cost_source": "unknown",
+    "billing_state": "unbounded_unknown",
+    "reserved_usd": 0.0,
+    "provider_error_code": null,
+    "provider_request_id": null,
+    "retryable": false,
+    "retry_after_s": null,
+    "request_id": 10
+   },
+   {
+    "stage": "translate",
+    "lane": "primary",
+    "route_role": "vision",
+    "route_generation": 0,
+    "provider": "sovinfra",
+    "provider_base": "https://api.sovinfra.ai/v1",
+    "model": "qwen3.8-27b",
+    "routed_provider": "sovinfra",
+    "routed_model": "qwen3.8-27b-fp8",
+    "response_model": "qwen3.8-27b-fp8",
+    "attempt": 1,
+    "status": 200,
+    "elapsed_ms": 6597,
+    "finish_reason": "stop",
+    "usage": {
+     "prompt_tokens": 7994,
+     "total_tokens": 8188,
+     "completion_tokens": 194,
+     "prompt_tokens_details": {
+      "cached_tokens": 0
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 0
+     }
+    },
+    "cost_usd": null,
+    "cost_source": "unknown",
+    "billing_state": "unbounded_unknown",
+    "reserved_usd": 0.0,
+    "provider_error_code": null,
+    "provider_request_id": null,
+    "retryable": false,
+    "retry_after_s": null,
+    "request_id": 11
+   },
+   {
+    "stage": "translate",
+    "lane": "primary",
+    "route_role": "vision",
+    "route_generation": 0,
+    "provider": "sovinfra",
+    "provider_base": "https://api.sovinfra.ai/v1",
+    "model": "qwen3.8-27b",
+    "routed_provider": "sovinfra",
+    "routed_model": "qwen3.8-27b-fp8",
+    "response_model": "qwen3.8-27b-fp8",
+    "attempt": 1,
+    "status": 200,
+    "elapsed_ms": 5203,
+    "finish_reason": "stop",
+    "usage": {
+     "prompt_tokens": 6056,
+     "total_tokens": 6310,
+     "completion_tokens": 254,
+     "prompt_tokens_details": {
+      "cached_tokens": 0
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 0
+     }
+    },
+    "cost_usd": null,
+    "cost_source": "unknown",
+    "billing_state": "unbounded_unknown",
+    "reserved_usd": 0.0,
+    "provider_error_code": null,
+    "provider_request_id": null,
+    "retryable": false,
+    "retry_after_s": null,
+    "request_id": 12
+   },
+   {
+    "stage": "translate",
+    "lane": "primary",
+    "route_role": "vision",
+    "route_generation": 0,
+    "provider": "sovinfra",
+    "provider_base": "https://api.sovinfra.ai/v1",
+    "model": "qwen3.8-27b",
+    "routed_provider": "sovinfra",
+    "routed_model": "qwen3.8-27b-fp8",
+    "response_model": "qwen3.8-27b-fp8",
+    "attempt": 1,
+    "status": 200,
+    "elapsed_ms": 5534,
+    "finish_reason": "stop",
+    "usage": {
+     "prompt_tokens": 6006,
+     "total_tokens": 6256,
+     "completion_tokens": 250,
+     "prompt_tokens_details": {
+      "cached_tokens": 0
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 0
+     }
+    },
+    "cost_usd": null,
+    "cost_source": "unknown",
+    "billing_state": "unbounded_unknown",
+    "reserved_usd": 0.0,
+    "provider_error_code": null,
+    "provider_request_id": null,
+    "retryable": false,
+    "retry_after_s": null,
+    "request_id": 13
+   },
+   {
+    "stage": "translate",
+    "lane": "primary",
+    "route_role": "vision",
+    "route_generation": 0,
+    "provider": "sovinfra",
+    "provider_base": "https://api.sovinfra.ai/v1",
+    "model": "qwen3.8-27b",
+    "routed_provider": "sovinfra",
+    "routed_model": "qwen3.8-27b-fp8",
+    "response_model": "qwen3.8-27b-fp8",
+    "attempt": 1,
+    "status": 200,
+    "elapsed_ms": 6832,
+    "finish_reason": "stop",
+    "usage": {
+     "prompt_tokens": 6800,
+     "total_tokens": 7120,
+     "completion_tokens": 320,
+     "prompt_tokens_details": {
+      "cached_tokens": 0
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 0
+     }
+    },
+    "cost_usd": null,
+    "cost_source": "unknown",
+    "billing_state": "unbounded_unknown",
+    "reserved_usd": 0.0,
+    "provider_error_code": null,
+    "provider_request_id": null,
+    "retryable": false,
+    "retry_after_s": null,
+    "request_id": 14
+   },
+   {
+    "stage": "translate",
+    "lane": "primary",
+    "route_role": "vision",
+    "route_generation": 0,
+    "provider": "sovinfra",
+    "provider_base": "https://api.sovinfra.ai/v1",
+    "model": "qwen3.8-27b",
+    "routed_provider": "sovinfra",
+    "routed_model": "qwen3.8-27b-fp8",
+    "response_model": "qwen3.8-27b-fp8",
+    "attempt": 1,
+    "status": 200,
+    "elapsed_ms": 5873,
+    "finish_reason": "stop",
+    "usage": {
+     "prompt_tokens": 7474,
+     "total_tokens": 7721,
+     "completion_tokens": 247,
+     "prompt_tokens_details": {
+      "cached_tokens": 0
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 0
+     }
+    },
+    "cost_usd": null,
+    "cost_source": "unknown",
+    "billing_state": "unbounded_unknown",
+    "reserved_usd": 0.0,
+    "provider_error_code": null,
+    "provider_request_id": null,
+    "retryable": false,
+    "retry_after_s": null,
+    "request_id": 15
+   },
+   {
+    "stage": "translate",
+    "lane": "primary",
+    "route_role": "vision",
+    "route_generation": 0,
+    "provider": "sovinfra",
+    "provider_base": "https://api.sovinfra.ai/v1",
+    "model": "qwen3.8-27b",
+    "routed_provider": "sovinfra",
+    "routed_model": "qwen3.8-27b-fp8",
+    "response_model": "qwen3.8-27b-fp8",
+    "attempt": 1,
+    "status": 200,
+    "elapsed_ms": 6378,
+    "finish_reason": "stop",
+    "usage": {
+     "prompt_tokens": 6683,
+     "total_tokens": 6959,
+     "completion_tokens": 276,
+     "prompt_tokens_details": {
+      "cached_tokens": 0
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 0
+     }
+    },
+    "cost_usd": null,
+    "cost_source": "unknown",
+    "billing_state": "unbounded_unknown",
+    "reserved_usd": 0.0,
+    "provider_error_code": null,
+    "provider_request_id": null,
+    "retryable": false,
+    "retry_after_s": null,
+    "request_id": 16
+   },
+   {
+    "stage": "translate",
+    "lane": "primary",
+    "route_role": "vision",
+    "route_generation": 0,
+    "provider": "sovinfra",
+    "provider_base": "https://api.sovinfra.ai/v1",
+    "model": "qwen3.8-27b",
+    "routed_provider": "sovinfra",
+    "routed_model": "qwen3.8-27b-fp8",
+    "response_model": "qwen3.8-27b-fp8",
+    "attempt": 1,
+    "status": 200,
+    "elapsed_ms": 5438,
+    "finish_reason": "stop",
+    "usage": {
+     "prompt_tokens": 6668,
+     "total_tokens": 7103,
+     "completion_tokens": 435,
+     "prompt_tokens_details": {
+      "cached_tokens": 0
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 0
+     }
+    },
+    "cost_usd": null,
+    "cost_source": "unknown",
+    "billing_state": "unbounded_unknown",
+    "reserved_usd": 0.0,
+    "provider_error_code": null,
+    "provider_request_id": null,
+    "retryable": false,
+    "retry_after_s": null,
+    "request_id": 17
+   },
+   {
+    "stage": "translate",
+    "lane": "primary",
+    "route_role": "vision",
+    "route_generation": 0,
+    "provider": "sovinfra",
+    "provider_base": "https://api.sovinfra.ai/v1",
+    "model": "qwen3.8-27b",
+    "routed_provider": "sovinfra",
+    "routed_model": "qwen3.8-27b-fp8",
+    "response_model": "qwen3.8-27b-fp8",
+    "attempt": 1,
+    "status": 200,
+    "elapsed_ms": 5508,
+    "finish_reason": "stop",
+    "usage": {
+     "prompt_tokens": 7069,
+     "total_tokens": 7329,
+     "completion_tokens": 260,
+     "prompt_tokens_details": {
+      "cached_tokens": 0
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 0
+     }
+    },
+    "cost_usd": null,
+    "cost_source": "unknown",
+    "billing_state": "unbounded_unknown",
+    "reserved_usd": 0.0,
+    "provider_error_code": null,
+    "provider_request_id": null,
+    "retryable": false,
+    "retry_after_s": null,
+    "request_id": 18
+   },
+   {
+    "stage": "translate",
+    "lane": "primary",
+    "route_role": "vision",
+    "route_generation": 0,
+    "provider": "sovinfra",
+    "provider_base": "https://api.sovinfra.ai/v1",
+    "model": "qwen3.8-27b",
+    "routed_provider": "sovinfra",
+    "routed_model": "qwen3.8-27b-fp8",
+    "response_model": "qwen3.8-27b-fp8",
+    "attempt": 1,
+    "status": 200,
+    "elapsed_ms": 6031,
+    "finish_reason": "stop",
+    "usage": {
+     "prompt_tokens": 7205,
+     "total_tokens": 7540,
+     "completion_tokens": 335,
+     "prompt_tokens_details": {
+      "cached_tokens": 0
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 0
+     }
+    },
+    "cost_usd": null,
+    "cost_source": "unknown",
+    "billing_state": "unbounded_unknown",
+    "reserved_usd": 0.0,
+    "provider_error_code": null,
+    "provider_request_id": null,
+    "retryable": false,
+    "retry_after_s": null,
+    "request_id": 19
+   },
+   {
+    "stage": "translate",
+    "lane": "primary",
+    "route_role": "vision",
+    "route_generation": 0,
+    "provider": "sovinfra",
+    "provider_base": "https://api.sovinfra.ai/v1",
+    "model": "qwen3.8-27b",
+    "routed_provider": "sovinfra",
+    "routed_model": "qwen3.8-27b-fp8",
+    "response_model": "qwen3.8-27b-fp8",
+    "attempt": 1,
+    "status": 200,
+    "elapsed_ms": 4843,
+    "finish_reason": "stop",
+    "usage": {
+     "prompt_tokens": 6544,
+     "total_tokens": 6748,
+     "completion_tokens": 204,
+     "prompt_tokens_details": {
+      "cached_tokens": 0
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 0
+     }
+    },
+    "cost_usd": null,
+    "cost_source": "unknown",
+    "billing_state": "unbounded_unknown",
+    "reserved_usd": 0.0,
+    "provider_error_code": null,
+    "provider_request_id": null,
+    "retryable": false,
+    "retry_after_s": null,
+    "request_id": 20
+   },
+   {
+    "stage": "translate",
+    "lane": "primary",
+    "route_role": "vision",
+    "route_generation": 0,
+    "provider": "sovinfra",
+    "provider_base": "https://api.sovinfra.ai/v1",
+    "model": "qwen3.8-27b",
+    "routed_provider": "sovinfra",
+    "routed_model": "qwen3.8-27b-fp8",
+    "response_model": "qwen3.8-27b-fp8",
+    "attempt": 1,
+    "status": 200,
+    "elapsed_ms": 6567,
+    "finish_reason": "stop",
+    "usage": {
+     "prompt_tokens": 7529,
+     "total_tokens": 7959,
+     "completion_tokens": 430,
+     "prompt_tokens_details": {
+      "cached_tokens": 0
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 0
+     }
+    },
+    "cost_usd": null,
+    "cost_source": "unknown",
+    "billing_state": "unbounded_unknown",
+    "reserved_usd": 0.0,
+    "provider_error_code": null,
+    "provider_request_id": null,
+    "retryable": false,
+    "retry_after_s": null,
+    "request_id": 21
+   },
+   {
+    "stage": "translate",
+    "lane": "primary",
+    "route_role": "vision",
+    "route_generation": 0,
+    "provider": "sovinfra",
+    "provider_base": "https://api.sovinfra.ai/v1",
+    "model": "qwen3.8-27b",
+    "routed_provider": "sovinfra",
+    "routed_model": "qwen3.8-27b-fp8",
+    "response_model": "qwen3.8-27b-fp8",
+    "attempt": 1,
+    "status": 200,
+    "elapsed_ms": 1639,
+    "finish_reason": "stop",
+    "usage": {
+     "prompt_tokens": 775,
+     "total_tokens": 855,
+     "completion_tokens": 80,
+     "prompt_tokens_details": {
+      "cached_tokens": 0
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 0
+     }
+    },
+    "cost_usd": null,
+    "cost_source": "unknown",
+    "billing_state": "unbounded_unknown",
+    "reserved_usd": 0.0,
+    "provider_error_code": null,
+    "provider_request_id": null,
+    "retryable": false,
+    "retry_after_s": null,
+    "request_id": 22
+   },
+   {
+    "stage": "translate",
+    "lane": "primary",
+    "route_role": "text",
+    "route_generation": 0,
+    "provider": "sovinfra",
+    "provider_base": "https://api.sovinfra.ai/v1",
+    "model": "qwen3.8-27b",
+    "routed_provider": "sovinfra",
+    "routed_model": "qwen3.8-27b-fp8",
+    "response_model": "qwen3.8-27b-fp8",
+    "attempt": 1,
+    "status": 200,
+    "elapsed_ms": 1184,
+    "finish_reason": "stop",
+    "usage": {
+     "prompt_tokens": 1590,
+     "total_tokens": 1603,
+     "completion_tokens": 13,
+     "prompt_tokens_details": {
+      "cached_tokens": 0
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 0
+     }
+    },
+    "cost_usd": null,
+    "cost_source": "unknown",
+    "billing_state": "unbounded_unknown",
+    "reserved_usd": 0.0,
+    "provider_error_code": null,
+    "provider_request_id": null,
+    "retryable": false,
+    "retry_after_s": null,
+    "request_id": 23
+   },
+   {
+    "stage": "translate",
+    "lane": "primary",
+    "route_role": "text",
+    "route_generation": 0,
+    "provider": "sovinfra",
+    "provider_base": "https://api.sovinfra.ai/v1",
+    "model": "qwen3.8-27b",
+    "routed_provider": "sovinfra",
+    "routed_model": "qwen3.8-27b-fp8",
+    "response_model": "qwen3.8-27b-fp8",
+    "attempt": 1,
+    "status": 200,
+    "elapsed_ms": 4435,
+    "finish_reason": "stop",
+    "usage": {
+     "prompt_tokens": 1738,
+     "total_tokens": 2348,
+     "completion_tokens": 610,
+     "prompt_tokens_details": {
+      "cached_tokens": 0
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 0
+     }
+    },
+    "cost_usd": null,
+    "cost_source": "unknown",
+    "billing_state": "unbounded_unknown",
+    "reserved_usd": 0.0,
+    "provider_error_code": null,
+    "provider_request_id": null,
+    "retryable": false,
+    "retry_after_s": null,
+    "request_id": 24
+   },
+   {
+    "stage": "translate",
+    "lane": "primary",
+    "route_role": "text",
+    "route_generation": 0,
+    "provider": "sovinfra",
+    "provider_base": "https://api.sovinfra.ai/v1",
+    "model": "qwen3.8-27b",
+    "routed_provider": "sovinfra",
+    "routed_model": "qwen3.8-27b-fp8",
+    "response_model": "qwen3.8-27b-fp8",
+    "attempt": 1,
+    "status": 200,
+    "elapsed_ms": 5866,
+    "finish_reason": "stop",
+    "usage": {
+     "prompt_tokens": 2868,
+     "total_tokens": 3772,
+     "completion_tokens": 904,
+     "prompt_tokens_details": {
+      "cached_tokens": 0
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 0
+     }
+    },
+    "cost_usd": null,
+    "cost_source": "unknown",
+    "billing_state": "unbounded_unknown",
+    "reserved_usd": 0.0,
+    "provider_error_code": null,
+    "provider_request_id": null,
+    "retryable": false,
+    "retry_after_s": null,
+    "request_id": 25
+   },
+   {
+    "stage": "translate",
+    "lane": "primary",
+    "route_role": "text",
+    "route_generation": 0,
+    "provider": "sovinfra",
+    "provider_base": "https://api.sovinfra.ai/v1",
+    "model": "qwen3.8-27b",
+    "routed_provider": "sovinfra",
+    "routed_model": "qwen3.8-27b-fp8",
+    "response_model": "qwen3.8-27b-fp8",
+    "attempt": 1,
+    "status": 200,
+    "elapsed_ms": 3461,
+    "finish_reason": "stop",
+    "usage": {
+     "prompt_tokens": 3715,
+     "total_tokens": 4239,
+     "completion_tokens": 524,
+     "prompt_tokens_details": {
+      "cached_tokens": 0
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 0
+     }
+    },
+    "cost_usd": null,
+    "cost_source": "unknown",
+    "billing_state": "unbounded_unknown",
+    "reserved_usd": 0.0,
+    "provider_error_code": null,
+    "provider_request_id": null,
+    "retryable": false,
+    "retry_after_s": null,
+    "request_id": 26
+   },
+   {
+    "stage": "translate",
+    "lane": "primary",
+    "route_role": "text",
+    "route_generation": 0,
+    "provider": "sovinfra",
+    "provider_base": "https://api.sovinfra.ai/v1",
+    "model": "qwen3.8-27b",
+    "routed_provider": "sovinfra",
+    "routed_model": "qwen3.8-27b-fp8",
+    "response_model": "qwen3.8-27b-fp8",
+    "attempt": 1,
+    "status": 200,
+    "elapsed_ms": 4789,
+    "finish_reason": "stop",
+    "usage": {
+     "prompt_tokens": 4047,
+     "total_tokens": 4728,
+     "completion_tokens": 681,
+     "prompt_tokens_details": {
+      "cached_tokens": 1600
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 0
+     }
+    },
+    "cost_usd": null,
+    "cost_source": "unknown",
+    "billing_state": "unbounded_unknown",
+    "reserved_usd": 0.0,
+    "provider_error_code": null,
+    "provider_request_id": null,
+    "retryable": false,
+    "retry_after_s": null,
+    "request_id": 27
+   },
+   {
+    "stage": "translate",
+    "lane": "primary",
+    "route_role": "text",
+    "route_generation": 0,
+    "provider": "sovinfra",
+    "provider_base": "https://api.sovinfra.ai/v1",
+    "model": "qwen3.8-27b",
+    "routed_provider": "sovinfra",
+    "routed_model": "qwen3.8-27b-fp8",
+    "response_model": "qwen3.8-27b-fp8",
+    "attempt": 1,
+    "status": 200,
+    "elapsed_ms": 2689,
+    "finish_reason": "stop",
+    "usage": {
+     "prompt_tokens": 4661,
+     "total_tokens": 5070,
+     "completion_tokens": 409,
+     "prompt_tokens_details": {
+      "cached_tokens": 1600
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 0
+     }
+    },
+    "cost_usd": null,
+    "cost_source": "unknown",
+    "billing_state": "unbounded_unknown",
+    "reserved_usd": 0.0,
+    "provider_error_code": null,
+    "provider_request_id": null,
+    "retryable": false,
+    "retry_after_s": null,
+    "request_id": 28
+   },
+   {
+    "stage": "translate",
+    "lane": "primary",
+    "route_role": "text",
+    "route_generation": 0,
+    "provider": "sovinfra",
+    "provider_base": "https://api.sovinfra.ai/v1",
+    "model": "qwen3.8-27b",
+    "routed_provider": "sovinfra",
+    "routed_model": "qwen3.8-27b-fp8",
+    "response_model": "qwen3.8-27b-fp8",
+    "attempt": 1,
+    "status": 200,
+    "elapsed_ms": 870,
+    "finish_reason": "stop",
+    "usage": {
+     "prompt_tokens": 4732,
+     "total_tokens": 4759,
+     "completion_tokens": 27,
+     "prompt_tokens_details": {
+      "cached_tokens": 4608
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 0
+     }
+    },
+    "cost_usd": null,
+    "cost_source": "unknown",
+    "billing_state": "unbounded_unknown",
+    "reserved_usd": 0.0,
+    "provider_error_code": null,
+    "provider_request_id": null,
+    "retryable": false,
+    "retry_after_s": null,
+    "request_id": 29
+   },
+   {
+    "stage": "translate",
+    "lane": "primary",
+    "route_role": "text",
+    "route_generation": 0,
+    "provider": "sovinfra",
+    "provider_base": "https://api.sovinfra.ai/v1",
+    "model": "qwen3.8-27b",
+    "routed_provider": "sovinfra",
+    "routed_model": "qwen3.8-27b-fp8",
+    "response_model": "qwen3.8-27b-fp8",
+    "attempt": 1,
+    "status": 200,
+    "elapsed_ms": 3687,
+    "finish_reason": "stop",
+    "usage": {
+     "prompt_tokens": 5073,
+     "total_tokens": 5676,
+     "completion_tokens": 603,
+     "prompt_tokens_details": {
+      "cached_tokens": 1600
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 0
+     }
+    },
+    "cost_usd": null,
+    "cost_source": "unknown",
+    "billing_state": "unbounded_unknown",
+    "reserved_usd": 0.0,
+    "provider_error_code": null,
+    "provider_request_id": null,
+    "retryable": false,
+    "retry_after_s": null,
+    "request_id": 30
+   },
+   {
+    "stage": "translate",
+    "lane": "primary",
+    "route_role": "text",
+    "route_generation": 0,
+    "provider": "sovinfra",
+    "provider_base": "https://api.sovinfra.ai/v1",
+    "model": "qwen3.8-27b",
+    "routed_provider": "sovinfra",
+    "routed_model": "qwen3.8-27b-fp8",
+    "response_model": "qwen3.8-27b-fp8",
+    "attempt": 1,
+    "status": 200,
+    "elapsed_ms": 1100,
+    "finish_reason": "stop",
+    "usage": {
+     "prompt_tokens": 5053,
+     "total_tokens": 5124,
+     "completion_tokens": 71,
+     "prompt_tokens_details": {
+      "cached_tokens": 3200
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 0
+     }
+    },
+    "cost_usd": null,
+    "cost_source": "unknown",
+    "billing_state": "unbounded_unknown",
+    "reserved_usd": 0.0,
+    "provider_error_code": null,
+    "provider_request_id": null,
+    "retryable": false,
+    "retry_after_s": null,
+    "request_id": 31
+   },
+   {
+    "stage": "translate",
+    "lane": "primary",
+    "route_role": "text",
+    "route_generation": 0,
+    "provider": "sovinfra",
+    "provider_base": "https://api.sovinfra.ai/v1",
+    "model": "qwen3.8-27b",
+    "routed_provider": "sovinfra",
+    "routed_model": "qwen3.8-27b-fp8",
+    "response_model": "qwen3.8-27b-fp8",
+    "attempt": 1,
+    "status": 200,
+    "elapsed_ms": 843,
+    "finish_reason": "stop",
+    "usage": {
+     "prompt_tokens": 4996,
+     "total_tokens": 5015,
+     "completion_tokens": 19,
+     "prompt_tokens_details": {
+      "cached_tokens": 3200
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 0
+     }
+    },
+    "cost_usd": null,
+    "cost_source": "unknown",
+    "billing_state": "unbounded_unknown",
+    "reserved_usd": 0.0,
+    "provider_error_code": null,
+    "provider_request_id": null,
+    "retryable": false,
+    "retry_after_s": null,
+    "request_id": 32
+   },
+   {
+    "stage": "translate",
+    "lane": "primary",
+    "route_role": "text",
+    "route_generation": 0,
+    "provider": "sovinfra",
+    "provider_base": "https://api.sovinfra.ai/v1",
+    "model": "qwen3.8-27b",
+    "routed_provider": "sovinfra",
+    "routed_model": "qwen3.8-27b-fp8",
+    "response_model": "qwen3.8-27b-fp8",
+    "attempt": 1,
+    "status": 200,
+    "elapsed_ms": 1052,
+    "finish_reason": "stop",
+    "usage": {
+     "prompt_tokens": 5067,
+     "total_tokens": 5094,
+     "completion_tokens": 27,
+     "prompt_tokens_details": {
+      "cached_tokens": 4800
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 0
+     }
+    },
+    "cost_usd": null,
+    "cost_source": "unknown",
+    "billing_state": "unbounded_unknown",
+    "reserved_usd": 0.0,
+    "provider_error_code": null,
+    "provider_request_id": null,
+    "retryable": false,
+    "retry_after_s": null,
+    "request_id": 33
+   },
+   {
+    "stage": "translate",
+    "lane": "primary",
+    "route_role": "text",
+    "route_generation": 0,
+    "provider": "sovinfra",
+    "provider_base": "https://api.sovinfra.ai/v1",
+    "model": "qwen3.8-27b",
+    "routed_provider": "sovinfra",
+    "routed_model": "qwen3.8-27b-fp8",
+    "response_model": "qwen3.8-27b-fp8",
+    "attempt": 1,
+    "status": 200,
+    "elapsed_ms": 1013,
+    "finish_reason": "stop",
+    "usage": {
+     "prompt_tokens": 4996,
+     "total_tokens": 5015,
+     "completion_tokens": 19,
+     "prompt_tokens_details": {
+      "cached_tokens": 4992
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 0
+     }
+    },
+    "cost_usd": null,
+    "cost_source": "unknown",
+    "billing_state": "unbounded_unknown",
+    "reserved_usd": 0.0,
+    "provider_error_code": null,
+    "provider_request_id": null,
+    "retryable": false,
+    "retry_after_s": null,
+    "request_id": 34
+   },
+   {
+    "stage": "translate",
+    "lane": "primary",
+    "route_role": "text",
+    "route_generation": 0,
+    "provider": "sovinfra",
+    "provider_base": "https://api.sovinfra.ai/v1",
+    "model": "qwen3.8-27b",
+    "routed_provider": "sovinfra",
+    "routed_model": "qwen3.8-27b-fp8",
+    "response_model": "qwen3.8-27b-fp8",
+    "attempt": 1,
+    "status": 200,
+    "elapsed_ms": 864,
+    "finish_reason": "stop",
+    "usage": {
+     "prompt_tokens": 5067,
+     "total_tokens": 5094,
+     "completion_tokens": 27,
+     "prompt_tokens_details": {
+      "cached_tokens": 5056
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 0
+     }
+    },
+    "cost_usd": null,
+    "cost_source": "unknown",
+    "billing_state": "unbounded_unknown",
+    "reserved_usd": 0.0,
+    "provider_error_code": null,
+    "provider_request_id": null,
+    "retryable": false,
+    "retry_after_s": null,
+    "request_id": 35
+   }
+  ],
+  "limits": {
+   "budget_usd": 0.3,
+   "total": 95,
+   "tracks_cost": false,
+   "enforce_budget": false,
+   "recovery_total": 126
+  },
+  "carried_over_requests": 0,
+  "lane_requests": {
+   "primary": 35,
+   "recovery": 0
+  },
+  "denied_requests": {},
+  "admitted_requests": 35,
+  "remaining_requests": 60,
+  "remaining_recovery_requests": 126,
+  "closed": true
+ },
+ "execution_mode": "reader_first",
+ "cancel_requested": false,
+ "error": null,
+ "report": {
+  "page_numbering": "1-based",
+  "repainted_regions": 0,
+  "repaint_pages": [],
+  "qc_flagged": 0,
+  "qc_errors": [],
+  "translated": 184,
+  "unreadable": 0,
+  "review_flags": 0,
+  "translate_errors": [],
+  "render_errors": [],
+  "clean_errors": [],
+  "editorial_blockers": 38,
+  "editorial_blocker_details": [
+   {
+    "kind": "untranslated_story_object",
+    "page_index": 3,
+    "object_id": "text_b6147e9e33a841ec",
+    "reason": "active story object has source text but no translation"
+   },
+   {
+    "kind": "post_inpaint_text_residue",
+    "page_index": 3,
+    "box_id": "box_7fb64dc084644781",
+    "region": {
+     "x1": 252,
+     "y1": 712,
+     "x2": 366,
+     "y2": 958
+    },
+    "confidence": 0.17252790927886963,
+    "semantic_type": "free_text",
+    "deferred_reason": null,
+    "object_id": "text_7fb64dc084644781",
+    "reason": "retained source ink remains unresolved after clean",
+    "residue_entries": 3,
+    "residue_reasons": [
+     "retained_source_ink",
+     "retained_source_ink_outside_box"
+    ]
+   },
+   {
+    "kind": "untranslated_story_object",
+    "page_index": 4,
+    "object_id": "text_2ff9db6d66be489e",
+    "reason": "active story object has source text but no translation"
+   },
+   {
+    "kind": "untranslated_story_object",
+    "page_index": 4,
+    "object_id": "text_ffe289170b7042fe",
+    "reason": "active story object has source text but no translation"
+   },
+   {
+    "kind": "untranslated_story_object",
+    "page_index": 4,
+    "object_id": "text_daaaf49b5f3d4469",
+    "reason": "active story object has source text but no translation"
+   },
+   {
+    "kind": "content_heavy_zero_box",
+    "page_index": 5,
+    "reason": "content-heavy page detected zero text boxes; coverage unchecked, requires review for missed source text"
+   },
+   {
+    "kind": "untranslated_story_object",
+    "page_index": 10,
+    "object_id": "text_7798a707d36f45bf",
+    "reason": "active story object has source text but no translation"
+   },
+   {
+    "kind": "untranslated_story_object",
+    "page_index": 10,
+    "object_id": "text_f5374d177e424de2",
+    "reason": "active story object has source text but no translation"
+   },
+   {
+    "kind": "untranslated_object",
+    "page_index": 12,
+    "object_id": "text_05bdddc7f2984b49",
+    "reason": "text object was never translated (e.g. the slice ran out of budget); translate it or set a reviewed disposition before export"
+   },
+   {
+    "kind": "post_inpaint_text_residue",
+    "page_index": 12,
+    "box_id": "box_abe08802e2e1450b",
+    "region": {
+     "x1": 56,
+     "y1": 1629,
+     "x2": 344,
+     "y2": 1773
+    },
+    "confidence": 0.5216187238693237,
+    "semantic_type": "free_text",
+    "deferred_reason": null,
+    "object_id": "text_abe08802e2e1450b",
+    "reason": "retained source ink remains unresolved after clean",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink_outside_box"
+    ]
+   },
+   {
+    "kind": "untranslated_story_object",
+    "page_index": 27,
+    "object_id": "text_86124734755e458a",
+    "reason": "active story object has source text but no translation"
+   },
+   {
+    "kind": "untranslated_object",
+    "page_index": 27,
+    "object_id": "text_f93f38dd724e4613",
+    "reason": "text object was never translated (e.g. the slice ran out of budget); translate it or set a reviewed disposition before export"
+   },
+   {
+    "kind": "post_inpaint_text_residue",
+    "page_index": 29,
+    "box_id": "box_8952f99cfae24378",
+    "region": {
+     "x1": 39,
+     "y1": 240,
+     "x2": 418,
+     "y2": 484
+    },
+    "confidence": 0.5214553475379944,
+    "semantic_type": "free_text",
+    "deferred_reason": null,
+    "object_id": "text_8952f99cfae24378",
+    "reason": "retained source ink remains unresolved after clean",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "untranslated_story_object",
+    "page_index": 31,
+    "object_id": "text_e7dfe763c4b1464f",
+    "reason": "active story object has source text but no translation"
+   },
+   {
+    "kind": "untranslated_story_object",
+    "page_index": 31,
+    "object_id": "text_d9788ecdcbe84da9",
+    "reason": "active story object has source text but no translation"
+   },
+   {
+    "kind": "post_inpaint_text_residue",
+    "page_index": 34,
+    "box_id": "box_761d4f51937e4407",
+    "region": {
+     "x1": 339,
+     "y1": 1015,
+     "x2": 650,
+     "y2": 1274
+    },
+    "confidence": 0.5679724216461182,
+    "semantic_type": "free_text",
+    "deferred_reason": null,
+    "object_id": "text_761d4f51937e4407",
+    "reason": "retained source ink remains unresolved after clean",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "post_inpaint_text_residue",
+    "page_index": 36,
+    "box_id": "box_dfdb6d57bca84798",
+    "region": {
+     "x1": 192,
+     "y1": 144,
+     "x2": 403,
+     "y2": 292
+    },
+    "confidence": 0.531907320022583,
+    "semantic_type": "free_text",
+    "deferred_reason": null,
+    "object_id": "text_dfdb6d57bca84798",
+    "reason": "retained source ink remains unresolved after clean",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "post_inpaint_text_residue",
+    "page_index": 36,
+    "box_id": "box_c3d85ea1b12f4937",
+    "region": {
+     "x1": 401,
+     "y1": 253,
+     "x2": 686,
+     "y2": 512
+    },
+    "confidence": 0.5220396518707275,
+    "semantic_type": "free_text",
+    "deferred_reason": null,
+    "object_id": "text_c3d85ea1b12f4937",
+    "reason": "retained source ink remains unresolved after clean",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "untranslated_story_object",
+    "page_index": 40,
+    "object_id": "text_d391de8521bd4aba",
+    "reason": "active story object has source text but no translation"
+   },
+   {
+    "kind": "post_inpaint_text_residue",
+    "page_index": 40,
+    "box_id": "box_50708dbe1d844378",
+    "region": {
+     "x1": 255,
+     "y1": 116,
+     "x2": 537,
+     "y2": 322
+    },
+    "confidence": 0.5045602321624756,
+    "semantic_type": "free_text",
+    "deferred_reason": null,
+    "object_id": "text_50708dbe1d844378",
+    "reason": "retained source ink remains unresolved after clean",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "untranslated_story_object",
+    "page_index": 42,
+    "object_id": "text_b9acfcd9235a42bd",
+    "reason": "active story object has source text but no translation"
+   },
+   {
+    "kind": "post_inpaint_text_residue",
+    "page_index": 42,
+    "box_id": "box_c648b9db7c5247c0",
+    "region": {
+     "x1": 483,
+     "y1": 497,
+     "x2": 786,
+     "y2": 798
+    },
+    "confidence": 0.5172765851020813,
+    "semantic_type": "free_text",
+    "deferred_reason": null,
+    "object_id": "text_c648b9db7c5247c0",
+    "reason": "retained source ink remains unresolved after clean",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "untranslated_story_object",
+    "page_index": 44,
+    "object_id": "text_0a701f9d337d4efc",
+    "reason": "active story object has source text but no translation"
+   },
+   {
+    "kind": "post_inpaint_text_residue",
+    "page_index": 45,
+    "box_id": "box_5fd0e3986a8e4a21",
+    "region": {
+     "x1": 240,
+     "y1": 1879,
+     "x2": 555,
+     "y2": 2107
+    },
+    "confidence": 0.4939592480659485,
+    "semantic_type": "free_text",
+    "deferred_reason": null,
+    "object_id": "text_5fd0e3986a8e4a21",
+    "reason": "retained source ink remains unresolved after clean",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "untranslated_object",
+    "page_index": 50,
+    "object_id": "text_5b19ec53156d4e3b",
+    "reason": "text object was never translated (e.g. the slice ran out of budget); translate it or set a reviewed disposition before export"
+   },
+   {
+    "kind": "untranslated_story_object",
+    "page_index": 50,
+    "object_id": "text_06fdc33582d24e5e",
+    "reason": "active story object has source text but no translation"
+   },
+   {
+    "kind": "chapter_coverage_unchecked",
+    "page_index": 52,
+    "reason": "review this slice for missed source text"
+   },
+   {
+    "kind": "untranslated_story_object",
+    "page_index": 55,
+    "object_id": "text_ccc19f8bf1f44af5",
+    "reason": "active story object has source text but no translation"
+   },
+   {
+    "kind": "untranslated_story_object",
+    "page_index": 58,
+    "object_id": "text_e0e6f9a92be14b32",
+    "reason": "active story object has source text but no translation"
+   },
+   {
+    "kind": "untranslated_story_object",
+    "page_index": 58,
+    "object_id": "text_4b1bc6b0fd3e4db0",
+    "reason": "active story object has source text but no translation"
+   },
+   {
+    "kind": "untranslated_story_object",
+    "page_index": 59,
+    "object_id": "text_ea5ac9b1a6c046a9",
+    "reason": "active story object has source text but no translation"
+   },
+   {
+    "kind": "untranslated_story_object",
+    "page_index": 59,
+    "object_id": "text_0152547bb6a943ff",
+    "reason": "active story object has source text but no translation"
+   },
+   {
+    "kind": "post_inpaint_text_residue",
+    "page_index": 61,
+    "box_id": "box_09a459f80d1c4b03",
+    "region": {
+     "x1": 90,
+     "y1": 2010,
+     "x2": 305,
+     "y2": 2079
+    },
+    "confidence": 0.5444798469543457,
+    "semantic_type": "free_text",
+    "deferred_reason": null,
+    "object_id": "text_09a459f80d1c4b03",
+    "reason": "retained source ink remains unresolved after clean",
+    "residue_entries": 2,
+    "residue_reasons": [
+     "retained_source_ink",
+     "retained_source_ink_outside_box"
+    ]
+   },
+   {
+    "kind": "post_inpaint_text_residue",
+    "page_index": 61,
+    "box_id": "box_3acafc299cf74fbe",
+    "region": {
+     "x1": 456,
+     "y1": 2200,
+     "x2": 768,
+     "y2": 2271
+    },
+    "confidence": 0.510724663734436,
+    "semantic_type": "free_text",
+    "deferred_reason": null,
+    "object_id": "text_3acafc299cf74fbe",
+    "reason": "retained source ink remains unresolved after clean",
+    "residue_entries": 4,
+    "residue_reasons": [
+     "retained_source_ink",
+     "retained_source_ink_outside_box"
+    ]
+   },
+   {
+    "kind": "post_inpaint_text_residue",
+    "page_index": 61,
+    "box_id": "box_38204057932b41f9",
+    "region": {
+     "x1": 257,
+     "y1": 1927,
+     "x2": 539,
+     "y2": 2011
+    },
+    "confidence": 0.5083534121513367,
+    "semantic_type": "free_text",
+    "deferred_reason": null,
+    "object_id": "text_38204057932b41f9",
+    "reason": "retained source ink remains unresolved after clean",
+    "residue_entries": 2,
+    "residue_reasons": [
+     "retained_source_ink",
+     "retained_source_ink_outside_box"
+    ]
+   },
+   {
+    "kind": "post_inpaint_text_residue",
+    "page_index": 61,
+    "box_id": "box_5e51d9022acb4af0",
+    "region": {
+     "x1": 473,
+     "y1": 1916,
+     "x2": 694,
+     "y2": 2086
+    },
+    "confidence": 0.5051022171974182,
+    "semantic_type": "free_text",
+    "deferred_reason": null,
+    "object_id": "text_5e51d9022acb4af0",
+    "reason": "retained source ink remains unresolved after clean",
+    "residue_entries": 2,
+    "residue_reasons": [
+     "retained_source_ink",
+     "retained_source_ink_outside_box"
+    ]
+   },
+   {
+    "kind": "post_inpaint_text_residue",
+    "page_index": 61,
+    "box_id": "box_6f0bc0452d1b4d61",
+    "region": {
+     "x1": 131,
+     "y1": 2206,
+     "x2": 314,
+     "y2": 2323
+    },
+    "confidence": 0.4759325087070465,
+    "semantic_type": "free_text",
+    "deferred_reason": null,
+    "object_id": "text_6f0bc0452d1b4d61",
+    "reason": "retained source ink remains unresolved after clean",
+    "residue_entries": 4,
+    "residue_reasons": [
+     "retained_source_ink",
+     "retained_source_ink_outside_box"
+    ]
+   },
+   {
+    "kind": "post_inpaint_text_residue",
+    "page_index": 61,
+    "box_id": "box_2be4011bf2c9462d",
+    "region": {
+     "x1": 48,
+     "y1": 1321,
+     "x2": 381,
+     "y2": 1481
+    },
+    "confidence": 0.470750629901886,
+    "semantic_type": "free_text",
+    "deferred_reason": null,
+    "object_id": "text_2be4011bf2c9462d",
+    "reason": "retained source ink remains unresolved after clean",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink_outside_box"
+    ]
+   }
+  ],
+  "blocker_samples": [
+   {
+    "kind": "untranslated_story_object",
+    "page": 4,
+    "reason": "active story object has source text but no translation"
+   },
+   {
+    "kind": "post_inpaint_text_residue",
+    "page": 4,
+    "reason": "retained source ink remains unresolved after clean"
+   },
+   {
+    "kind": "untranslated_story_object",
+    "page": 5,
+    "reason": "active story object has source text but no translation"
+   },
+   {
+    "kind": "untranslated_story_object",
+    "page": 5,
+    "reason": "active story object has source text but no translation"
+   },
+   {
+    "kind": "untranslated_story_object",
+    "page": 5,
+    "reason": "active story object has source text but no translation"
+   },
+   {
+    "kind": "content_heavy_zero_box",
+    "page": 6,
+    "reason": "content-heavy page detected zero text boxes; coverage unchecked, requires review for missed source text"
+   },
+   {
+    "kind": "untranslated_story_object",
+    "page": 11,
+    "reason": "active story object has source text but no translation"
+   },
+   {
+    "kind": "untranslated_story_object",
+    "page": 11,
+    "reason": "active story object has source text but no translation"
+   },
+   {
+    "kind": "untranslated_object",
+    "page": 13,
+    "reason": "text object was never translated (e.g. the slice ran out of budget); translate it or set a reviewed disposition before export"
+   },
+   {
+    "kind": "post_inpaint_text_residue",
+    "page": 13,
+    "reason": "retained source ink remains unresolved after clean"
+   }
+  ],
+  "source_lang": "auto",
+  "restored_regions": 0,
+  "review_list": [],
+  "repaint_retried": 0,
+  "residue_left": [],
+  "render_fit_blockers": 0,
+  "render_layout_blockers": 0,
+  "render_layout_details": [],
+  "finish_blockers": [
+   {
+    "kind": "title_policy_pending",
+    "page_index": 2,
+    "object_id": "text_5b0c7d8914e44e36",
+    "reason": "readable chapter title kept as source art pending a lettering policy decision (B3a)"
+   },
+   {
+    "kind": "title_policy_pending",
+    "page_index": 2,
+    "object_id": "text_036b135d845d4341",
+    "reason": "readable chapter title kept as source art pending a lettering policy decision (B3a)"
+   },
+   {
+    "kind": "title_policy_pending",
+    "page_index": 2,
+    "object_id": "text_dfe3d7648be64dfb",
+    "reason": "readable chapter title kept as source art pending a lettering policy decision (B3a)"
+   },
+   {
+    "kind": "dialogue_missing_translation",
+    "page_index": 3,
+    "object_id": "text_b6147e9e33a841ec",
+    "reason": "bubble dialogue has source text/ink but empty translation (I-T3)"
+   },
+   {
+    "kind": "retained_source_ink",
+    "page_index": 3,
+    "object_id": "text_7fb64dc084644781",
+    "reason": "retained source ink under rendered translation",
+    "residue_entries": 3,
+    "residue_reasons": [
+     "retained_source_ink",
+     "retained_source_ink_outside_box"
+    ]
+   },
+   {
+    "kind": "dialogue_missing_translation",
+    "page_index": 4,
+    "object_id": "text_2ff9db6d66be489e",
+    "reason": "bubble dialogue has source text/ink but empty translation (I-T3)"
+   },
+   {
+    "kind": "dialogue_missing_translation",
+    "page_index": 4,
+    "object_id": "text_ffe289170b7042fe",
+    "reason": "bubble dialogue has source text/ink but empty translation (I-T3)"
+   },
+   {
+    "kind": "dialogue_missing_translation",
+    "page_index": 4,
+    "object_id": "text_daaaf49b5f3d4469",
+    "reason": "bubble dialogue has source text/ink but empty translation (I-T3)"
+   },
+   {
+    "kind": "preserve_conflict",
+    "page_index": 7,
+    "object_id": "text_569c6af1e9de465c",
+    "reason": "speech_object_inside_preserve_region"
+   },
+   {
+    "kind": "dialogue_missing_translation",
+    "page_index": 7,
+    "object_id": "text_569c6af1e9de465c",
+    "reason": "bubble dialogue has source text/ink but empty translation (I-T3)"
+   },
+   {
+    "kind": "dialogue_missing_translation",
+    "page_index": 10,
+    "object_id": "text_7798a707d36f45bf",
+    "reason": "bubble dialogue has source text/ink but empty translation (I-T3)"
+   },
+   {
+    "kind": "dialogue_missing_translation",
+    "page_index": 10,
+    "object_id": "text_f5374d177e424de2",
+    "reason": "bubble dialogue has source text/ink but empty translation (I-T3)"
+   },
+   {
+    "kind": "preserve_conflict",
+    "page_index": 11,
+    "object_id": "text_e6e0a8f0d709486e",
+    "reason": "speech_object_inside_preserve_region"
+   },
+   {
+    "kind": "dialogue_missing_translation",
+    "page_index": 11,
+    "object_id": "text_e6e0a8f0d709486e",
+    "reason": "bubble dialogue has source text/ink but empty translation (I-T3)"
+   },
+   {
+    "kind": "dialogue_missing_translation",
+    "page_index": 12,
+    "object_id": "text_05bdddc7f2984b49",
+    "reason": "bubble dialogue has source text/ink but empty translation (I-T3)"
+   },
+   {
+    "kind": "retained_source_ink",
+    "page_index": 12,
+    "object_id": "text_abe08802e2e1450b",
+    "reason": "retained source ink under rendered translation",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink_outside_box"
+    ]
+   },
+   {
+    "kind": "dialogue_missing_translation",
+    "page_index": 23,
+    "object_id": "text_2a582ff79e4b4563",
+    "reason": "bubble dialogue has source text/ink but empty translation (I-T3)"
+   },
+   {
+    "kind": "dialogue_missing_translation",
+    "page_index": 27,
+    "object_id": "text_86124734755e458a",
+    "reason": "bubble dialogue has source text/ink but empty translation (I-T3)"
+   },
+   {
+    "kind": "dialogue_missing_translation",
+    "page_index": 27,
+    "object_id": "text_f93f38dd724e4613",
+    "reason": "bubble dialogue has source text/ink but empty translation (I-T3)"
+   },
+   {
+    "kind": "retained_source_ink",
+    "page_index": 29,
+    "object_id": "text_8952f99cfae24378",
+    "reason": "retained source ink under rendered translation",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "preserve_conflict",
+    "page_index": 30,
+    "object_id": "text_38f06c4413e74106",
+    "reason": "speech_object_inside_preserve_region"
+   },
+   {
+    "kind": "dialogue_missing_translation",
+    "page_index": 30,
+    "object_id": "text_38f06c4413e74106",
+    "reason": "bubble dialogue has source text/ink but empty translation (I-T3)"
+   },
+   {
+    "kind": "dialogue_missing_translation",
+    "page_index": 31,
+    "object_id": "text_e7dfe763c4b1464f",
+    "reason": "bubble dialogue has source text/ink but empty translation (I-T3)"
+   },
+   {
+    "kind": "dialogue_missing_translation",
+    "page_index": 31,
+    "object_id": "text_d9788ecdcbe84da9",
+    "reason": "bubble dialogue has source text/ink but empty translation (I-T3)"
+   },
+   {
+    "kind": "retained_source_ink",
+    "page_index": 34,
+    "object_id": "text_761d4f51937e4407",
+    "reason": "retained source ink under rendered translation",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "retained_source_ink",
+    "page_index": 36,
+    "object_id": "text_dfdb6d57bca84798",
+    "reason": "retained source ink under rendered translation",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "retained_source_ink",
+    "page_index": 36,
+    "object_id": "text_c3d85ea1b12f4937",
+    "reason": "retained source ink under rendered translation",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "dialogue_missing_translation",
+    "page_index": 40,
+    "object_id": "text_d391de8521bd4aba",
+    "reason": "bubble dialogue has source text/ink but empty translation (I-T3)"
+   },
+   {
+    "kind": "dialogue_missing_translation",
+    "page_index": 40,
+    "object_id": "text_da5aa0a18fe34600",
+    "reason": "bubble dialogue has source text/ink but empty translation (I-T3)"
+   },
+   {
+    "kind": "retained_source_ink",
+    "page_index": 40,
+    "object_id": "text_50708dbe1d844378",
+    "reason": "retained source ink under rendered translation",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "dialogue_missing_translation",
+    "page_index": 41,
+    "object_id": "text_95f53c1e2e3245ad",
+    "reason": "bubble dialogue has source text/ink but empty translation (I-T3)"
+   },
+   {
+    "kind": "dialogue_missing_translation",
+    "page_index": 42,
+    "object_id": "text_b9acfcd9235a42bd",
+    "reason": "bubble dialogue has source text/ink but empty translation (I-T3)"
+   },
+   {
+    "kind": "retained_source_ink",
+    "page_index": 42,
+    "object_id": "text_c648b9db7c5247c0",
+    "reason": "retained source ink under rendered translation",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "dialogue_missing_translation",
+    "page_index": 44,
+    "object_id": "text_0a701f9d337d4efc",
+    "reason": "bubble dialogue has source text/ink but empty translation (I-T3)"
+   },
+   {
+    "kind": "retained_source_ink",
+    "page_index": 45,
+    "object_id": "text_5fd0e3986a8e4a21",
+    "reason": "retained source ink under rendered translation",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "preserve_conflict",
+    "page_index": 48,
+    "object_id": "text_be763093d7084399",
+    "reason": "speech_object_inside_preserve_region"
+   },
+   {
+    "kind": "dialogue_missing_translation",
+    "page_index": 48,
+    "object_id": "text_be763093d7084399",
+    "reason": "bubble dialogue has source text/ink but empty translation (I-T3)"
+   },
+   {
+    "kind": "dialogue_missing_translation",
+    "page_index": 50,
+    "object_id": "text_5b19ec53156d4e3b",
+    "reason": "bubble dialogue has source text/ink but empty translation (I-T3)"
+   },
+   {
+    "kind": "dialogue_missing_translation",
+    "page_index": 50,
+    "object_id": "text_06fdc33582d24e5e",
+    "reason": "bubble dialogue has source text/ink but empty translation (I-T3)"
+   },
+   {
+    "kind": "preserve_conflict",
+    "page_index": 52,
+    "object_id": "text_233b7889d0cf42c7",
+    "reason": "speech_object_inside_preserve_region"
+   },
+   {
+    "kind": "dialogue_missing_translation",
+    "page_index": 52,
+    "object_id": "text_233b7889d0cf42c7",
+    "reason": "bubble dialogue has source text/ink but empty translation (I-T3)"
+   },
+   {
+    "kind": "dialogue_missing_translation",
+    "page_index": 55,
+    "object_id": "text_ccc19f8bf1f44af5",
+    "reason": "bubble dialogue has source text/ink but empty translation (I-T3)"
+   },
+   {
+    "kind": "dialogue_missing_translation",
+    "page_index": 58,
+    "object_id": "text_e0e6f9a92be14b32",
+    "reason": "bubble dialogue has source text/ink but empty translation (I-T3)"
+   },
+   {
+    "kind": "dialogue_missing_translation",
+    "page_index": 58,
+    "object_id": "text_4b1bc6b0fd3e4db0",
+    "reason": "bubble dialogue has source text/ink but empty translation (I-T3)"
+   },
+   {
+    "kind": "dialogue_missing_translation",
+    "page_index": 59,
+    "object_id": "text_ea5ac9b1a6c046a9",
+    "reason": "bubble dialogue has source text/ink but empty translation (I-T3)"
+   },
+   {
+    "kind": "dialogue_missing_translation",
+    "page_index": 59,
+    "object_id": "text_0152547bb6a943ff",
+    "reason": "bubble dialogue has source text/ink but empty translation (I-T3)"
+   },
+   {
+    "kind": "retained_source_ink",
+    "page_index": 61,
+    "object_id": "text_09a459f80d1c4b03",
+    "reason": "retained source ink under rendered translation",
+    "residue_entries": 2,
+    "residue_reasons": [
+     "retained_source_ink",
+     "retained_source_ink_outside_box"
+    ]
+   },
+   {
+    "kind": "retained_source_ink",
+    "page_index": 61,
+    "object_id": "text_3acafc299cf74fbe",
+    "reason": "retained source ink under rendered translation",
+    "residue_entries": 4,
+    "residue_reasons": [
+     "retained_source_ink",
+     "retained_source_ink_outside_box"
+    ]
+   },
+   {
+    "kind": "retained_source_ink",
+    "page_index": 61,
+    "object_id": "text_38204057932b41f9",
+    "reason": "retained source ink under rendered translation",
+    "residue_entries": 2,
+    "residue_reasons": [
+     "retained_source_ink",
+     "retained_source_ink_outside_box"
+    ]
+   },
+   {
+    "kind": "retained_source_ink",
+    "page_index": 61,
+    "object_id": "text_5e51d9022acb4af0",
+    "reason": "retained source ink under rendered translation",
+    "residue_entries": 2,
+    "residue_reasons": [
+     "retained_source_ink",
+     "retained_source_ink_outside_box"
+    ]
+   },
+   {
+    "kind": "retained_source_ink",
+    "page_index": 61,
+    "object_id": "text_6f0bc0452d1b4d61",
+    "reason": "retained source ink under rendered translation",
+    "residue_entries": 4,
+    "residue_reasons": [
+     "retained_source_ink",
+     "retained_source_ink_outside_box"
+    ]
+   },
+   {
+    "kind": "retained_source_ink",
+    "page_index": 61,
+    "object_id": "text_2be4011bf2c9462d",
+    "reason": "retained source ink under rendered translation",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink_outside_box"
+    ]
+   }
+  ],
+  "finish_blocked": true,
+  "i_t2_dropped": 1,
+  "overlaps_dropped": 0,
+  "geometry_fragments_dropped": 0,
+  "duplicated_leading_trimmed": 0,
+  "hallucinations_blocked": 1,
+  "intentional_blanks": 59,
+  "blanks_settled": 3,
+  "balloon_objects_merged": 0,
+  "seam_copies": 1,
+  "seam_mirrors_created": 0,
+  "clean_rescue_ai": 0,
+  "clean_rescue_lama": 4,
+  "execution_mode": "reader_first",
+  "routes": {
+   "roles": {
+    "vision": {
+     "provider": "sovinfra",
+     "provider_label": "SovInfra",
+     "provider_base": "https://api.sovinfra.ai/v1",
+     "model": "qwen3.8-27b",
+     "generation": 0,
+     "fallback": null,
+     "fallback_active": false,
+     "circuit_open": false,
+     "circuit_retry_in_s": 0.0,
+     "failure_class": "transient",
+     "consecutive_transient_failures": 0,
+     "last_status": 200,
+     "last_error": ""
+    },
+    "text": {
+     "provider": "sovinfra",
+     "provider_label": "SovInfra",
+     "provider_base": "https://api.sovinfra.ai/v1",
+     "model": "qwen3.8-27b",
+     "generation": 0,
+     "fallback": null,
+     "fallback_active": false,
+     "circuit_open": false,
+     "circuit_retry_in_s": 0.0,
+     "failure_class": "transient",
+     "consecutive_transient_failures": 0,
+     "last_status": 200,
+     "last_error": ""
+    }
+   },
+   "text_explicit": false,
+   "history": []
+  },
+  "secondary_translation_policy": "reader_first_2pass",
+  "polish_policy": "reader_first_chapter_context",
+  "setting": "game",
+  "characters": [
+   {
+    "name": "Black-haired Man",
+    "note": "Han"
+   },
+   {
+    "name": "Archer",
+    "note": "Jenna"
+   },
+   {
+    "name": "Brown-haired Man",
+    "note": "nhân vật mới"
+   },
+   {
+    "name": "Dark-skinned Man",
+    "note": "nhân vật mới"
+   },
+   {
+    "name": "Blonde Man",
+    "note": "nhân vật mới"
+   },
+   {
+    "name": "Red-haired Woman",
+    "note": "nhân vật mới"
+   }
+  ],
+  "address": [
+   {
+    "pair": "black-haired man -> archer",
+    "pronouns": "tôi/cô"
+   },
+   {
+    "pair": "archer -> black-haired man",
+    "pronouns": "tôi/cậu"
+   },
+   {
+    "pair": "black-haired man -> girl",
+    "pronouns": "tôi/cô"
+   },
+   {
+    "pair": "girl -> black-haired man",
+    "pronouns": "tôi/cậu"
+   },
+   {
+    "pair": "black-haired man -> brown-haired man",
+    "pronouns": "tôi/cậu"
+   },
+   {
+    "pair": "brown-haired man -> black-haired man",
+    "pronouns": "tôi/cô"
+   },
+   {
+    "pair": "black-haired man -> dark-skinned man",
+    "pronouns": "tôi/cậu"
+   },
+   {
+    "pair": "dark-skinned man -> black-haired man",
+    "pronouns": "tôi/cậu"
+   },
+   {
+    "pair": "black-haired man -> blonde man",
+    "pronouns": "tôi/cậu"
+   },
+   {
+    "pair": "black-haired man -> red-haired woman",
+    "pronouns": "tôi/cô"
+   },
+   {
+    "pair": "red-haired woman -> black-haired man",
+    "pronouns": "tôi/cậu"
+   },
+   {
+    "pair": "black-haired man -> jenna",
+    "pronouns": "tôi/cô"
+   },
+   {
+    "pair": "jenna -> black-haired man",
+    "pronouns": "tôi/cậu"
+   },
+   {
+    "pair": "blonde man -> all",
+    "pronouns": "tôi/các cậu"
+   }
+  ],
+  "glossary": {
+   "names": [
+    {
+     "source": "Archer",
+     "target": "Archer",
+     "note": "Jenna"
+    },
+    {
+     "source": "Brown-haired Man",
+     "target": "Brown-haired Man",
+     "note": "nhân vật mới"
+    },
+    {
+     "source": "Dark-skinned Man",
+     "target": "Dark-skinned Man",
+     "note": "nhân vật mới"
+    }
+   ],
+   "terms": [
+    {
+     "source": "1-star",
+     "target": "1 sao"
+    },
+    {
+     "source": "2-star",
+     "target": "2 sao"
+    },
+    {
+     "source": "3-star",
+     "target": "3 sao"
+    },
+    {
+     "source": "Beginner Swordsmanship",
+     "target": "Đao Pháp Tân Thủ"
+    },
+    {
+     "source": "Beginner Shield Proficiency",
+     "target": "Khiên Pháp Tân Thủ"
+    },
+    {
+     "source": "Beginner Sword and Shield Proficiency",
+     "target": "Đao Khiên Pháp Tân Thủ"
+    },
+    {
+     "source": "Synthesis",
+     "target": "Tổng hợp"
+    }
+   ]
+  },
+  "waterfall": {
+   "blocker_count": 1,
+   "peek_pages": [],
+   "l5_fixes": 0,
+   "l5_fix_samples": [],
+   "stages": {
+    "reader_first": {
+     "session_mode": true,
+     "sheets": 21,
+     "script_lines": 185,
+     "translated": 184,
+     "wall_s": 209.79,
+     "pass1_items": 271,
+     "pass1_read": 271,
+     "pass1_recall": 1.0,
+     "pass1_missing_after_rescue": 0,
+     "pass2_translated": 184,
+     "pass2_missing_after_rescue": 1,
+     "pass2_total": 185,
+     "routes": {
+      "roles": {
+       "vision": {
+        "provider": "sovinfra",
+        "provider_label": "SovInfra",
+        "provider_base": "https://api.sovinfra.ai/v1",
+        "model": "qwen3.8-27b",
+        "generation": 0,
+        "fallback": null,
+        "fallback_active": false,
+        "circuit_open": false,
+        "circuit_retry_in_s": 0.0,
+        "failure_class": "transient",
+        "consecutive_transient_failures": 0,
+        "last_status": 200,
+        "last_error": ""
+       },
+       "text": {
+        "provider": "sovinfra",
+        "provider_label": "SovInfra",
+        "provider_base": "https://api.sovinfra.ai/v1",
+        "model": "qwen3.8-27b",
+        "generation": 0,
+        "fallback": null,
+        "fallback_active": false,
+        "circuit_open": false,
+        "circuit_retry_in_s": 0.0,
+        "failure_class": "transient",
+        "consecutive_transient_failures": 0,
+        "last_status": 200,
+        "last_error": ""
+       }
+      },
+      "text_explicit": false,
+      "history": []
+     },
+     "pass1_route_lines": 271,
+     "pass2_route_lines": 184,
+     "pass1_cache_mode": "no_cache",
+     "pass2_cache_mode": "cached",
+     "pass1_compactions": 0,
+     "pass2_compactions": 0,
+     "code_1_flags": [],
+     "pass2_raw_chunks": [
+      {
+       "chunk_ids": [
+        181,
+        182,
+        183,
+        184,
+        185,
+        186,
+        187,
+        188,
+        189,
+        190,
+        191,
+        193,
+        194,
+        195,
+        196,
+        197,
+        198,
+        201,
+        202,
+        203,
+        204,
+        205,
+        206,
+        208,
+        211,
+        212,
+        213,
+        214,
+        217,
+        218
+       ],
+       "parsed_ids": [
+        181,
+        182,
+        183,
+        184,
+        185,
+        186,
+        187,
+        188,
+        189,
+        190,
+        191,
+        193,
+        194,
+        195,
+        196,
+        197,
+        198,
+        201,
+        202,
+        203,
+        204,
+        205,
+        206,
+        208,
+        211,
+        212,
+        214,
+        217,
+        218
+       ],
+       "missing_ids": [
+        213
+       ],
+       "raw": "@setting: game\n@addr: Brown-haired Man -> Black-haired Man = tôi/cô\n#181: Như tôi đã nói, tầng 3 chẳng có gì to tát.\n#182: HOÀN THÀNH TẦNG!\n#183: JENNA (★) LÊN CẤP!\\nMVP - JENNA (★)\n#184: THƯỞNG\n#185: 7.000 G\n#186: QUẶC SẮT (C) X1\n#187: DA (C) X1\n#188: Tôi nghĩ mình đang bắt nhịp rồi nhỉ?\n#189: Ừ, lần này hơi nhàm chán.\n#190: Có vẻ mấy người đó vẫn không có ý định chiến đấu.\n#191: Không sao, tôi không muốn chia EXP với mấy kẻ như họ.\n#193: Nếu không tham chiến, họ sẽ không nhận được EXP.\n#194: ui\n#195: ui\n#196: ui\n#197: ui\n#198: ui\n#201: Có vẻ Master sắp quay bánh xe may mắn.\n#202: Chưa xong chứ?\n#203: ui\n#204: ui\n#205: ui\n#206: Họ chọn an toàn ở tầng 1 nhỉ.\n#208: Có vẻ Master không hoàn toàn vô tâm.\n#211: Chúng giống hệt những con ở tầng 1.\n#212: HOÀN THÀNH TẦNG!\n#213: MVP - JENNA (★)\n#214: Hehe.\n#217: THƯỞNG\n#218: 1.000 G"
+      },
+      {
+       "chunk_ids": [
+        213
+       ],
+       "parsed_ids": [],
+       "missing_ids": [
+        213
+       ],
+       "raw": "@setting: game\n#213: MVP - JENNA (★)"
+      },
+      {
+       "chunk_ids": [
+        213
+       ],
+       "parsed_ids": [],
+       "missing_ids": [
+        213
+       ],
+       "raw": "@setting: game\n#213: MVP - JENNA (★)"
+      }
+     ]
+    }
+   },
+   "routes": {
+    "roles": {
+     "vision": {
+      "provider": "sovinfra",
+      "provider_label": "SovInfra",
+      "provider_base": "https://api.sovinfra.ai/v1",
+      "model": "qwen3.8-27b",
+      "generation": 0,
+      "fallback": null,
+      "fallback_active": false,
+      "circuit_open": false,
+      "circuit_retry_in_s": 0.0,
+      "failure_class": "transient",
+      "consecutive_transient_failures": 0,
+      "last_status": 200,
+      "last_error": ""
+     },
+     "text": {
+      "provider": "sovinfra",
+      "provider_label": "SovInfra",
+      "provider_base": "https://api.sovinfra.ai/v1",
+      "model": "qwen3.8-27b",
+      "generation": 0,
+      "fallback": null,
+      "fallback_active": false,
+      "circuit_open": false,
+      "circuit_retry_in_s": 0.0,
+      "failure_class": "transient",
+      "consecutive_transient_failures": 0,
+      "last_status": 200,
+      "last_error": ""
+     }
+    },
+    "text_explicit": false,
+    "history": []
+   },
+   "route_provenance_lines": 271
+  },
+  "waterfall_l0": {
+   "raw_objects": 271,
+   "core_dropped": 0,
+   "iou_dropped": 0,
+   "speck_dropped": 0,
+   "kept": 271
+  },
+  "waterfall_blockers": [
+   "Reader-First Pass 2: 1 line(s) untranslated after rescue (seq 213)"
+  ],
+  "postprocess_tools": {},
+  "prompt_cache": {
+   "prompt_tokens": 199673,
+   "cached_tokens": 30656,
+   "cache_creation_tokens": 0,
+   "hit_pct": 15.4,
+   "calls": 35,
+   "calls_with_hit": 9,
+   "translate": {
+    "calls": 35,
+    "prompt_tokens": 199673,
+    "cached_tokens": 30656,
+    "cache_creation_tokens": 0,
+    "hit_pct": 15.4,
+    "calls_with_hit": 9
+   },
+   "postprocess": {
+    "calls": 0,
+    "prompt_tokens": 0,
+    "cached_tokens": 0,
+    "cache_creation_tokens": 0,
+    "hit_pct": 0.0,
+    "calls_with_hit": 0
+   },
+   "overall": {
+    "calls": 35,
+    "prompt_tokens": 199673,
+    "cached_tokens": 30656,
+    "cache_creation_tokens": 0,
+    "hit_pct": 15.4,
+    "calls_with_hit": 9
+   },
+   "stages": {
+    "translate": {
+     "calls": 35,
+     "prompt_tokens": 199673,
+     "cached_tokens": 30656,
+     "cache_creation_tokens": 0,
+     "hit_pct": 15.4,
+     "calls_with_hit": 9
+    }
+   },
+   "pass1": {
+    "calls": 22,
+    "prompt_tokens": 146070,
+    "cached_tokens": 0,
+    "cache_creation_tokens": 0,
+    "hit_pct": 0.0,
+    "calls_with_hit": 0
+   },
+   "pass2": {
+    "calls": 10,
+    "prompt_tokens": 53603,
+    "cached_tokens": 30656,
+    "cache_creation_tokens": 0,
+    "hit_pct": 57.2,
+    "calls_with_hit": 6
+   }
+  },
+  "request_ledger": {
+   "requests": 35,
+   "unknown_cost_requests": 35,
+   "known_cost_usd": 0.0,
+   "reserved_unknown_usd": 0.0,
+   "reserved_estimated_usd": 0.0,
+   "unbounded_unknown_requests": 35,
+   "budget_committed_usd": 0.0,
+   "budget_exceeded": false,
+   "total_cost_usd": null,
+   "prompt_cache": {
+    "prompt_tokens": 199673,
+    "cached_tokens": 30656,
+    "cache_creation_tokens": 0,
+    "hit_pct": 15.4,
+    "calls": 35,
+    "calls_with_hit": 9,
+    "translate": {
+     "calls": 35,
+     "prompt_tokens": 199673,
+     "cached_tokens": 30656,
+     "cache_creation_tokens": 0,
+     "hit_pct": 15.4,
+     "calls_with_hit": 9
+    },
+    "postprocess": {
+     "calls": 0,
+     "prompt_tokens": 0,
+     "cached_tokens": 0,
+     "cache_creation_tokens": 0,
+     "hit_pct": 0.0,
+     "calls_with_hit": 0
+    },
+    "overall": {
+     "calls": 35,
+     "prompt_tokens": 199673,
+     "cached_tokens": 30656,
+     "cache_creation_tokens": 0,
+     "hit_pct": 15.4,
+     "calls_with_hit": 9
+    },
+    "stages": {
+     "translate": {
+      "calls": 35,
+      "prompt_tokens": 199673,
+      "cached_tokens": 30656,
+      "cache_creation_tokens": 0,
+      "hit_pct": 15.4,
+      "calls_with_hit": 9
+     }
+    }
+   },
+   "stages": {
+    "translate": {
+     "requests": 35,
+     "unknown_cost_requests": 35,
+     "known_cost_usd": 0.0,
+     "usage": {
+      "prompt_tokens": 199673,
+      "total_tokens": 209484,
+      "completion_tokens": 9811,
+      "prompt_tokens_details": {
+       "cached_tokens": 30656
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 0
+      }
+     }
+    }
+   },
+   "routes": {
+    "vision:sovinfra:qwen3.8-27b-fp8": {
+     "route_role": "vision",
+     "provider": "sovinfra",
+     "provider_base": "https://api.sovinfra.ai/v1",
+     "model": "qwen3.8-27b",
+     "routed_model": "qwen3.8-27b-fp8",
+     "requests": 22,
+     "ok_requests": 22,
+     "known_cost_usd": 0.0,
+     "usage": {
+      "prompt_tokens": 146070,
+      "total_tokens": 151947,
+      "completion_tokens": 5877,
+      "prompt_tokens_details": {
+       "cached_tokens": 0
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 0
+      }
+     }
+    },
+    "text:sovinfra:qwen3.8-27b-fp8": {
+     "route_role": "text",
+     "provider": "sovinfra",
+     "provider_base": "https://api.sovinfra.ai/v1",
+     "model": "qwen3.8-27b",
+     "routed_model": "qwen3.8-27b-fp8",
+     "requests": 13,
+     "ok_requests": 13,
+     "known_cost_usd": 0.0,
+     "usage": {
+      "prompt_tokens": 53603,
+      "total_tokens": 57537,
+      "completion_tokens": 3934,
+      "prompt_tokens_details": {
+       "cached_tokens": 30656
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 0
+      }
+     }
+    }
+   },
+   "attempts": [
+    {
+     "stage": "translate",
+     "lane": "primary",
+     "route_role": "vision",
+     "route_generation": 0,
+     "provider": "sovinfra",
+     "provider_base": "https://api.sovinfra.ai/v1",
+     "model": "qwen3.8-27b",
+     "routed_provider": "sovinfra",
+     "routed_model": "qwen3.8-27b-fp8",
+     "response_model": "qwen3.8-27b-fp8",
+     "attempt": 1,
+     "status": 200,
+     "elapsed_ms": 7211,
+     "finish_reason": "stop",
+     "usage": {
+      "prompt_tokens": 7669,
+      "total_tokens": 7896,
+      "completion_tokens": 227,
+      "prompt_tokens_details": {
+       "cached_tokens": 0
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 0
+      }
+     },
+     "cost_usd": null,
+     "cost_source": "unknown",
+     "billing_state": "unbounded_unknown",
+     "reserved_usd": 0.0,
+     "provider_error_code": null,
+     "provider_request_id": null,
+     "retryable": false,
+     "retry_after_s": null,
+     "request_id": 1
+    },
+    {
+     "stage": "translate",
+     "lane": "primary",
+     "route_role": "vision",
+     "route_generation": 0,
+     "provider": "sovinfra",
+     "provider_base": "https://api.sovinfra.ai/v1",
+     "model": "qwen3.8-27b",
+     "routed_provider": "sovinfra",
+     "routed_model": "qwen3.8-27b-fp8",
+     "response_model": "qwen3.8-27b-fp8",
+     "attempt": 1,
+     "status": 200,
+     "elapsed_ms": 7530,
+     "finish_reason": "stop",
+     "usage": {
+      "prompt_tokens": 8439,
+      "total_tokens": 8546,
+      "completion_tokens": 107,
+      "prompt_tokens_details": {
+       "cached_tokens": 0
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 0
+      }
+     },
+     "cost_usd": null,
+     "cost_source": "unknown",
+     "billing_state": "unbounded_unknown",
+     "reserved_usd": 0.0,
+     "provider_error_code": null,
+     "provider_request_id": null,
+     "retryable": false,
+     "retry_after_s": null,
+     "request_id": 2
+    },
+    {
+     "stage": "translate",
+     "lane": "primary",
+     "route_role": "vision",
+     "route_generation": 0,
+     "provider": "sovinfra",
+     "provider_base": "https://api.sovinfra.ai/v1",
+     "model": "qwen3.8-27b",
+     "routed_provider": "sovinfra",
+     "routed_model": "qwen3.8-27b-fp8",
+     "response_model": "qwen3.8-27b-fp8",
+     "attempt": 1,
+     "status": 200,
+     "elapsed_ms": 4222,
+     "finish_reason": "stop",
+     "usage": {
+      "prompt_tokens": 5503,
+      "total_tokens": 5595,
+      "completion_tokens": 92,
+      "prompt_tokens_details": {
+       "cached_tokens": 0
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 0
+      }
+     },
+     "cost_usd": null,
+     "cost_source": "unknown",
+     "billing_state": "unbounded_unknown",
+     "reserved_usd": 0.0,
+     "provider_error_code": null,
+     "provider_request_id": null,
+     "retryable": false,
+     "retry_after_s": null,
+     "request_id": 3
+    },
+    {
+     "stage": "translate",
+     "lane": "primary",
+     "route_role": "vision",
+     "route_generation": 0,
+     "provider": "sovinfra",
+     "provider_base": "https://api.sovinfra.ai/v1",
+     "model": "qwen3.8-27b",
+     "routed_provider": "sovinfra",
+     "routed_model": "qwen3.8-27b-fp8",
+     "response_model": "qwen3.8-27b-fp8",
+     "attempt": 1,
+     "status": 200,
+     "elapsed_ms": 7541,
+     "finish_reason": "stop",
+     "usage": {
+      "prompt_tokens": 6976,
+      "total_tokens": 7230,
+      "completion_tokens": 254,
+      "prompt_tokens_details": {
+       "cached_tokens": 0
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 0
+      }
+     },
+     "cost_usd": null,
+     "cost_source": "unknown",
+     "billing_state": "unbounded_unknown",
+     "reserved_usd": 0.0,
+     "provider_error_code": null,
+     "provider_request_id": null,
+     "retryable": false,
+     "retry_after_s": null,
+     "request_id": 4
+    },
+    {
+     "stage": "translate",
+     "lane": "primary",
+     "route_role": "vision",
+     "route_generation": 0,
+     "provider": "sovinfra",
+     "provider_base": "https://api.sovinfra.ai/v1",
+     "model": "qwen3.8-27b",
+     "routed_provider": "sovinfra",
+     "routed_model": "qwen3.8-27b-fp8",
+     "response_model": "qwen3.8-27b-fp8",
+     "attempt": 1,
+     "status": 200,
+     "elapsed_ms": 6331,
+     "finish_reason": "stop",
+     "usage": {
+      "prompt_tokens": 6650,
+      "total_tokens": 6880,
+      "completion_tokens": 230,
+      "prompt_tokens_details": {
+       "cached_tokens": 0
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 0
+      }
+     },
+     "cost_usd": null,
+     "cost_source": "unknown",
+     "billing_state": "unbounded_unknown",
+     "reserved_usd": 0.0,
+     "provider_error_code": null,
+     "provider_request_id": null,
+     "retryable": false,
+     "retry_after_s": null,
+     "request_id": 5
+    },
+    {
+     "stage": "translate",
+     "lane": "primary",
+     "route_role": "vision",
+     "route_generation": 0,
+     "provider": "sovinfra",
+     "provider_base": "https://api.sovinfra.ai/v1",
+     "model": "qwen3.8-27b",
+     "routed_provider": "sovinfra",
+     "routed_model": "qwen3.8-27b-fp8",
+     "response_model": "qwen3.8-27b-fp8",
+     "attempt": 1,
+     "status": 200,
+     "elapsed_ms": 6075,
+     "finish_reason": "stop",
+     "usage": {
+      "prompt_tokens": 5785,
+      "total_tokens": 6155,
+      "completion_tokens": 370,
+      "prompt_tokens_details": {
+       "cached_tokens": 0
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 0
+      }
+     },
+     "cost_usd": null,
+     "cost_source": "unknown",
+     "billing_state": "unbounded_unknown",
+     "reserved_usd": 0.0,
+     "provider_error_code": null,
+     "provider_request_id": null,
+     "retryable": false,
+     "retry_after_s": null,
+     "request_id": 6
+    },
+    {
+     "stage": "translate",
+     "lane": "primary",
+     "route_role": "vision",
+     "route_generation": 0,
+     "provider": "sovinfra",
+     "provider_base": "https://api.sovinfra.ai/v1",
+     "model": "qwen3.8-27b",
+     "routed_provider": "sovinfra",
+     "routed_model": "qwen3.8-27b-fp8",
+     "response_model": "qwen3.8-27b-fp8",
+     "attempt": 1,
+     "status": 200,
+     "elapsed_ms": 5956,
+     "finish_reason": "stop",
+     "usage": {
+      "prompt_tokens": 6570,
+      "total_tokens": 6945,
+      "completion_tokens": 375,
+      "prompt_tokens_details": {
+       "cached_tokens": 0
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 0
+      }
+     },
+     "cost_usd": null,
+     "cost_source": "unknown",
+     "billing_state": "unbounded_unknown",
+     "reserved_usd": 0.0,
+     "provider_error_code": null,
+     "provider_request_id": null,
+     "retryable": false,
+     "retry_after_s": null,
+     "request_id": 7
+    },
+    {
+     "stage": "translate",
+     "lane": "primary",
+     "route_role": "vision",
+     "route_generation": 0,
+     "provider": "sovinfra",
+     "provider_base": "https://api.sovinfra.ai/v1",
+     "model": "qwen3.8-27b",
+     "routed_provider": "sovinfra",
+     "routed_model": "qwen3.8-27b-fp8",
+     "response_model": "qwen3.8-27b-fp8",
+     "attempt": 1,
+     "status": 200,
+     "elapsed_ms": 5642,
+     "finish_reason": "stop",
+     "usage": {
+      "prompt_tokens": 6722,
+      "total_tokens": 7096,
+      "completion_tokens": 374,
+      "prompt_tokens_details": {
+       "cached_tokens": 0
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 0
+      }
+     },
+     "cost_usd": null,
+     "cost_source": "unknown",
+     "billing_state": "unbounded_unknown",
+     "reserved_usd": 0.0,
+     "provider_error_code": null,
+     "provider_request_id": null,
+     "retryable": false,
+     "retry_after_s": null,
+     "request_id": 8
+    },
+    {
+     "stage": "translate",
+     "lane": "primary",
+     "route_role": "vision",
+     "route_generation": 0,
+     "provider": "sovinfra",
+     "provider_base": "https://api.sovinfra.ai/v1",
+     "model": "qwen3.8-27b",
+     "routed_provider": "sovinfra",
+     "routed_model": "qwen3.8-27b-fp8",
+     "response_model": "qwen3.8-27b-fp8",
+     "attempt": 1,
+     "status": 200,
+     "elapsed_ms": 5323,
+     "finish_reason": "stop",
+     "usage": {
+      "prompt_tokens": 6521,
+      "total_tokens": 6738,
+      "completion_tokens": 217,
+      "prompt_tokens_details": {
+       "cached_tokens": 0
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 0
+      }
+     },
+     "cost_usd": null,
+     "cost_source": "unknown",
+     "billing_state": "unbounded_unknown",
+     "reserved_usd": 0.0,
+     "provider_error_code": null,
+     "provider_request_id": null,
+     "retryable": false,
+     "retry_after_s": null,
+     "request_id": 9
+    },
+    {
+     "stage": "translate",
+     "lane": "primary",
+     "route_role": "vision",
+     "route_generation": 0,
+     "provider": "sovinfra",
+     "provider_base": "https://api.sovinfra.ai/v1",
+     "model": "qwen3.8-27b",
+     "routed_provider": "sovinfra",
+     "routed_model": "qwen3.8-27b-fp8",
+     "response_model": "qwen3.8-27b-fp8",
+     "attempt": 1,
+     "status": 200,
+     "elapsed_ms": 7557,
+     "finish_reason": "stop",
+     "usage": {
+      "prompt_tokens": 8432,
+      "total_tokens": 8778,
+      "completion_tokens": 346,
+      "prompt_tokens_details": {
+       "cached_tokens": 0
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 0
+      }
+     },
+     "cost_usd": null,
+     "cost_source": "unknown",
+     "billing_state": "unbounded_unknown",
+     "reserved_usd": 0.0,
+     "provider_error_code": null,
+     "provider_request_id": null,
+     "retryable": false,
+     "retry_after_s": null,
+     "request_id": 10
+    },
+    {
+     "stage": "translate",
+     "lane": "primary",
+     "route_role": "vision",
+     "route_generation": 0,
+     "provider": "sovinfra",
+     "provider_base": "https://api.sovinfra.ai/v1",
+     "model": "qwen3.8-27b",
+     "routed_provider": "sovinfra",
+     "routed_model": "qwen3.8-27b-fp8",
+     "response_model": "qwen3.8-27b-fp8",
+     "attempt": 1,
+     "status": 200,
+     "elapsed_ms": 6597,
+     "finish_reason": "stop",
+     "usage": {
+      "prompt_tokens": 7994,
+      "total_tokens": 8188,
+      "completion_tokens": 194,
+      "prompt_tokens_details": {
+       "cached_tokens": 0
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 0
+      }
+     },
+     "cost_usd": null,
+     "cost_source": "unknown",
+     "billing_state": "unbounded_unknown",
+     "reserved_usd": 0.0,
+     "provider_error_code": null,
+     "provider_request_id": null,
+     "retryable": false,
+     "retry_after_s": null,
+     "request_id": 11
+    },
+    {
+     "stage": "translate",
+     "lane": "primary",
+     "route_role": "vision",
+     "route_generation": 0,
+     "provider": "sovinfra",
+     "provider_base": "https://api.sovinfra.ai/v1",
+     "model": "qwen3.8-27b",
+     "routed_provider": "sovinfra",
+     "routed_model": "qwen3.8-27b-fp8",
+     "response_model": "qwen3.8-27b-fp8",
+     "attempt": 1,
+     "status": 200,
+     "elapsed_ms": 5203,
+     "finish_reason": "stop",
+     "usage": {
+      "prompt_tokens": 6056,
+      "total_tokens": 6310,
+      "completion_tokens": 254,
+      "prompt_tokens_details": {
+       "cached_tokens": 0
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 0
+      }
+     },
+     "cost_usd": null,
+     "cost_source": "unknown",
+     "billing_state": "unbounded_unknown",
+     "reserved_usd": 0.0,
+     "provider_error_code": null,
+     "provider_request_id": null,
+     "retryable": false,
+     "retry_after_s": null,
+     "request_id": 12
+    },
+    {
+     "stage": "translate",
+     "lane": "primary",
+     "route_role": "vision",
+     "route_generation": 0,
+     "provider": "sovinfra",
+     "provider_base": "https://api.sovinfra.ai/v1",
+     "model": "qwen3.8-27b",
+     "routed_provider": "sovinfra",
+     "routed_model": "qwen3.8-27b-fp8",
+     "response_model": "qwen3.8-27b-fp8",
+     "attempt": 1,
+     "status": 200,
+     "elapsed_ms": 5534,
+     "finish_reason": "stop",
+     "usage": {
+      "prompt_tokens": 6006,
+      "total_tokens": 6256,
+      "completion_tokens": 250,
+      "prompt_tokens_details": {
+       "cached_tokens": 0
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 0
+      }
+     },
+     "cost_usd": null,
+     "cost_source": "unknown",
+     "billing_state": "unbounded_unknown",
+     "reserved_usd": 0.0,
+     "provider_error_code": null,
+     "provider_request_id": null,
+     "retryable": false,
+     "retry_after_s": null,
+     "request_id": 13
+    },
+    {
+     "stage": "translate",
+     "lane": "primary",
+     "route_role": "vision",
+     "route_generation": 0,
+     "provider": "sovinfra",
+     "provider_base": "https://api.sovinfra.ai/v1",
+     "model": "qwen3.8-27b",
+     "routed_provider": "sovinfra",
+     "routed_model": "qwen3.8-27b-fp8",
+     "response_model": "qwen3.8-27b-fp8",
+     "attempt": 1,
+     "status": 200,
+     "elapsed_ms": 6832,
+     "finish_reason": "stop",
+     "usage": {
+      "prompt_tokens": 6800,
+      "total_tokens": 7120,
+      "completion_tokens": 320,
+      "prompt_tokens_details": {
+       "cached_tokens": 0
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 0
+      }
+     },
+     "cost_usd": null,
+     "cost_source": "unknown",
+     "billing_state": "unbounded_unknown",
+     "reserved_usd": 0.0,
+     "provider_error_code": null,
+     "provider_request_id": null,
+     "retryable": false,
+     "retry_after_s": null,
+     "request_id": 14
+    },
+    {
+     "stage": "translate",
+     "lane": "primary",
+     "route_role": "vision",
+     "route_generation": 0,
+     "provider": "sovinfra",
+     "provider_base": "https://api.sovinfra.ai/v1",
+     "model": "qwen3.8-27b",
+     "routed_provider": "sovinfra",
+     "routed_model": "qwen3.8-27b-fp8",
+     "response_model": "qwen3.8-27b-fp8",
+     "attempt": 1,
+     "status": 200,
+     "elapsed_ms": 5873,
+     "finish_reason": "stop",
+     "usage": {
+      "prompt_tokens": 7474,
+      "total_tokens": 7721,
+      "completion_tokens": 247,
+      "prompt_tokens_details": {
+       "cached_tokens": 0
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 0
+      }
+     },
+     "cost_usd": null,
+     "cost_source": "unknown",
+     "billing_state": "unbounded_unknown",
+     "reserved_usd": 0.0,
+     "provider_error_code": null,
+     "provider_request_id": null,
+     "retryable": false,
+     "retry_after_s": null,
+     "request_id": 15
+    },
+    {
+     "stage": "translate",
+     "lane": "primary",
+     "route_role": "vision",
+     "route_generation": 0,
+     "provider": "sovinfra",
+     "provider_base": "https://api.sovinfra.ai/v1",
+     "model": "qwen3.8-27b",
+     "routed_provider": "sovinfra",
+     "routed_model": "qwen3.8-27b-fp8",
+     "response_model": "qwen3.8-27b-fp8",
+     "attempt": 1,
+     "status": 200,
+     "elapsed_ms": 6378,
+     "finish_reason": "stop",
+     "usage": {
+      "prompt_tokens": 6683,
+      "total_tokens": 6959,
+      "completion_tokens": 276,
+      "prompt_tokens_details": {
+       "cached_tokens": 0
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 0
+      }
+     },
+     "cost_usd": null,
+     "cost_source": "unknown",
+     "billing_state": "unbounded_unknown",
+     "reserved_usd": 0.0,
+     "provider_error_code": null,
+     "provider_request_id": null,
+     "retryable": false,
+     "retry_after_s": null,
+     "request_id": 16
+    },
+    {
+     "stage": "translate",
+     "lane": "primary",
+     "route_role": "vision",
+     "route_generation": 0,
+     "provider": "sovinfra",
+     "provider_base": "https://api.sovinfra.ai/v1",
+     "model": "qwen3.8-27b",
+     "routed_provider": "sovinfra",
+     "routed_model": "qwen3.8-27b-fp8",
+     "response_model": "qwen3.8-27b-fp8",
+     "attempt": 1,
+     "status": 200,
+     "elapsed_ms": 5438,
+     "finish_reason": "stop",
+     "usage": {
+      "prompt_tokens": 6668,
+      "total_tokens": 7103,
+      "completion_tokens": 435,
+      "prompt_tokens_details": {
+       "cached_tokens": 0
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 0
+      }
+     },
+     "cost_usd": null,
+     "cost_source": "unknown",
+     "billing_state": "unbounded_unknown",
+     "reserved_usd": 0.0,
+     "provider_error_code": null,
+     "provider_request_id": null,
+     "retryable": false,
+     "retry_after_s": null,
+     "request_id": 17
+    },
+    {
+     "stage": "translate",
+     "lane": "primary",
+     "route_role": "vision",
+     "route_generation": 0,
+     "provider": "sovinfra",
+     "provider_base": "https://api.sovinfra.ai/v1",
+     "model": "qwen3.8-27b",
+     "routed_provider": "sovinfra",
+     "routed_model": "qwen3.8-27b-fp8",
+     "response_model": "qwen3.8-27b-fp8",
+     "attempt": 1,
+     "status": 200,
+     "elapsed_ms": 5508,
+     "finish_reason": "stop",
+     "usage": {
+      "prompt_tokens": 7069,
+      "total_tokens": 7329,
+      "completion_tokens": 260,
+      "prompt_tokens_details": {
+       "cached_tokens": 0
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 0
+      }
+     },
+     "cost_usd": null,
+     "cost_source": "unknown",
+     "billing_state": "unbounded_unknown",
+     "reserved_usd": 0.0,
+     "provider_error_code": null,
+     "provider_request_id": null,
+     "retryable": false,
+     "retry_after_s": null,
+     "request_id": 18
+    },
+    {
+     "stage": "translate",
+     "lane": "primary",
+     "route_role": "vision",
+     "route_generation": 0,
+     "provider": "sovinfra",
+     "provider_base": "https://api.sovinfra.ai/v1",
+     "model": "qwen3.8-27b",
+     "routed_provider": "sovinfra",
+     "routed_model": "qwen3.8-27b-fp8",
+     "response_model": "qwen3.8-27b-fp8",
+     "attempt": 1,
+     "status": 200,
+     "elapsed_ms": 6031,
+     "finish_reason": "stop",
+     "usage": {
+      "prompt_tokens": 7205,
+      "total_tokens": 7540,
+      "completion_tokens": 335,
+      "prompt_tokens_details": {
+       "cached_tokens": 0
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 0
+      }
+     },
+     "cost_usd": null,
+     "cost_source": "unknown",
+     "billing_state": "unbounded_unknown",
+     "reserved_usd": 0.0,
+     "provider_error_code": null,
+     "provider_request_id": null,
+     "retryable": false,
+     "retry_after_s": null,
+     "request_id": 19
+    },
+    {
+     "stage": "translate",
+     "lane": "primary",
+     "route_role": "vision",
+     "route_generation": 0,
+     "provider": "sovinfra",
+     "provider_base": "https://api.sovinfra.ai/v1",
+     "model": "qwen3.8-27b",
+     "routed_provider": "sovinfra",
+     "routed_model": "qwen3.8-27b-fp8",
+     "response_model": "qwen3.8-27b-fp8",
+     "attempt": 1,
+     "status": 200,
+     "elapsed_ms": 4843,
+     "finish_reason": "stop",
+     "usage": {
+      "prompt_tokens": 6544,
+      "total_tokens": 6748,
+      "completion_tokens": 204,
+      "prompt_tokens_details": {
+       "cached_tokens": 0
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 0
+      }
+     },
+     "cost_usd": null,
+     "cost_source": "unknown",
+     "billing_state": "unbounded_unknown",
+     "reserved_usd": 0.0,
+     "provider_error_code": null,
+     "provider_request_id": null,
+     "retryable": false,
+     "retry_after_s": null,
+     "request_id": 20
+    },
+    {
+     "stage": "translate",
+     "lane": "primary",
+     "route_role": "vision",
+     "route_generation": 0,
+     "provider": "sovinfra",
+     "provider_base": "https://api.sovinfra.ai/v1",
+     "model": "qwen3.8-27b",
+     "routed_provider": "sovinfra",
+     "routed_model": "qwen3.8-27b-fp8",
+     "response_model": "qwen3.8-27b-fp8",
+     "attempt": 1,
+     "status": 200,
+     "elapsed_ms": 6567,
+     "finish_reason": "stop",
+     "usage": {
+      "prompt_tokens": 7529,
+      "total_tokens": 7959,
+      "completion_tokens": 430,
+      "prompt_tokens_details": {
+       "cached_tokens": 0
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 0
+      }
+     },
+     "cost_usd": null,
+     "cost_source": "unknown",
+     "billing_state": "unbounded_unknown",
+     "reserved_usd": 0.0,
+     "provider_error_code": null,
+     "provider_request_id": null,
+     "retryable": false,
+     "retry_after_s": null,
+     "request_id": 21
+    },
+    {
+     "stage": "translate",
+     "lane": "primary",
+     "route_role": "vision",
+     "route_generation": 0,
+     "provider": "sovinfra",
+     "provider_base": "https://api.sovinfra.ai/v1",
+     "model": "qwen3.8-27b",
+     "routed_provider": "sovinfra",
+     "routed_model": "qwen3.8-27b-fp8",
+     "response_model": "qwen3.8-27b-fp8",
+     "attempt": 1,
+     "status": 200,
+     "elapsed_ms": 1639,
+     "finish_reason": "stop",
+     "usage": {
+      "prompt_tokens": 775,
+      "total_tokens": 855,
+      "completion_tokens": 80,
+      "prompt_tokens_details": {
+       "cached_tokens": 0
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 0
+      }
+     },
+     "cost_usd": null,
+     "cost_source": "unknown",
+     "billing_state": "unbounded_unknown",
+     "reserved_usd": 0.0,
+     "provider_error_code": null,
+     "provider_request_id": null,
+     "retryable": false,
+     "retry_after_s": null,
+     "request_id": 22
+    },
+    {
+     "stage": "translate",
+     "lane": "primary",
+     "route_role": "text",
+     "route_generation": 0,
+     "provider": "sovinfra",
+     "provider_base": "https://api.sovinfra.ai/v1",
+     "model": "qwen3.8-27b",
+     "routed_provider": "sovinfra",
+     "routed_model": "qwen3.8-27b-fp8",
+     "response_model": "qwen3.8-27b-fp8",
+     "attempt": 1,
+     "status": 200,
+     "elapsed_ms": 1184,
+     "finish_reason": "stop",
+     "usage": {
+      "prompt_tokens": 1590,
+      "total_tokens": 1603,
+      "completion_tokens": 13,
+      "prompt_tokens_details": {
+       "cached_tokens": 0
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 0
+      }
+     },
+     "cost_usd": null,
+     "cost_source": "unknown",
+     "billing_state": "unbounded_unknown",
+     "reserved_usd": 0.0,
+     "provider_error_code": null,
+     "provider_request_id": null,
+     "retryable": false,
+     "retry_after_s": null,
+     "request_id": 23
+    },
+    {
+     "stage": "translate",
+     "lane": "primary",
+     "route_role": "text",
+     "route_generation": 0,
+     "provider": "sovinfra",
+     "provider_base": "https://api.sovinfra.ai/v1",
+     "model": "qwen3.8-27b",
+     "routed_provider": "sovinfra",
+     "routed_model": "qwen3.8-27b-fp8",
+     "response_model": "qwen3.8-27b-fp8",
+     "attempt": 1,
+     "status": 200,
+     "elapsed_ms": 4435,
+     "finish_reason": "stop",
+     "usage": {
+      "prompt_tokens": 1738,
+      "total_tokens": 2348,
+      "completion_tokens": 610,
+      "prompt_tokens_details": {
+       "cached_tokens": 0
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 0
+      }
+     },
+     "cost_usd": null,
+     "cost_source": "unknown",
+     "billing_state": "unbounded_unknown",
+     "reserved_usd": 0.0,
+     "provider_error_code": null,
+     "provider_request_id": null,
+     "retryable": false,
+     "retry_after_s": null,
+     "request_id": 24
+    },
+    {
+     "stage": "translate",
+     "lane": "primary",
+     "route_role": "text",
+     "route_generation": 0,
+     "provider": "sovinfra",
+     "provider_base": "https://api.sovinfra.ai/v1",
+     "model": "qwen3.8-27b",
+     "routed_provider": "sovinfra",
+     "routed_model": "qwen3.8-27b-fp8",
+     "response_model": "qwen3.8-27b-fp8",
+     "attempt": 1,
+     "status": 200,
+     "elapsed_ms": 5866,
+     "finish_reason": "stop",
+     "usage": {
+      "prompt_tokens": 2868,
+      "total_tokens": 3772,
+      "completion_tokens": 904,
+      "prompt_tokens_details": {
+       "cached_tokens": 0
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 0
+      }
+     },
+     "cost_usd": null,
+     "cost_source": "unknown",
+     "billing_state": "unbounded_unknown",
+     "reserved_usd": 0.0,
+     "provider_error_code": null,
+     "provider_request_id": null,
+     "retryable": false,
+     "retry_after_s": null,
+     "request_id": 25
+    },
+    {
+     "stage": "translate",
+     "lane": "primary",
+     "route_role": "text",
+     "route_generation": 0,
+     "provider": "sovinfra",
+     "provider_base": "https://api.sovinfra.ai/v1",
+     "model": "qwen3.8-27b",
+     "routed_provider": "sovinfra",
+     "routed_model": "qwen3.8-27b-fp8",
+     "response_model": "qwen3.8-27b-fp8",
+     "attempt": 1,
+     "status": 200,
+     "elapsed_ms": 3461,
+     "finish_reason": "stop",
+     "usage": {
+      "prompt_tokens": 3715,
+      "total_tokens": 4239,
+      "completion_tokens": 524,
+      "prompt_tokens_details": {
+       "cached_tokens": 0
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 0
+      }
+     },
+     "cost_usd": null,
+     "cost_source": "unknown",
+     "billing_state": "unbounded_unknown",
+     "reserved_usd": 0.0,
+     "provider_error_code": null,
+     "provider_request_id": null,
+     "retryable": false,
+     "retry_after_s": null,
+     "request_id": 26
+    },
+    {
+     "stage": "translate",
+     "lane": "primary",
+     "route_role": "text",
+     "route_generation": 0,
+     "provider": "sovinfra",
+     "provider_base": "https://api.sovinfra.ai/v1",
+     "model": "qwen3.8-27b",
+     "routed_provider": "sovinfra",
+     "routed_model": "qwen3.8-27b-fp8",
+     "response_model": "qwen3.8-27b-fp8",
+     "attempt": 1,
+     "status": 200,
+     "elapsed_ms": 4789,
+     "finish_reason": "stop",
+     "usage": {
+      "prompt_tokens": 4047,
+      "total_tokens": 4728,
+      "completion_tokens": 681,
+      "prompt_tokens_details": {
+       "cached_tokens": 1600
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 0
+      }
+     },
+     "cost_usd": null,
+     "cost_source": "unknown",
+     "billing_state": "unbounded_unknown",
+     "reserved_usd": 0.0,
+     "provider_error_code": null,
+     "provider_request_id": null,
+     "retryable": false,
+     "retry_after_s": null,
+     "request_id": 27
+    },
+    {
+     "stage": "translate",
+     "lane": "primary",
+     "route_role": "text",
+     "route_generation": 0,
+     "provider": "sovinfra",
+     "provider_base": "https://api.sovinfra.ai/v1",
+     "model": "qwen3.8-27b",
+     "routed_provider": "sovinfra",
+     "routed_model": "qwen3.8-27b-fp8",
+     "response_model": "qwen3.8-27b-fp8",
+     "attempt": 1,
+     "status": 200,
+     "elapsed_ms": 2689,
+     "finish_reason": "stop",
+     "usage": {
+      "prompt_tokens": 4661,
+      "total_tokens": 5070,
+      "completion_tokens": 409,
+      "prompt_tokens_details": {
+       "cached_tokens": 1600
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 0
+      }
+     },
+     "cost_usd": null,
+     "cost_source": "unknown",
+     "billing_state": "unbounded_unknown",
+     "reserved_usd": 0.0,
+     "provider_error_code": null,
+     "provider_request_id": null,
+     "retryable": false,
+     "retry_after_s": null,
+     "request_id": 28
+    },
+    {
+     "stage": "translate",
+     "lane": "primary",
+     "route_role": "text",
+     "route_generation": 0,
+     "provider": "sovinfra",
+     "provider_base": "https://api.sovinfra.ai/v1",
+     "model": "qwen3.8-27b",
+     "routed_provider": "sovinfra",
+     "routed_model": "qwen3.8-27b-fp8",
+     "response_model": "qwen3.8-27b-fp8",
+     "attempt": 1,
+     "status": 200,
+     "elapsed_ms": 870,
+     "finish_reason": "stop",
+     "usage": {
+      "prompt_tokens": 4732,
+      "total_tokens": 4759,
+      "completion_tokens": 27,
+      "prompt_tokens_details": {
+       "cached_tokens": 4608
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 0
+      }
+     },
+     "cost_usd": null,
+     "cost_source": "unknown",
+     "billing_state": "unbounded_unknown",
+     "reserved_usd": 0.0,
+     "provider_error_code": null,
+     "provider_request_id": null,
+     "retryable": false,
+     "retry_after_s": null,
+     "request_id": 29
+    },
+    {
+     "stage": "translate",
+     "lane": "primary",
+     "route_role": "text",
+     "route_generation": 0,
+     "provider": "sovinfra",
+     "provider_base": "https://api.sovinfra.ai/v1",
+     "model": "qwen3.8-27b",
+     "routed_provider": "sovinfra",
+     "routed_model": "qwen3.8-27b-fp8",
+     "response_model": "qwen3.8-27b-fp8",
+     "attempt": 1,
+     "status": 200,
+     "elapsed_ms": 3687,
+     "finish_reason": "stop",
+     "usage": {
+      "prompt_tokens": 5073,
+      "total_tokens": 5676,
+      "completion_tokens": 603,
+      "prompt_tokens_details": {
+       "cached_tokens": 1600
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 0
+      }
+     },
+     "cost_usd": null,
+     "cost_source": "unknown",
+     "billing_state": "unbounded_unknown",
+     "reserved_usd": 0.0,
+     "provider_error_code": null,
+     "provider_request_id": null,
+     "retryable": false,
+     "retry_after_s": null,
+     "request_id": 30
+    },
+    {
+     "stage": "translate",
+     "lane": "primary",
+     "route_role": "text",
+     "route_generation": 0,
+     "provider": "sovinfra",
+     "provider_base": "https://api.sovinfra.ai/v1",
+     "model": "qwen3.8-27b",
+     "routed_provider": "sovinfra",
+     "routed_model": "qwen3.8-27b-fp8",
+     "response_model": "qwen3.8-27b-fp8",
+     "attempt": 1,
+     "status": 200,
+     "elapsed_ms": 1100,
+     "finish_reason": "stop",
+     "usage": {
+      "prompt_tokens": 5053,
+      "total_tokens": 5124,
+      "completion_tokens": 71,
+      "prompt_tokens_details": {
+       "cached_tokens": 3200
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 0
+      }
+     },
+     "cost_usd": null,
+     "cost_source": "unknown",
+     "billing_state": "unbounded_unknown",
+     "reserved_usd": 0.0,
+     "provider_error_code": null,
+     "provider_request_id": null,
+     "retryable": false,
+     "retry_after_s": null,
+     "request_id": 31
+    },
+    {
+     "stage": "translate",
+     "lane": "primary",
+     "route_role": "text",
+     "route_generation": 0,
+     "provider": "sovinfra",
+     "provider_base": "https://api.sovinfra.ai/v1",
+     "model": "qwen3.8-27b",
+     "routed_provider": "sovinfra",
+     "routed_model": "qwen3.8-27b-fp8",
+     "response_model": "qwen3.8-27b-fp8",
+     "attempt": 1,
+     "status": 200,
+     "elapsed_ms": 843,
+     "finish_reason": "stop",
+     "usage": {
+      "prompt_tokens": 4996,
+      "total_tokens": 5015,
+      "completion_tokens": 19,
+      "prompt_tokens_details": {
+       "cached_tokens": 3200
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 0
+      }
+     },
+     "cost_usd": null,
+     "cost_source": "unknown",
+     "billing_state": "unbounded_unknown",
+     "reserved_usd": 0.0,
+     "provider_error_code": null,
+     "provider_request_id": null,
+     "retryable": false,
+     "retry_after_s": null,
+     "request_id": 32
+    },
+    {
+     "stage": "translate",
+     "lane": "primary",
+     "route_role": "text",
+     "route_generation": 0,
+     "provider": "sovinfra",
+     "provider_base": "https://api.sovinfra.ai/v1",
+     "model": "qwen3.8-27b",
+     "routed_provider": "sovinfra",
+     "routed_model": "qwen3.8-27b-fp8",
+     "response_model": "qwen3.8-27b-fp8",
+     "attempt": 1,
+     "status": 200,
+     "elapsed_ms": 1052,
+     "finish_reason": "stop",
+     "usage": {
+      "prompt_tokens": 5067,
+      "total_tokens": 5094,
+      "completion_tokens": 27,
+      "prompt_tokens_details": {
+       "cached_tokens": 4800
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 0
+      }
+     },
+     "cost_usd": null,
+     "cost_source": "unknown",
+     "billing_state": "unbounded_unknown",
+     "reserved_usd": 0.0,
+     "provider_error_code": null,
+     "provider_request_id": null,
+     "retryable": false,
+     "retry_after_s": null,
+     "request_id": 33
+    },
+    {
+     "stage": "translate",
+     "lane": "primary",
+     "route_role": "text",
+     "route_generation": 0,
+     "provider": "sovinfra",
+     "provider_base": "https://api.sovinfra.ai/v1",
+     "model": "qwen3.8-27b",
+     "routed_provider": "sovinfra",
+     "routed_model": "qwen3.8-27b-fp8",
+     "response_model": "qwen3.8-27b-fp8",
+     "attempt": 1,
+     "status": 200,
+     "elapsed_ms": 1013,
+     "finish_reason": "stop",
+     "usage": {
+      "prompt_tokens": 4996,
+      "total_tokens": 5015,
+      "completion_tokens": 19,
+      "prompt_tokens_details": {
+       "cached_tokens": 4992
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 0
+      }
+     },
+     "cost_usd": null,
+     "cost_source": "unknown",
+     "billing_state": "unbounded_unknown",
+     "reserved_usd": 0.0,
+     "provider_error_code": null,
+     "provider_request_id": null,
+     "retryable": false,
+     "retry_after_s": null,
+     "request_id": 34
+    },
+    {
+     "stage": "translate",
+     "lane": "primary",
+     "route_role": "text",
+     "route_generation": 0,
+     "provider": "sovinfra",
+     "provider_base": "https://api.sovinfra.ai/v1",
+     "model": "qwen3.8-27b",
+     "routed_provider": "sovinfra",
+     "routed_model": "qwen3.8-27b-fp8",
+     "response_model": "qwen3.8-27b-fp8",
+     "attempt": 1,
+     "status": 200,
+     "elapsed_ms": 864,
+     "finish_reason": "stop",
+     "usage": {
+      "prompt_tokens": 5067,
+      "total_tokens": 5094,
+      "completion_tokens": 27,
+      "prompt_tokens_details": {
+       "cached_tokens": 5056
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 0
+      }
+     },
+     "cost_usd": null,
+     "cost_source": "unknown",
+     "billing_state": "unbounded_unknown",
+     "reserved_usd": 0.0,
+     "provider_error_code": null,
+     "provider_request_id": null,
+     "retryable": false,
+     "retry_after_s": null,
+     "request_id": 35
+    }
+   ],
+   "limits": {
+    "budget_usd": 0.3,
+    "total": 95,
+    "tracks_cost": false,
+    "enforce_budget": false,
+    "recovery_total": 126
+   },
+   "carried_over_requests": 0,
+   "lane_requests": {
+    "primary": 35,
+    "recovery": 0
+   },
+   "denied_requests": {},
+   "admitted_requests": 35,
+   "remaining_requests": 60,
+   "remaining_recovery_requests": 126,
+   "closed": true
+  },
+  "review_sheets": 0,
+  "review_strategy": "seam_only_fast",
+  "series_memory_deferred": "Chưa học bộ nhớ truyện: 38 blocker editorial và 0 lỗi layout; 1 lát chưa kiểm tra coverage, 0 lát chưa phục hồi xong.",
+  "chapter_budget_exceeded": false,
+  "budget_warning": false,
+  "qc_error_count": 0,
+  "render_error_count": 0,
+  "chapter_local_qc_pending": [],
+  "chapter_recovery_pending": [],
+  "chapter_requests_remaining": 60,
+  "chapter_requests_used": 35,
+  "chapter_unchecked_slices": [
+   53
+  ],
+  "manifest": "data/processed/b4027b53/manifest.json",
+  "render_checkpoint": {
+   "hits": 0,
+   "adopted": 0,
+   "misses": 63,
+   "saved": 63
+  },
+  "blocker_ledger": [
+   {
+    "page_index": 2,
+    "object_id": "text_036b135d845d4341",
+    "box_id": null,
+    "root_kind": "title_policy_pending",
+    "kinds": [
+     "title_policy_pending"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "readable chapter title kept as source art pending a lettering policy decision (B3a)"
+    ],
+    "object_ids": [
+     "text_036b135d845d4341"
+    ],
+    "severity": "policy_pending"
+   },
+   {
+    "page_index": 2,
+    "object_id": "text_5b0c7d8914e44e36",
+    "box_id": null,
+    "root_kind": "title_policy_pending",
+    "kinds": [
+     "title_policy_pending"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "readable chapter title kept as source art pending a lettering policy decision (B3a)"
+    ],
+    "object_ids": [
+     "text_5b0c7d8914e44e36"
+    ],
+    "severity": "policy_pending"
+   },
+   {
+    "page_index": 2,
+    "object_id": "text_dfe3d7648be64dfb",
+    "box_id": null,
+    "root_kind": "title_policy_pending",
+    "kinds": [
+     "title_policy_pending"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "readable chapter title kept as source art pending a lettering policy decision (B3a)"
+    ],
+    "object_ids": [
+     "text_dfe3d7648be64dfb"
+    ],
+    "severity": "policy_pending"
+   },
+   {
+    "page_index": 3,
+    "object_id": "text_b6147e9e33a841ec",
+    "box_id": null,
+    "root_kind": "missing_translation",
+    "kinds": [
+     "untranslated_story_object",
+     "dialogue_missing_translation"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "active story object has source text but no translation",
+     "bubble dialogue has source text/ink but empty translation (I-T3)"
+    ],
+    "object_ids": [
+     "text_b6147e9e33a841ec"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 3,
+    "object_id": "text_7fb64dc084644781",
+    "box_id": "box_7fb64dc084644781",
+    "root_kind": "retained_ink",
+    "kinds": [
+     "post_inpaint_text_residue",
+     "retained_source_ink"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "retained source ink remains unresolved after clean",
+     "retained source ink under rendered translation"
+    ],
+    "object_ids": [
+     "text_7fb64dc084644781"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 4,
+    "object_id": "text_2ff9db6d66be489e",
+    "box_id": null,
+    "root_kind": "missing_translation",
+    "kinds": [
+     "untranslated_story_object",
+     "dialogue_missing_translation"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "active story object has source text but no translation",
+     "bubble dialogue has source text/ink but empty translation (I-T3)"
+    ],
+    "object_ids": [
+     "text_2ff9db6d66be489e"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 4,
+    "object_id": "text_daaaf49b5f3d4469",
+    "box_id": null,
+    "root_kind": "missing_translation",
+    "kinds": [
+     "untranslated_story_object",
+     "dialogue_missing_translation"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "active story object has source text but no translation",
+     "bubble dialogue has source text/ink but empty translation (I-T3)"
+    ],
+    "object_ids": [
+     "text_daaaf49b5f3d4469"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 4,
+    "object_id": "text_ffe289170b7042fe",
+    "box_id": null,
+    "root_kind": "missing_translation",
+    "kinds": [
+     "untranslated_story_object",
+     "dialogue_missing_translation"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "active story object has source text but no translation",
+     "bubble dialogue has source text/ink but empty translation (I-T3)"
+    ],
+    "object_ids": [
+     "text_ffe289170b7042fe"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 5,
+    "object_id": null,
+    "box_id": null,
+    "root_kind": "coverage_unchecked",
+    "kinds": [
+     "content_heavy_zero_box"
+    ],
+    "sources": [
+     "editorial"
+    ],
+    "reasons": [
+     "content-heavy page detected zero text boxes; coverage unchecked, requires review for missed source text"
+    ],
+    "object_ids": [],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 7,
+    "object_id": "text_569c6af1e9de465c",
+    "box_id": null,
+    "root_kind": "missing_translation",
+    "kinds": [
+     "dialogue_missing_translation"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "bubble dialogue has source text/ink but empty translation (I-T3)"
+    ],
+    "object_ids": [
+     "text_569c6af1e9de465c"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 7,
+    "object_id": "text_569c6af1e9de465c",
+    "box_id": null,
+    "root_kind": "preserve_conflict",
+    "kinds": [
+     "preserve_conflict"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "speech_object_inside_preserve_region"
+    ],
+    "object_ids": [
+     "text_569c6af1e9de465c"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 10,
+    "object_id": "text_7798a707d36f45bf",
+    "box_id": null,
+    "root_kind": "missing_translation",
+    "kinds": [
+     "untranslated_story_object",
+     "dialogue_missing_translation"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "active story object has source text but no translation",
+     "bubble dialogue has source text/ink but empty translation (I-T3)"
+    ],
+    "object_ids": [
+     "text_7798a707d36f45bf"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 10,
+    "object_id": "text_f5374d177e424de2",
+    "box_id": null,
+    "root_kind": "missing_translation",
+    "kinds": [
+     "untranslated_story_object",
+     "dialogue_missing_translation"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "active story object has source text but no translation",
+     "bubble dialogue has source text/ink but empty translation (I-T3)"
+    ],
+    "object_ids": [
+     "text_f5374d177e424de2"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 11,
+    "object_id": "text_e6e0a8f0d709486e",
+    "box_id": null,
+    "root_kind": "missing_translation",
+    "kinds": [
+     "dialogue_missing_translation"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "bubble dialogue has source text/ink but empty translation (I-T3)"
+    ],
+    "object_ids": [
+     "text_e6e0a8f0d709486e"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 11,
+    "object_id": "text_e6e0a8f0d709486e",
+    "box_id": null,
+    "root_kind": "preserve_conflict",
+    "kinds": [
+     "preserve_conflict"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "speech_object_inside_preserve_region"
+    ],
+    "object_ids": [
+     "text_e6e0a8f0d709486e"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 12,
+    "object_id": "text_05bdddc7f2984b49",
+    "box_id": null,
+    "root_kind": "missing_translation",
+    "kinds": [
+     "untranslated_object",
+     "dialogue_missing_translation"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "text object was never translated (e.g. the slice ran out of budget); translate it or set a reviewed disposition before export",
+     "bubble dialogue has source text/ink but empty translation (I-T3)"
+    ],
+    "object_ids": [
+     "text_05bdddc7f2984b49"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 12,
+    "object_id": "text_abe08802e2e1450b",
+    "box_id": "box_abe08802e2e1450b",
+    "root_kind": "retained_ink",
+    "kinds": [
+     "post_inpaint_text_residue",
+     "retained_source_ink"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "retained source ink remains unresolved after clean",
+     "retained source ink under rendered translation"
+    ],
+    "object_ids": [
+     "text_abe08802e2e1450b"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 23,
+    "object_id": "text_2a582ff79e4b4563",
+    "box_id": null,
+    "root_kind": "missing_translation",
+    "kinds": [
+     "dialogue_missing_translation"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "bubble dialogue has source text/ink but empty translation (I-T3)"
+    ],
+    "object_ids": [
+     "text_2a582ff79e4b4563"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 27,
+    "object_id": "text_86124734755e458a",
+    "box_id": null,
+    "root_kind": "missing_translation",
+    "kinds": [
+     "untranslated_story_object",
+     "dialogue_missing_translation"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "active story object has source text but no translation",
+     "bubble dialogue has source text/ink but empty translation (I-T3)"
+    ],
+    "object_ids": [
+     "text_86124734755e458a"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 27,
+    "object_id": "text_f93f38dd724e4613",
+    "box_id": null,
+    "root_kind": "missing_translation",
+    "kinds": [
+     "untranslated_object",
+     "dialogue_missing_translation"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "text object was never translated (e.g. the slice ran out of budget); translate it or set a reviewed disposition before export",
+     "bubble dialogue has source text/ink but empty translation (I-T3)"
+    ],
+    "object_ids": [
+     "text_f93f38dd724e4613"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 29,
+    "object_id": "text_8952f99cfae24378",
+    "box_id": "box_8952f99cfae24378",
+    "root_kind": "retained_ink",
+    "kinds": [
+     "post_inpaint_text_residue",
+     "retained_source_ink"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "retained source ink remains unresolved after clean",
+     "retained source ink under rendered translation"
+    ],
+    "object_ids": [
+     "text_8952f99cfae24378"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 30,
+    "object_id": "text_38f06c4413e74106",
+    "box_id": null,
+    "root_kind": "missing_translation",
+    "kinds": [
+     "dialogue_missing_translation"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "bubble dialogue has source text/ink but empty translation (I-T3)"
+    ],
+    "object_ids": [
+     "text_38f06c4413e74106"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 30,
+    "object_id": "text_38f06c4413e74106",
+    "box_id": null,
+    "root_kind": "preserve_conflict",
+    "kinds": [
+     "preserve_conflict"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "speech_object_inside_preserve_region"
+    ],
+    "object_ids": [
+     "text_38f06c4413e74106"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 31,
+    "object_id": "text_d9788ecdcbe84da9",
+    "box_id": null,
+    "root_kind": "missing_translation",
+    "kinds": [
+     "untranslated_story_object",
+     "dialogue_missing_translation"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "active story object has source text but no translation",
+     "bubble dialogue has source text/ink but empty translation (I-T3)"
+    ],
+    "object_ids": [
+     "text_d9788ecdcbe84da9"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 31,
+    "object_id": "text_e7dfe763c4b1464f",
+    "box_id": null,
+    "root_kind": "missing_translation",
+    "kinds": [
+     "untranslated_story_object",
+     "dialogue_missing_translation"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "active story object has source text but no translation",
+     "bubble dialogue has source text/ink but empty translation (I-T3)"
+    ],
+    "object_ids": [
+     "text_e7dfe763c4b1464f"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 34,
+    "object_id": "text_761d4f51937e4407",
+    "box_id": "box_761d4f51937e4407",
+    "root_kind": "retained_ink",
+    "kinds": [
+     "post_inpaint_text_residue",
+     "retained_source_ink"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "retained source ink remains unresolved after clean",
+     "retained source ink under rendered translation"
+    ],
+    "object_ids": [
+     "text_761d4f51937e4407"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 36,
+    "object_id": "text_c3d85ea1b12f4937",
+    "box_id": "box_c3d85ea1b12f4937",
+    "root_kind": "retained_ink",
+    "kinds": [
+     "post_inpaint_text_residue",
+     "retained_source_ink"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "retained source ink remains unresolved after clean",
+     "retained source ink under rendered translation"
+    ],
+    "object_ids": [
+     "text_c3d85ea1b12f4937"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 36,
+    "object_id": "text_dfdb6d57bca84798",
+    "box_id": "box_dfdb6d57bca84798",
+    "root_kind": "retained_ink",
+    "kinds": [
+     "post_inpaint_text_residue",
+     "retained_source_ink"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "retained source ink remains unresolved after clean",
+     "retained source ink under rendered translation"
+    ],
+    "object_ids": [
+     "text_dfdb6d57bca84798"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 40,
+    "object_id": "text_d391de8521bd4aba",
+    "box_id": null,
+    "root_kind": "missing_translation",
+    "kinds": [
+     "untranslated_story_object",
+     "dialogue_missing_translation"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "active story object has source text but no translation",
+     "bubble dialogue has source text/ink but empty translation (I-T3)"
+    ],
+    "object_ids": [
+     "text_d391de8521bd4aba"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 40,
+    "object_id": "text_da5aa0a18fe34600",
+    "box_id": null,
+    "root_kind": "missing_translation",
+    "kinds": [
+     "dialogue_missing_translation"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "bubble dialogue has source text/ink but empty translation (I-T3)"
+    ],
+    "object_ids": [
+     "text_da5aa0a18fe34600"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 40,
+    "object_id": "text_50708dbe1d844378",
+    "box_id": "box_50708dbe1d844378",
+    "root_kind": "retained_ink",
+    "kinds": [
+     "post_inpaint_text_residue",
+     "retained_source_ink"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "retained source ink remains unresolved after clean",
+     "retained source ink under rendered translation"
+    ],
+    "object_ids": [
+     "text_50708dbe1d844378"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 41,
+    "object_id": "text_95f53c1e2e3245ad",
+    "box_id": null,
+    "root_kind": "missing_translation",
+    "kinds": [
+     "dialogue_missing_translation"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "bubble dialogue has source text/ink but empty translation (I-T3)"
+    ],
+    "object_ids": [
+     "text_95f53c1e2e3245ad"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 42,
+    "object_id": "text_b9acfcd9235a42bd",
+    "box_id": null,
+    "root_kind": "missing_translation",
+    "kinds": [
+     "untranslated_story_object",
+     "dialogue_missing_translation"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "active story object has source text but no translation",
+     "bubble dialogue has source text/ink but empty translation (I-T3)"
+    ],
+    "object_ids": [
+     "text_b9acfcd9235a42bd"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 42,
+    "object_id": "text_c648b9db7c5247c0",
+    "box_id": "box_c648b9db7c5247c0",
+    "root_kind": "retained_ink",
+    "kinds": [
+     "post_inpaint_text_residue",
+     "retained_source_ink"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "retained source ink remains unresolved after clean",
+     "retained source ink under rendered translation"
+    ],
+    "object_ids": [
+     "text_c648b9db7c5247c0"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 44,
+    "object_id": "text_0a701f9d337d4efc",
+    "box_id": null,
+    "root_kind": "missing_translation",
+    "kinds": [
+     "untranslated_story_object",
+     "dialogue_missing_translation"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "active story object has source text but no translation",
+     "bubble dialogue has source text/ink but empty translation (I-T3)"
+    ],
+    "object_ids": [
+     "text_0a701f9d337d4efc"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 45,
+    "object_id": "text_5fd0e3986a8e4a21",
+    "box_id": "box_5fd0e3986a8e4a21",
+    "root_kind": "retained_ink",
+    "kinds": [
+     "post_inpaint_text_residue",
+     "retained_source_ink"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "retained source ink remains unresolved after clean",
+     "retained source ink under rendered translation"
+    ],
+    "object_ids": [
+     "text_5fd0e3986a8e4a21"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 48,
+    "object_id": "text_be763093d7084399",
+    "box_id": null,
+    "root_kind": "missing_translation",
+    "kinds": [
+     "dialogue_missing_translation"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "bubble dialogue has source text/ink but empty translation (I-T3)"
+    ],
+    "object_ids": [
+     "text_be763093d7084399"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 48,
+    "object_id": "text_be763093d7084399",
+    "box_id": null,
+    "root_kind": "preserve_conflict",
+    "kinds": [
+     "preserve_conflict"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "speech_object_inside_preserve_region"
+    ],
+    "object_ids": [
+     "text_be763093d7084399"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 50,
+    "object_id": "text_06fdc33582d24e5e",
+    "box_id": null,
+    "root_kind": "missing_translation",
+    "kinds": [
+     "untranslated_story_object",
+     "dialogue_missing_translation"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "active story object has source text but no translation",
+     "bubble dialogue has source text/ink but empty translation (I-T3)"
+    ],
+    "object_ids": [
+     "text_06fdc33582d24e5e"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 50,
+    "object_id": "text_5b19ec53156d4e3b",
+    "box_id": null,
+    "root_kind": "missing_translation",
+    "kinds": [
+     "untranslated_object",
+     "dialogue_missing_translation"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "text object was never translated (e.g. the slice ran out of budget); translate it or set a reviewed disposition before export",
+     "bubble dialogue has source text/ink but empty translation (I-T3)"
+    ],
+    "object_ids": [
+     "text_5b19ec53156d4e3b"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 52,
+    "object_id": null,
+    "box_id": null,
+    "root_kind": "coverage_unchecked",
+    "kinds": [
+     "chapter_coverage_unchecked"
+    ],
+    "sources": [
+     "editorial",
+     "coverage"
+    ],
+    "reasons": [
+     "review this slice for missed source text"
+    ],
+    "object_ids": [],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 52,
+    "object_id": "text_233b7889d0cf42c7",
+    "box_id": null,
+    "root_kind": "missing_translation",
+    "kinds": [
+     "dialogue_missing_translation"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "bubble dialogue has source text/ink but empty translation (I-T3)"
+    ],
+    "object_ids": [
+     "text_233b7889d0cf42c7"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 52,
+    "object_id": "text_233b7889d0cf42c7",
+    "box_id": null,
+    "root_kind": "preserve_conflict",
+    "kinds": [
+     "preserve_conflict"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "speech_object_inside_preserve_region"
+    ],
+    "object_ids": [
+     "text_233b7889d0cf42c7"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 55,
+    "object_id": "text_ccc19f8bf1f44af5",
+    "box_id": null,
+    "root_kind": "missing_translation",
+    "kinds": [
+     "untranslated_story_object",
+     "dialogue_missing_translation"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "active story object has source text but no translation",
+     "bubble dialogue has source text/ink but empty translation (I-T3)"
+    ],
+    "object_ids": [
+     "text_ccc19f8bf1f44af5"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 58,
+    "object_id": "text_4b1bc6b0fd3e4db0",
+    "box_id": null,
+    "root_kind": "missing_translation",
+    "kinds": [
+     "untranslated_story_object",
+     "dialogue_missing_translation"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "active story object has source text but no translation",
+     "bubble dialogue has source text/ink but empty translation (I-T3)"
+    ],
+    "object_ids": [
+     "text_4b1bc6b0fd3e4db0"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 58,
+    "object_id": "text_e0e6f9a92be14b32",
+    "box_id": null,
+    "root_kind": "missing_translation",
+    "kinds": [
+     "untranslated_story_object",
+     "dialogue_missing_translation"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "active story object has source text but no translation",
+     "bubble dialogue has source text/ink but empty translation (I-T3)"
+    ],
+    "object_ids": [
+     "text_e0e6f9a92be14b32"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 59,
+    "object_id": "text_0152547bb6a943ff",
+    "box_id": null,
+    "root_kind": "missing_translation",
+    "kinds": [
+     "untranslated_story_object",
+     "dialogue_missing_translation"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "active story object has source text but no translation",
+     "bubble dialogue has source text/ink but empty translation (I-T3)"
+    ],
+    "object_ids": [
+     "text_0152547bb6a943ff"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 59,
+    "object_id": "text_ea5ac9b1a6c046a9",
+    "box_id": null,
+    "root_kind": "missing_translation",
+    "kinds": [
+     "untranslated_story_object",
+     "dialogue_missing_translation"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "active story object has source text but no translation",
+     "bubble dialogue has source text/ink but empty translation (I-T3)"
+    ],
+    "object_ids": [
+     "text_ea5ac9b1a6c046a9"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 61,
+    "object_id": "text_09a459f80d1c4b03",
+    "box_id": "box_09a459f80d1c4b03",
+    "root_kind": "retained_ink",
+    "kinds": [
+     "post_inpaint_text_residue",
+     "retained_source_ink"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "retained source ink remains unresolved after clean",
+     "retained source ink under rendered translation"
+    ],
+    "object_ids": [
+     "text_09a459f80d1c4b03"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 61,
+    "object_id": "text_2be4011bf2c9462d",
+    "box_id": "box_2be4011bf2c9462d",
+    "root_kind": "retained_ink",
+    "kinds": [
+     "post_inpaint_text_residue",
+     "retained_source_ink"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "retained source ink remains unresolved after clean",
+     "retained source ink under rendered translation"
+    ],
+    "object_ids": [
+     "text_2be4011bf2c9462d"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 61,
+    "object_id": "text_38204057932b41f9",
+    "box_id": "box_38204057932b41f9",
+    "root_kind": "retained_ink",
+    "kinds": [
+     "post_inpaint_text_residue",
+     "retained_source_ink"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "retained source ink remains unresolved after clean",
+     "retained source ink under rendered translation"
+    ],
+    "object_ids": [
+     "text_38204057932b41f9"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 61,
+    "object_id": "text_3acafc299cf74fbe",
+    "box_id": "box_3acafc299cf74fbe",
+    "root_kind": "retained_ink",
+    "kinds": [
+     "post_inpaint_text_residue",
+     "retained_source_ink"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "retained source ink remains unresolved after clean",
+     "retained source ink under rendered translation"
+    ],
+    "object_ids": [
+     "text_3acafc299cf74fbe"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 61,
+    "object_id": "text_5e51d9022acb4af0",
+    "box_id": "box_5e51d9022acb4af0",
+    "root_kind": "retained_ink",
+    "kinds": [
+     "post_inpaint_text_residue",
+     "retained_source_ink"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "retained source ink remains unresolved after clean",
+     "retained source ink under rendered translation"
+    ],
+    "object_ids": [
+     "text_5e51d9022acb4af0"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 61,
+    "object_id": "text_6f0bc0452d1b4d61",
+    "box_id": "box_6f0bc0452d1b4d61",
+    "root_kind": "retained_ink",
+    "kinds": [
+     "post_inpaint_text_residue",
+     "retained_source_ink"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "retained source ink remains unresolved after clean",
+     "retained source ink under rendered translation"
+    ],
+    "object_ids": [
+     "text_6f0bc0452d1b4d61"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": null,
+    "object_id": null,
+    "box_id": null,
+    "root_kind": "waterfall_blocker",
+    "kinds": [
+     "waterfall_blocker"
+    ],
+    "sources": [
+     "waterfall"
+    ],
+    "reasons": [
+     "Reader-First Pass 2: 1 line(s) untranslated after rescue (seq 213)"
+    ],
+    "object_ids": [],
+    "severity": "blocker"
+   }
+  ],
+  "unique_blocker_count": 52,
+  "policy_pending_count": 3,
+  "qc_queue_count": 0,
+  "blockers_by_root_kind": {
+   "coverage_unchecked": 2,
+   "missing_translation": 29,
+   "preserve_conflict": 5,
+   "retained_ink": 15,
+   "waterfall_blocker": 1
+  }
+ },
+ "created_at": 1798821851.0241544,
+ "updated_at": 1798822799.3856301
+}

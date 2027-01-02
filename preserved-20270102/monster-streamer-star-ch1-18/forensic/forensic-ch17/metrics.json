@@ -1,0 +1,7933 @@
+{
+ "chapter_id": "affdc224",
+ "slices": [
+  {
+   "page": 0,
+   "boxes": 12,
+   "flags": [
+    "empty_translation_with_source",
+    "low_proposal_conf<0.25",
+    "no_ctd_letters_mask"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 1,
+   "boxes": 1,
+   "flags": [
+    "low_proposal_conf<0.25",
+    "no_ctd_letters_mask"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 2,
+   "boxes": 2,
+   "flags": [
+    "low_proposal_conf<0.25",
+    "no_ctd_letters_mask"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 3,
+   "boxes": 1,
+   "flags": [
+    "empty_translation_with_source",
+    "no_ctd_letters_mask"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 4,
+   "boxes": 1,
+   "flags": [
+    "empty_translation_with_source",
+    "no_ctd_letters_mask"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 5,
+   "boxes": 1,
+   "flags": [
+    "retained_ink>=0.20"
+   ],
+   "residue": [
+    "retained_source_ink",
+    "retained_source_ink_outside_box"
+   ],
+   "render_blockers": []
+  },
+  {
+   "page": 6,
+   "boxes": 1,
+   "flags": [
+    "empty_translation_with_source",
+    "no_ctd_letters_mask"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 7,
+   "boxes": 1,
+   "flags": [
+    "retained_ink>=0.20"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 8,
+   "boxes": 1,
+   "flags": [
+    "low_proposal_conf<0.25",
+    "no_ctd_letters_mask"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 9,
+   "boxes": 2,
+   "flags": [
+    "empty_translation_with_source",
+    "low_proposal_conf<0.25",
+    "no_ctd_letters_mask",
+    "retained_ink>=0.20"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 10,
+   "boxes": 1,
+   "flags": [
+    "low_proposal_conf<0.25",
+    "no_ctd_letters_mask"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 11,
+   "boxes": 2,
+   "flags": [
+    "empty_translation_with_source",
+    "low_proposal_conf<0.25",
+    "no_ctd_letters_mask"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 12,
+   "boxes": 0,
+   "flags": [],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 13,
+   "boxes": 1,
+   "flags": [
+    "empty_translation_with_source",
+    "no_ctd_letters_mask"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 14,
+   "boxes": 1,
+   "flags": [
+    "empty_translation_with_source",
+    "low_proposal_conf<0.25",
+    "no_ctd_letters_mask"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 15,
+   "boxes": 3,
+   "flags": [
+    "empty_translation_with_source",
+    "low_proposal_conf<0.25",
+    "no_ctd_letters_mask"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 16,
+   "boxes": 1,
+   "flags": [
+    "low_proposal_conf<0.25",
+    "no_ctd_letters_mask"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 17,
+   "boxes": 3,
+   "flags": [
+    "empty_translation_with_source",
+    "low_proposal_conf<0.25",
+    "no_ctd_letters_mask"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 18,
+   "boxes": 1,
+   "flags": [
+    "low_proposal_conf<0.25",
+    "no_ctd_letters_mask"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 19,
+   "boxes": 2,
+   "flags": [
+    "low_proposal_conf<0.25",
+    "no_ctd_letters_mask",
+    "retained_ink>=0.20"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 20,
+   "boxes": 1,
+   "flags": [
+    "low_proposal_conf<0.25",
+    "no_ctd_letters_mask"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 21,
+   "boxes": 2,
+   "flags": [
+    "empty_translation_with_source",
+    "no_ctd_letters_mask",
+    "retained_ink>=0.20"
+   ],
+   "residue": [
+    "retained_source_ink"
+   ],
+   "render_blockers": []
+  },
+  {
+   "page": 22,
+   "boxes": 0,
+   "flags": [],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 23,
+   "boxes": 3,
+   "flags": [
+    "empty_translation_with_source",
+    "low_proposal_conf<0.25",
+    "no_ctd_letters_mask"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 24,
+   "boxes": 1,
+   "flags": [
+    "empty_translation_with_source",
+    "no_ctd_letters_mask"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 25,
+   "boxes": 1,
+   "flags": [
+    "retained_ink>=0.20"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 26,
+   "boxes": 0,
+   "flags": [],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 27,
+   "boxes": 1,
+   "flags": [
+    "empty_translation_with_source",
+    "no_ctd_letters_mask"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 28,
+   "boxes": 1,
+   "flags": [
+    "no_ctd_letters_mask"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 29,
+   "boxes": 0,
+   "flags": [],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 30,
+   "boxes": 1,
+   "flags": [
+    "empty_translation_with_source",
+    "no_ctd_letters_mask"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 31,
+   "boxes": 1,
+   "flags": [
+    "empty_translation_with_source",
+    "no_ctd_letters_mask"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 32,
+   "boxes": 2,
+   "flags": [
+    "empty_translation_with_source",
+    "no_ctd_letters_mask",
+    "retained_ink>=0.20"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 33,
+   "boxes": 1,
+   "flags": [
+    "retained_ink>=0.20"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 34,
+   "boxes": 1,
+   "flags": [
+    "retained_ink>=0.20"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 35,
+   "boxes": 1,
+   "flags": [
+    "retained_ink>=0.20"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 36,
+   "boxes": 0,
+   "flags": [],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 37,
+   "boxes": 2,
+   "flags": [
+    "retained_ink>=0.20"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 38,
+   "boxes": 0,
+   "flags": [],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 39,
+   "boxes": 2,
+   "flags": [
+    "retained_ink>=0.20"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 40,
+   "boxes": 0,
+   "flags": [],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 41,
+   "boxes": 1,
+   "flags": [
+    "retained_ink>=0.20"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 42,
+   "boxes": 1,
+   "flags": [
+    "empty_translation_with_source",
+    "no_ctd_letters_mask"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 43,
+   "boxes": 0,
+   "flags": [],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 44,
+   "boxes": 2,
+   "flags": [
+    "retained_ink>=0.20"
+   ],
+   "residue": [
+    "retained_source_ink",
+    "retained_source_ink"
+   ],
+   "render_blockers": []
+  },
+  {
+   "page": 45,
+   "boxes": 1,
+   "flags": [
+    "low_proposal_conf<0.25",
+    "no_ctd_letters_mask"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 46,
+   "boxes": 2,
+   "flags": [
+    "retained_ink>=0.20"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 47,
+   "boxes": 1,
+   "flags": [
+    "retained_ink>=0.20"
+   ],
+   "residue": [
+    "retained_source_ink"
+   ],
+   "render_blockers": []
+  },
+  {
+   "page": 48,
+   "boxes": 5,
+   "flags": [
+    "empty_translation_with_source",
+    "no_ctd_letters_mask",
+    "retained_ink>=0.20"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 49,
+   "boxes": 1,
+   "flags": [
+    "retained_ink>=0.20"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 50,
+   "boxes": 3,
+   "flags": [
+    "low_proposal_conf<0.25",
+    "retained_ink>=0.20"
+   ],
+   "residue": [
+    "retained_source_ink"
+   ],
+   "render_blockers": []
+  },
+  {
+   "page": 51,
+   "boxes": 0,
+   "flags": [],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 52,
+   "boxes": 1,
+   "flags": [
+    "retained_ink>=0.20"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 53,
+   "boxes": 1,
+   "flags": [
+    "retained_ink>=0.20"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 54,
+   "boxes": 2,
+   "flags": [
+    "retained_ink>=0.20"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 55,
+   "boxes": 0,
+   "flags": [],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 56,
+   "boxes": 3,
+   "flags": [
+    "low_proposal_conf<0.25",
+    "no_ctd_letters_mask",
+    "retained_ink>=0.20"
+   ],
+   "residue": [
+    "retained_source_ink"
+   ],
+   "render_blockers": []
+  },
+  {
+   "page": 57,
+   "boxes": 0,
+   "flags": [],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 58,
+   "boxes": 1,
+   "flags": [
+    "retained_ink>=0.20"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 59,
+   "boxes": 0,
+   "flags": [],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 60,
+   "boxes": 4,
+   "flags": [
+    "low_proposal_conf<0.25",
+    "no_ctd_letters_mask",
+    "retained_ink>=0.20"
+   ],
+   "residue": [
+    "retained_source_ink_outside_box"
+   ],
+   "render_blockers": []
+  },
+  {
+   "page": 61,
+   "boxes": 1,
+   "flags": [
+    "retained_ink>=0.20"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 62,
+   "boxes": 0,
+   "flags": [],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 63,
+   "boxes": 0,
+   "flags": [],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 64,
+   "boxes": 0,
+   "flags": [],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 65,
+   "boxes": 1,
+   "flags": [
+    "low_proposal_conf<0.25"
+   ],
+   "residue": [
+    "retained_source_ink"
+   ],
+   "render_blockers": []
+  },
+  {
+   "page": 66,
+   "boxes": 1,
+   "flags": [
+    "retained_ink>=0.20"
+   ],
+   "residue": [
+    "retained_source_ink"
+   ],
+   "render_blockers": []
+  },
+  {
+   "page": 67,
+   "boxes": 1,
+   "flags": [
+    "retained_ink>=0.20"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 68,
+   "boxes": 4,
+   "flags": [
+    "empty_translation_with_source",
+    "low_proposal_conf<0.25",
+    "no_ctd_letters_mask",
+    "retained_ink>=0.20"
+   ],
+   "residue": [
+    "retained_source_ink_outside_box",
+    "retained_source_ink_outside_box"
+   ],
+   "render_blockers": []
+  },
+  {
+   "page": 69,
+   "boxes": 0,
+   "flags": [],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 70,
+   "boxes": 2,
+   "flags": [
+    "empty_translation_with_source",
+    "low_proposal_conf<0.25",
+    "no_ctd_letters_mask"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 71,
+   "boxes": 1,
+   "flags": [
+    "low_proposal_conf<0.25",
+    "no_ctd_letters_mask"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 72,
+   "boxes": 6,
+   "flags": [
+    "empty_translation_with_source",
+    "low_proposal_conf<0.25",
+    "no_ctd_letters_mask"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 73,
+   "boxes": 1,
+   "flags": [
+    "empty_translation_with_source",
+    "low_proposal_conf<0.25",
+    "no_ctd_letters_mask"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 74,
+   "boxes": 2,
+   "flags": [
+    "empty_translation_with_source",
+    "no_ctd_letters_mask",
+    "retained_ink>=0.20"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 75,
+   "boxes": 1,
+   "flags": [
+    "retained_ink>=0.20"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 76,
+   "boxes": 4,
+   "flags": [
+    "low_proposal_conf<0.25",
+    "no_ctd_letters_mask",
+    "retained_ink>=0.20"
+   ],
+   "residue": [
+    "retained_source_ink_outside_box"
+   ],
+   "render_blockers": []
+  },
+  {
+   "page": 77,
+   "boxes": 0,
+   "flags": [],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 78,
+   "boxes": 2,
+   "flags": [
+    "retained_ink>=0.20"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 79,
+   "boxes": 1,
+   "flags": [
+    "retained_ink>=0.20"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 80,
+   "boxes": 2,
+   "flags": [
+    "empty_translation_with_source",
+    "low_proposal_conf<0.25",
+    "no_ctd_letters_mask"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 81,
+   "boxes": 3,
+   "flags": [
+    "empty_translation_with_source",
+    "no_ctd_letters_mask",
+    "retained_ink>=0.20"
+   ],
+   "residue": [
+    "retained_source_ink"
+   ],
+   "render_blockers": []
+  },
+  {
+   "page": 82,
+   "boxes": 4,
+   "flags": [
+    "empty_translation_with_source",
+    "low_proposal_conf<0.25",
+    "no_ctd_letters_mask",
+    "retained_ink>=0.20"
+   ],
+   "residue": [
+    "retained_source_ink"
+   ],
+   "render_blockers": []
+  },
+  {
+   "page": 83,
+   "boxes": 1,
+   "flags": [
+    "retained_ink>=0.20"
+   ],
+   "residue": [
+    "retained_source_ink"
+   ],
+   "render_blockers": []
+  },
+  {
+   "page": 84,
+   "boxes": 3,
+   "flags": [
+    "empty_translation_with_source",
+    "low_proposal_conf<0.25",
+    "no_ctd_letters_mask"
+   ],
+   "residue": [
+    "retained_source_ink"
+   ],
+   "render_blockers": []
+  },
+  {
+   "page": 85,
+   "boxes": 0,
+   "flags": [],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 86,
+   "boxes": 5,
+   "flags": [
+    "empty_translation_with_source",
+    "low_proposal_conf<0.25",
+    "no_ctd_letters_mask",
+    "retained_ink>=0.20"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 87,
+   "boxes": 2,
+   "flags": [
+    "empty_translation_with_source",
+    "low_proposal_conf<0.25",
+    "no_ctd_letters_mask"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 88,
+   "boxes": 1,
+   "flags": [
+    "retained_ink>=0.20"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 89,
+   "boxes": 0,
+   "flags": [],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 90,
+   "boxes": 6,
+   "flags": [
+    "empty_translation_with_source",
+    "low_proposal_conf<0.25",
+    "no_ctd_letters_mask",
+    "retained_ink>=0.20"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 91,
+   "boxes": 3,
+   "flags": [
+    "low_proposal_conf<0.25",
+    "no_ctd_letters_mask"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 92,
+   "boxes": 4,
+   "flags": [
+    "low_proposal_conf<0.25",
+    "no_ctd_letters_mask"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 93,
+   "boxes": 2,
+   "flags": [
+    "retained_ink>=0.20"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 94,
+   "boxes": 1,
+   "flags": [
+    "low_proposal_conf<0.25",
+    "no_ctd_letters_mask"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 95,
+   "boxes": 3,
+   "flags": [
+    "empty_translation_with_source",
+    "low_proposal_conf<0.25",
+    "no_ctd_letters_mask",
+    "retained_ink>=0.20"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 96,
+   "boxes": 1,
+   "flags": [
+    "retained_ink>=0.20"
+   ],
+   "residue": [
+    "retained_source_ink"
+   ],
+   "render_blockers": []
+  },
+  {
+   "page": 97,
+   "boxes": 2,
+   "flags": [
+    "low_proposal_conf<0.25",
+    "no_ctd_letters_mask",
+    "retained_ink>=0.20"
+   ],
+   "residue": [
+    "retained_source_ink"
+   ],
+   "render_blockers": []
+  },
+  {
+   "page": 98,
+   "boxes": 1,
+   "flags": [
+    "low_proposal_conf<0.25",
+    "no_ctd_letters_mask"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 99,
+   "boxes": 0,
+   "flags": [],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 100,
+   "boxes": 0,
+   "flags": [],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 101,
+   "boxes": 1,
+   "flags": [
+    "retained_ink>=0.20"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 102,
+   "boxes": 1,
+   "flags": [
+    "retained_ink>=0.20"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 103,
+   "boxes": 2,
+   "flags": [
+    "retained_ink>=0.20"
+   ],
+   "residue": [
+    "retained_source_ink"
+   ],
+   "render_blockers": []
+  },
+  {
+   "page": 104,
+   "boxes": 0,
+   "flags": [],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 105,
+   "boxes": 1,
+   "flags": [
+    "retained_ink>=0.20"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 106,
+   "boxes": 0,
+   "flags": [],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 107,
+   "boxes": 2,
+   "flags": [
+    "retained_ink>=0.20"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 108,
+   "boxes": 0,
+   "flags": [],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 109,
+   "boxes": 2,
+   "flags": [
+    "no_ctd_letters_mask",
+    "retained_ink>=0.20"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 110,
+   "boxes": 1,
+   "flags": [
+    "low_proposal_conf<0.25",
+    "no_ctd_letters_mask"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 111,
+   "boxes": 1,
+   "flags": [
+    "retained_ink>=0.20"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 112,
+   "boxes": 2,
+   "flags": [
+    "low_proposal_conf<0.25",
+    "no_ctd_letters_mask",
+    "retained_ink>=0.20"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 113,
+   "boxes": 0,
+   "flags": [],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 114,
+   "boxes": 2,
+   "flags": [
+    "retained_ink>=0.20"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 115,
+   "boxes": 1,
+   "flags": [
+    "empty_translation_with_source",
+    "no_ctd_letters_mask"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 116,
+   "boxes": 2,
+   "flags": [
+    "empty_translation_with_source",
+    "low_proposal_conf<0.25",
+    "no_ctd_letters_mask"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 117,
+   "boxes": 4,
+   "flags": [
+    "low_proposal_conf<0.25",
+    "no_ctd_letters_mask",
+    "retained_ink>=0.20"
+   ],
+   "residue": [
+    "retained_source_ink"
+   ],
+   "render_blockers": []
+  },
+  {
+   "page": 118,
+   "boxes": 2,
+   "flags": [
+    "retained_ink>=0.20"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 119,
+   "boxes": 0,
+   "flags": [],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 120,
+   "boxes": 2,
+   "flags": [
+    "low_proposal_conf<0.25",
+    "no_ctd_letters_mask",
+    "retained_ink>=0.20"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 121,
+   "boxes": 1,
+   "flags": [
+    "retained_ink>=0.20"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 122,
+   "boxes": 3,
+   "flags": [
+    "low_proposal_conf<0.25",
+    "no_ctd_letters_mask",
+    "retained_ink>=0.20"
+   ],
+   "residue": [
+    "retained_source_ink"
+   ],
+   "render_blockers": []
+  },
+  {
+   "page": 123,
+   "boxes": 1,
+   "flags": [
+    "retained_ink>=0.20"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 124,
+   "boxes": 3,
+   "flags": [
+    "low_proposal_conf<0.25",
+    "no_ctd_letters_mask",
+    "retained_ink>=0.20"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 125,
+   "boxes": 0,
+   "flags": [],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 126,
+   "boxes": 3,
+   "flags": [
+    "no_ctd_letters_mask",
+    "retained_ink>=0.20"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 127,
+   "boxes": 1,
+   "flags": [
+    "retained_ink>=0.20"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 128,
+   "boxes": 5,
+   "flags": [
+    "low_proposal_conf<0.25",
+    "no_ctd_letters_mask",
+    "retained_ink>=0.20"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 129,
+   "boxes": 1,
+   "flags": [
+    "retained_ink>=0.20"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 130,
+   "boxes": 1,
+   "flags": [
+    "retained_ink>=0.20"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 131,
+   "boxes": 3,
+   "flags": [
+    "low_proposal_conf<0.25",
+    "no_ctd_letters_mask"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 132,
+   "boxes": 2,
+   "flags": [
+    "low_proposal_conf<0.25",
+    "no_ctd_letters_mask",
+    "retained_ink>=0.20"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 133,
+   "boxes": 1,
+   "flags": [
+    "retained_ink>=0.20"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 134,
+   "boxes": 2,
+   "flags": [
+    "low_proposal_conf<0.25",
+    "no_ctd_letters_mask"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 135,
+   "boxes": 0,
+   "flags": [],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 136,
+   "boxes": 1,
+   "flags": [
+    "retained_ink>=0.20"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 137,
+   "boxes": 0,
+   "flags": [],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 138,
+   "boxes": 2,
+   "flags": [
+    "retained_ink>=0.20"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 139,
+   "boxes": 1,
+   "flags": [],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 140,
+   "boxes": 3,
+   "flags": [
+    "low_proposal_conf<0.25",
+    "no_ctd_letters_mask"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 141,
+   "boxes": 2,
+   "flags": [
+    "low_proposal_conf<0.25",
+    "no_ctd_letters_mask"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 142,
+   "boxes": 0,
+   "flags": [],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 143,
+   "boxes": 1,
+   "flags": [
+    "low_proposal_conf<0.25",
+    "no_ctd_letters_mask"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 144,
+   "boxes": 2,
+   "flags": [
+    "empty_translation_with_source",
+    "no_ctd_letters_mask",
+    "retained_ink>=0.20"
+   ],
+   "residue": [
+    "retained_source_ink"
+   ],
+   "render_blockers": []
+  },
+  {
+   "page": 145,
+   "boxes": 1,
+   "flags": [
+    "low_proposal_conf<0.25",
+    "retained_ink>=0.20"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 146,
+   "boxes": 0,
+   "flags": [],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 147,
+   "boxes": 1,
+   "flags": [
+    "low_proposal_conf<0.25"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 148,
+   "boxes": 1,
+   "flags": [
+    "low_proposal_conf<0.25",
+    "no_ctd_letters_mask"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 149,
+   "boxes": 0,
+   "flags": [],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 150,
+   "boxes": 3,
+   "flags": [
+    "empty_translation_with_source",
+    "no_ctd_letters_mask",
+    "retained_ink>=0.20"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 151,
+   "boxes": 0,
+   "flags": [],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 152,
+   "boxes": 3,
+   "flags": [
+    "low_proposal_conf<0.25",
+    "no_ctd_letters_mask",
+    "retained_ink>=0.20"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 153,
+   "boxes": 0,
+   "flags": [],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 154,
+   "boxes": 1,
+   "flags": [
+    "low_proposal_conf<0.25",
+    "no_ctd_letters_mask"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 155,
+   "boxes": 0,
+   "flags": [],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 156,
+   "boxes": 0,
+   "flags": [],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 157,
+   "boxes": 4,
+   "flags": [
+    "low_proposal_conf<0.25",
+    "no_ctd_letters_mask",
+    "retained_ink>=0.20"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 158,
+   "boxes": 8,
+   "flags": [
+    "empty_translation_with_source",
+    "low_proposal_conf<0.25",
+    "no_ctd_letters_mask",
+    "retained_ink>=0.20"
+   ],
+   "residue": [],
+   "render_blockers": []
+  },
+  {
+   "page": 159,
+   "boxes": 5,
+   "flags": [
+    "empty_translation_with_source",
+    "low_proposal_conf<0.25",
+    "no_ctd_letters_mask"
+   ],
+   "residue": [],
+   "render_blockers": []
+  }
+ ],
+ "boxes": [
+  {
+   "page": 0,
+   "box_idx": 0,
+   "box_id": "box_491db8733c804063",
+   "box": [
+    225,
+    888,
+    506,
+    985
+   ],
+   "confidence": 0.5307,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "speech",
+   "source_read": "Join Our Discord",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "empty_translation_with_source"
+   ]
+  },
+  {
+   "page": 0,
+   "box_idx": 1,
+   "box_id": "box_033b5087ddc441f9",
+   "box": [
+    786,
+    688,
+    1023,
+    757
+   ],
+   "confidence": 0.4928,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "skip",
+   "source_read": "TL | SHOUNEN",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "empty_translation_with_source"
+   ]
+  },
+  {
+   "page": 0,
+   "box_idx": 2,
+   "box_id": "box_ea3f0159430c434b",
+   "box": [
+    1202,
+    689,
+    1479,
+    759
+   ],
+   "confidence": 0.4724,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "skip",
+   "source_read": "PR | SILVERBONK",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "empty_translation_with_source"
+   ]
+  },
+  {
+   "page": 0,
+   "box_idx": 3,
+   "box_id": "box_df4253dcb95a4248",
+   "box": [
+    484,
+    110,
+    561,
+    133
+   ],
+   "confidence": 0.4721,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "skip",
+   "source_read": "ASURASCAN",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "empty_translation_with_source"
+   ]
+  },
+  {
+   "page": 0,
+   "box_idx": 4,
+   "box_id": "box_aa258c8ab2ef4af7",
+   "box": [
+    1204,
+    836,
+    1387,
+    897
+   ],
+   "confidence": 0.4624,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "skip",
+   "source_read": "TS | FOULY",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "empty_translation_with_source"
+   ]
+  },
+  {
+   "page": 0,
+   "box_idx": 5,
+   "box_id": "box_a333b01319c84fb6",
+   "box": [
+    793,
+    835,
+    978,
+    895
+   ],
+   "confidence": 0.4623,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "skip",
+   "source_read": "RD | MAHOX",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "empty_translation_with_source"
+   ]
+  },
+  {
+   "page": 0,
+   "box_idx": 6,
+   "box_id": "box_4f111afdf4ff4b29",
+   "box": [
+    736,
+    450,
+    1280,
+    609
+   ],
+   "confidence": 0.3602,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "fragment",
+   "source_read": "ASURASCANS.COM",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "empty_translation_with_source"
+   ]
+  },
+  {
+   "page": 0,
+   "box_idx": 7,
+   "box_id": "box_70369eef4887477e",
+   "box": [
+    326,
+    334,
+    396,
+    392
+   ],
+   "confidence": 0.2521,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "skip",
+   "source_read": "",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask"
+   ]
+  },
+  {
+   "page": 0,
+   "box_idx": 8,
+   "box_id": "box_25168ed7e4804806",
+   "box": [
+    173,
+    634,
+    258,
+    682
+   ],
+   "confidence": 0.2378,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "fragment",
+   "source_read": "LIVE",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "empty_translation_with_source",
+    "low_proposal_conf<0.25"
+   ]
+  },
+  {
+   "page": 0,
+   "box_idx": 9,
+   "box_id": "box_8795ad2f1bc24341",
+   "box": [
+    561,
+    593,
+    623,
+    688
+   ],
+   "confidence": 0.2248,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "fragment",
+   "source_read": "77",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "empty_translation_with_source",
+    "low_proposal_conf<0.25"
+   ]
+  },
+  {
+   "page": 0,
+   "box_idx": 10,
+   "box_id": "box_9a80b4af88e84cfe",
+   "box": [
+    252,
+    619,
+    295,
+    682
+   ],
+   "confidence": 0.2202,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "skip",
+   "source_read": "",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "low_proposal_conf<0.25"
+   ]
+  },
+  {
+   "page": 0,
+   "box_idx": 11,
+   "box_id": "box_60e9599a492e424e",
+   "box": [
+    513,
+    187,
+    609,
+    318
+   ],
+   "confidence": 0.1781,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "skip",
+   "source_read": "",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "low_proposal_conf<0.25"
+   ]
+  },
+  {
+   "page": 1,
+   "box_idx": 0,
+   "box_id": "box_7d7068d3cd6241af",
+   "box": [
+    178,
+    1389,
+    384,
+    1500
+   ],
+   "confidence": 0.12,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "skip",
+   "source_read": "",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "low_proposal_conf<0.25"
+   ]
+  },
+  {
+   "page": 2,
+   "box_idx": 0,
+   "box_id": "box_2d20fc35df134b2a",
+   "box": [
+    0,
+    29,
+    219,
+    273
+   ],
+   "confidence": 0.2491,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "speech",
+   "source_read": "",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "low_proposal_conf<0.25"
+   ]
+  },
+  {
+   "page": 2,
+   "box_idx": 1,
+   "box_id": "box_0cb906030d4c4e8a",
+   "box": [
+    697,
+    8,
+    747,
+    65
+   ],
+   "confidence": 0.184,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "skip",
+   "source_read": "",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "low_proposal_conf<0.25"
+   ]
+  },
+  {
+   "page": 3,
+   "box_idx": 0,
+   "box_id": "box_e7247cf129694a6a",
+   "box": [
+    153,
+    1190,
+    709,
+    1500
+   ],
+   "confidence": 0.462,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "sfx",
+   "source_read": "Wo",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "empty_translation_with_source"
+   ]
+  },
+  {
+   "page": 4,
+   "box_idx": 0,
+   "box_id": "box_246b7c1156744a5b",
+   "box": [
+    146,
+    0,
+    689,
+    278
+   ],
+   "confidence": 0.4506,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "sfx",
+   "source_read": "Wolf!",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "empty_translation_with_source"
+   ]
+  },
+  {
+   "page": 5,
+   "box_idx": 0,
+   "box_id": "box_5bf87f9977d74917",
+   "box": [
+    0,
+    1039,
+    477,
+    1493
+   ],
+   "confidence": 0.3743,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "speech",
+   "source_read": "Wolf!",
+   "translation": "Sói!",
+   "letters_px": 38112,
+   "retained_ink_px": 12901,
+   "retained_ink_ratio": 0.3385,
+   "mean_abs_diff_box_raw_clean": 18.19,
+   "flags": [
+    "retained_ink>=0.20"
+   ]
+  },
+  {
+   "page": 6,
+   "box_idx": 0,
+   "box_id": "box_2c27c3286ad44862",
+   "box": [
+    63,
+    0,
+    772,
+    278
+   ],
+   "confidence": 0.5204,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "sfx",
+   "source_read": "WOYI",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "empty_translation_with_source"
+   ]
+  },
+  {
+   "page": 7,
+   "box_idx": 0,
+   "box_id": "box_1c61481ae73943b1",
+   "box": [
+    326,
+    666,
+    810,
+    1166
+   ],
+   "confidence": 0.537,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "shout",
+   "source_read": "WH-WHOA!!",
+   "translation": "A-Á!!",
+   "letters_px": 23554,
+   "retained_ink_px": 10029,
+   "retained_ink_ratio": 0.4258,
+   "mean_abs_diff_box_raw_clean": 12.47,
+   "flags": [
+    "retained_ink>=0.20"
+   ]
+  },
+  {
+   "page": 8,
+   "box_idx": 0,
+   "box_id": "box_ed69b684ba704eda",
+   "box": [
+    285,
+    112,
+    333,
+    189
+   ],
+   "confidence": 0.1076,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "skip",
+   "source_read": "",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "low_proposal_conf<0.25"
+   ]
+  },
+  {
+   "page": 9,
+   "box_idx": 0,
+   "box_id": "box_b0a958d1f4e648d2",
+   "box": [
+    85,
+    1270,
+    640,
+    1500
+   ],
+   "confidence": 0.3691,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "shout",
+   "source_read": "MEAT!",
+   "translation": "THỊT!",
+   "letters_px": 18322,
+   "retained_ink_px": 4694,
+   "retained_ink_ratio": 0.2562,
+   "mean_abs_diff_box_raw_clean": 25.4,
+   "flags": [
+    "retained_ink>=0.20"
+   ]
+  },
+  {
+   "page": 9,
+   "box_idx": 1,
+   "box_id": "box_1de2a67d0871491d",
+   "box": [
+    157,
+    373,
+    336,
+    693
+   ],
+   "confidence": 0.1784,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "sfx",
+   "source_read": "뽀옹",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "empty_translation_with_source",
+    "low_proposal_conf<0.25"
+   ]
+  },
+  {
+   "page": 10,
+   "box_idx": 0,
+   "box_id": "box_fbd9c79bcf3f4aee",
+   "box": [
+    103,
+    0,
+    599,
+    156
+   ],
+   "confidence": 0.2424,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "speech",
+   "source_read": "",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "low_proposal_conf<0.25"
+   ]
+  },
+  {
+   "page": 11,
+   "box_idx": 0,
+   "box_id": "box_4b17a245ea3d4761",
+   "box": [
+    126,
+    139,
+    732,
+    671
+   ],
+   "confidence": 0.6827,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "sfx",
+   "source_read": "쩌억!",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "empty_translation_with_source"
+   ]
+  },
+  {
+   "page": 11,
+   "box_idx": 1,
+   "box_id": "box_7c214f71cbf04d8d",
+   "box": [
+    85,
+    747,
+    270,
+    1031
+   ],
+   "confidence": 0.104,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "sfx",
+   "source_read": "쐐",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "empty_translation_with_source",
+    "low_proposal_conf<0.25"
+   ]
+  },
+  {
+   "page": 13,
+   "box_idx": 0,
+   "box_id": "box_72035d75fd6a430d",
+   "box": [
+    285,
+    390,
+    508,
+    525
+   ],
+   "confidence": 0.5456,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "sfx",
+   "source_read": "화틀짝",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "empty_translation_with_source"
+   ]
+  },
+  {
+   "page": 14,
+   "box_idx": 0,
+   "box_id": "box_0c4f4f3325304890",
+   "box": [
+    418,
+    121,
+    810,
+    278
+   ],
+   "confidence": 0.1754,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "sfx",
+   "source_read": "쾅",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "empty_translation_with_source",
+    "low_proposal_conf<0.25"
+   ]
+  },
+  {
+   "page": 15,
+   "box_idx": 0,
+   "box_id": "box_345914140ddd472b",
+   "box": [
+    330,
+    0,
+    871,
+    581
+   ],
+   "confidence": 0.5956,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "sfx",
+   "source_read": "쾅",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "empty_translation_with_source"
+   ]
+  },
+  {
+   "page": 15,
+   "box_idx": 1,
+   "box_id": "box_c9445320bb8a4d81",
+   "box": [
+    240,
+    535,
+    318,
+    601
+   ],
+   "confidence": 0.1888,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "speech",
+   "source_read": "",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "low_proposal_conf<0.25"
+   ]
+  },
+  {
+   "page": 15,
+   "box_idx": 2,
+   "box_id": "box_91913dd0c7cc4a2a",
+   "box": [
+    76,
+    819,
+    162,
+    882
+   ],
+   "confidence": 0.1401,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "skip",
+   "source_read": "",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "low_proposal_conf<0.25"
+   ]
+  },
+  {
+   "page": 16,
+   "box_idx": 0,
+   "box_id": "box_50765eb9bf9d4f38",
+   "box": [
+    722,
+    6,
+    810,
+    158
+   ],
+   "confidence": 0.1466,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "skip",
+   "source_read": "",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "low_proposal_conf<0.25"
+   ]
+  },
+  {
+   "page": 17,
+   "box_idx": 0,
+   "box_id": "box_52aa404442944713",
+   "box": [
+    6,
+    112,
+    194,
+    149
+   ],
+   "confidence": 0.5214,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "skip",
+   "source_read": "",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask"
+   ]
+  },
+  {
+   "page": 17,
+   "box_idx": 1,
+   "box_id": "box_0ab121405cee417f",
+   "box": [
+    232,
+    828,
+    848,
+    1304
+   ],
+   "confidence": 0.4616,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "sfx",
+   "source_read": "푹쉬워..",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "empty_translation_with_source"
+   ]
+  },
+  {
+   "page": 17,
+   "box_idx": 2,
+   "box_id": "box_1b8219a52c7d4cf7",
+   "box": [
+    591,
+    33,
+    646,
+    108
+   ],
+   "confidence": 0.1082,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "speech",
+   "source_read": "",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "low_proposal_conf<0.25"
+   ]
+  },
+  {
+   "page": 18,
+   "box_idx": 0,
+   "box_id": "box_9d49e09a8b0b4284",
+   "box": [
+    310,
+    0,
+    372,
+    74
+   ],
+   "confidence": 0.133,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "speech",
+   "source_read": "",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "low_proposal_conf<0.25"
+   ]
+  },
+  {
+   "page": 19,
+   "box_idx": 0,
+   "box_id": "box_21b77fe882ad4dcd",
+   "box": [
+    54,
+    637,
+    438,
+    974
+   ],
+   "confidence": 0.532,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "speech",
+   "source_read": "WH... WHINE...",
+   "translation": "R... Rên...",
+   "letters_px": 6291,
+   "retained_ink_px": 2867,
+   "retained_ink_ratio": 0.4557,
+   "mean_abs_diff_box_raw_clean": 5.11,
+   "flags": [
+    "retained_ink>=0.20"
+   ]
+  },
+  {
+   "page": 19,
+   "box_idx": 1,
+   "box_id": "box_25b453588cc846af",
+   "box": [
+    612,
+    1386,
+    653,
+    1420
+   ],
+   "confidence": 0.1077,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "speech",
+   "source_read": "",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "low_proposal_conf<0.25"
+   ]
+  },
+  {
+   "page": 20,
+   "box_idx": 0,
+   "box_id": "box_e30a97a94ee140f8",
+   "box": [
+    65,
+    0,
+    256,
+    133
+   ],
+   "confidence": 0.2353,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "skip",
+   "source_read": "",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "low_proposal_conf<0.25"
+   ]
+  },
+  {
+   "page": 21,
+   "box_idx": 0,
+   "box_id": "box_400b43767e6947c5",
+   "box": [
+    596,
+    1053,
+    808,
+    1317
+   ],
+   "confidence": 0.5456,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "sfx",
+   "source_read": "쾅",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "empty_translation_with_source"
+   ]
+  },
+  {
+   "page": 21,
+   "box_idx": 1,
+   "box_id": "box_d229c0cadb78436c",
+   "box": [
+    443,
+    168,
+    882,
+    457
+   ],
+   "confidence": 0.4873,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "closed_flat_island",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "ui",
+   "source_read": "FIGHT",
+   "translation": "ĐẤU TRẬN",
+   "letters_px": 18875,
+   "retained_ink_px": 7785,
+   "retained_ink_ratio": 0.4125,
+   "mean_abs_diff_box_raw_clean": 19.23,
+   "flags": [
+    "retained_ink>=0.20"
+   ]
+  },
+  {
+   "page": 23,
+   "box_idx": 0,
+   "box_id": "box_a60258a58f604775",
+   "box": [
+    15,
+    72,
+    687,
+    428
+   ],
+   "confidence": 0.4644,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "sfx",
+   "source_read": "타타타",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "empty_translation_with_source"
+   ]
+  },
+  {
+   "page": 23,
+   "box_idx": 1,
+   "box_id": "box_4aaeb4ee84414d51",
+   "box": [
+    164,
+    1082,
+    262,
+    1124
+   ],
+   "confidence": 0.1618,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "skip",
+   "source_read": "",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "low_proposal_conf<0.25"
+   ]
+  },
+  {
+   "page": 23,
+   "box_idx": 2,
+   "box_id": "box_b4ad91fe066d49bb",
+   "box": [
+    328,
+    1351,
+    707,
+    1500
+   ],
+   "confidence": 0.1484,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "sfx",
+   "source_read": "타",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "empty_translation_with_source",
+    "low_proposal_conf<0.25"
+   ]
+  },
+  {
+   "page": 24,
+   "box_idx": 0,
+   "box_id": "box_8491be71a4eb46cc",
+   "box": [
+    257,
+    0,
+    768,
+    257
+   ],
+   "confidence": 0.2631,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "sfx",
+   "source_read": "타타",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "empty_translation_with_source"
+   ]
+  },
+  {
+   "page": 25,
+   "box_idx": 0,
+   "box_id": "box_a4f2245af35a4a20",
+   "box": [
+    297,
+    489,
+    693,
+    697
+   ],
+   "confidence": 0.5485,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "shout",
+   "source_read": "YOU'RE NOT GETTING AWAY, MEAT!!",
+   "translation": "KHÔNG THOÁT ĐƯỢC ĐÂU, THỊT!!",
+   "letters_px": 29304,
+   "retained_ink_px": 10276,
+   "retained_ink_ratio": 0.3507,
+   "mean_abs_diff_box_raw_clean": 50.86,
+   "flags": [
+    "retained_ink>=0.20"
+   ]
+  },
+  {
+   "page": 27,
+   "box_idx": 0,
+   "box_id": "box_541f498ef4964b0c",
+   "box": [
+    13,
+    238,
+    594,
+    768
+   ],
+   "confidence": 0.6189,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "sfx",
+   "source_read": "으르렁!",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "empty_translation_with_source"
+   ]
+  },
+  {
+   "page": 28,
+   "box_idx": 0,
+   "box_id": "box_15f3beda97d84106",
+   "box": [
+    56,
+    40,
+    828,
+    516
+   ],
+   "confidence": 0.457,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "skip",
+   "source_read": "",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask"
+   ]
+  },
+  {
+   "page": 30,
+   "box_idx": 0,
+   "box_id": "box_eaded9c788a74b52",
+   "box": [
+    6,
+    152,
+    190,
+    190
+   ],
+   "confidence": 0.4402,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "fragment",
+   "source_read": "ASURASCANS.COM",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "empty_translation_with_source"
+   ]
+  },
+  {
+   "page": 31,
+   "box_idx": 0,
+   "box_id": "box_431076f0cea34484",
+   "box": [
+    245,
+    0,
+    518,
+    278
+   ],
+   "confidence": 0.5121,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "sfx",
+   "source_read": "타닥",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "empty_translation_with_source"
+   ]
+  },
+  {
+   "page": 32,
+   "box_idx": 0,
+   "box_id": "box_b8a0f32b22214de7",
+   "box": [
+    99,
+    1265,
+    498,
+    1500
+   ],
+   "confidence": 0.4738,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "speech",
+   "source_read": "HEY, DEF!",
+   "translation": "NÀY, DEF!",
+   "letters_px": 10719,
+   "retained_ink_px": 4552,
+   "retained_ink_ratio": 0.4247,
+   "mean_abs_diff_box_raw_clean": 14.51,
+   "flags": [
+    "retained_ink>=0.20"
+   ]
+  },
+  {
+   "page": 32,
+   "box_idx": 1,
+   "box_id": "box_f829448b3e154d68",
+   "box": [
+    424,
+    200,
+    604,
+    429
+   ],
+   "confidence": 0.3882,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "sfx",
+   "source_read": "타닥",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "empty_translation_with_source"
+   ]
+  },
+  {
+   "page": 33,
+   "box_idx": 0,
+   "box_id": "box_4fe5c2b830cb4343",
+   "box": [
+    311,
+    38,
+    773,
+    224
+   ],
+   "confidence": 0.5151,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "speech",
+   "source_read": "DID THAT SLIME REALLY CATCH TWO WOLVES?",
+   "translation": "CON SLIME ĐÓ BẮT ĐƯỢC HAI CON SÓI THẬT SAO?",
+   "letters_px": 25501,
+   "retained_ink_px": 9039,
+   "retained_ink_ratio": 0.3545,
+   "mean_abs_diff_box_raw_clean": 40.9,
+   "flags": [
+    "retained_ink>=0.20"
+   ]
+  },
+  {
+   "page": 34,
+   "box_idx": 0,
+   "box_id": "box_af5026f4499c4ecc",
+   "box": [
+    237,
+    808,
+    641,
+    1199
+   ],
+   "confidence": 0.6214,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "speech",
+   "source_read": "HUH? Y-YEAH...!",
+   "translation": "HẢ? Đ-ĐÚNG THẾ...!",
+   "letters_px": 15400,
+   "retained_ink_px": 6710,
+   "retained_ink_ratio": 0.4357,
+   "mean_abs_diff_box_raw_clean": 12.08,
+   "flags": [
+    "retained_ink>=0.20"
+   ]
+  },
+  {
+   "page": 35,
+   "box_idx": 0,
+   "box_id": "box_53b354fc78e74865",
+   "box": [
+    48,
+    376,
+    627,
+    819
+   ],
+   "confidence": 0.5526,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "speech",
+   "source_read": "BUT HOW CAN A MEASLY SLIME TAKE DOWN A WOLF?",
+   "translation": "NHƯNG CON SLIME NHỎ BÉ MÀ BẮT ĐƯỢC SÓI THẾ NÀO?",
+   "letters_px": 52666,
+   "retained_ink_px": 26987,
+   "retained_ink_ratio": 0.5124,
+   "mean_abs_diff_box_raw_clean": 21.84,
+   "flags": [
+    "retained_ink>=0.20"
+   ]
+  },
+  {
+   "page": 37,
+   "box_idx": 0,
+   "box_id": "box_e6c124e447344608",
+   "box": [
+    170,
+    2,
+    754,
+    458
+   ],
+   "confidence": 0.5383,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "speech",
+   "source_read": "YOU KNOW DEF'S NOT THE TYPE TO LIE, DON'T YOU?",
+   "translation": "MÀY BIẾT DEF KHÔNG BAO GIỜ NÓI DỐI, ĐÚNG KHÔNG?",
+   "letters_px": 62939,
+   "retained_ink_px": 33363,
+   "retained_ink_ratio": 0.5301,
+   "mean_abs_diff_box_raw_clean": 24.34,
+   "flags": [
+    "retained_ink>=0.20"
+   ]
+  },
+  {
+   "page": 37,
+   "box_idx": 1,
+   "box_id": "box_b6c75f58df0c45c9",
+   "box": [
+    72,
+    963,
+    643,
+    1408
+   ],
+   "confidence": 0.5354,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "speech",
+   "source_read": "SGOL THE WIMP... BEATEN BY A MERE SLIME...",
+   "translation": "SGOL YẾU ĐUỐI... BỊ CON SLIME THUA...",
+   "letters_px": 46445,
+   "retained_ink_px": 23105,
+   "retained_ink_ratio": 0.4975,
+   "mean_abs_diff_box_raw_clean": 20.05,
+   "flags": [
+    "retained_ink>=0.20"
+   ]
+  },
+  {
+   "page": 39,
+   "box_idx": 0,
+   "box_id": "box_10568db9c9c14765",
+   "box": [
+    426,
+    518,
+    825,
+    1031
+   ],
+   "confidence": 0.5942,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "shout",
+   "source_read": "I DIDN'T LOSE!!",
+   "translation": "TAO KHÔNG THUA!!",
+   "letters_px": 22316,
+   "retained_ink_px": 11316,
+   "retained_ink_ratio": 0.5071,
+   "mean_abs_diff_box_raw_clean": 11.71,
+   "flags": [
+    "retained_ink>=0.20"
+   ]
+  },
+  {
+   "page": 39,
+   "box_idx": 1,
+   "box_id": "box_a73f7378afcd4775",
+   "box": [
+    20,
+    137,
+    280,
+    396
+   ],
+   "confidence": 0.3945,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "speech",
+   "source_read": "Pfft!",
+   "translation": "Hừ!",
+   "letters_px": 25091,
+   "retained_ink_px": 6010,
+   "retained_ink_ratio": 0.2395,
+   "mean_abs_diff_box_raw_clean": 32.91,
+   "flags": [
+    "retained_ink>=0.20"
+   ]
+  },
+  {
+   "page": 41,
+   "box_idx": 0,
+   "box_id": "box_edfd8011f71b4251",
+   "box": [
+    115,
+    0,
+    567,
+    365
+   ],
+   "confidence": 0.5349,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "speech",
+   "source_read": "L-LET'S EAT FIRST AND TALK LATER!",
+   "translation": "L-ĂN TRƯỚC RỒI NÓI SAU!",
+   "letters_px": 23980,
+   "retained_ink_px": 11359,
+   "retained_ink_ratio": 0.4737,
+   "mean_abs_diff_box_raw_clean": 15.82,
+   "flags": [
+    "retained_ink>=0.20"
+   ]
+  },
+  {
+   "page": 42,
+   "box_idx": 0,
+   "box_id": "box_96d97b4787374c74",
+   "box": [
+    580,
+    933,
+    830,
+    1105
+   ],
+   "confidence": 0.4111,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "sfx",
+   "source_read": "Fwoo...",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "empty_translation_with_source"
+   ]
+  },
+  {
+   "page": 44,
+   "box_idx": 0,
+   "box_id": "box_ca7c275a198d4611",
+   "box": [
+    356,
+    876,
+    883,
+    1262
+   ],
+   "confidence": 0.5326,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "speech",
+   "source_read": "HERE YOU GO, SLIME. THIS ONE'S YOURS.",
+   "translation": "NÀY, SLIME. PHẦN NÀY CỦA MÀY.",
+   "letters_px": 39348,
+   "retained_ink_px": 22749,
+   "retained_ink_ratio": 0.5781,
+   "mean_abs_diff_box_raw_clean": 17.39,
+   "flags": [
+    "retained_ink>=0.20"
+   ]
+  },
+  {
+   "page": 44,
+   "box_idx": 1,
+   "box_id": "box_8897a7fbfeaf415e",
+   "box": [
+    746,
+    1176,
+    899,
+    1265
+   ],
+   "confidence": 0.2659,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "ui",
+   "source_read": "LIVE",
+   "translation": "TRỰC TIẾP",
+   "letters_px": 3396,
+   "retained_ink_px": 3396,
+   "retained_ink_ratio": 1.0,
+   "mean_abs_diff_box_raw_clean": 0.03,
+   "flags": [
+    "retained_ink>=0.20"
+   ]
+  },
+  {
+   "page": 45,
+   "box_idx": 0,
+   "box_id": "box_7061c71ba40c4008",
+   "box": [
+    138,
+    218,
+    215,
+    277
+   ],
+   "confidence": 0.2174,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "sfx",
+   "source_read": "",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "low_proposal_conf<0.25"
+   ]
+  },
+  {
+   "page": 46,
+   "box_idx": 0,
+   "box_id": "box_f27f35523d574480",
+   "box": [
+    221,
+    422,
+    580,
+    574
+   ],
+   "confidence": 0.5158,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "shout",
+   "source_read": "MEAT!",
+   "translation": "THỊT!",
+   "letters_px": 31682,
+   "retained_ink_px": 6681,
+   "retained_ink_ratio": 0.2109,
+   "mean_abs_diff_box_raw_clean": 26.75,
+   "flags": [
+    "retained_ink>=0.20"
+   ]
+  },
+  {
+   "page": 46,
+   "box_idx": 1,
+   "box_id": "box_50f64780c40942eb",
+   "box": [
+    206,
+    1275,
+    588,
+    1486
+   ],
+   "confidence": 0.4919,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "shout",
+   "source_read": "MEAT! SO YUMMY!",
+   "translation": "THỊT! NGON QUÁ!",
+   "letters_px": 38507,
+   "retained_ink_px": 9319,
+   "retained_ink_ratio": 0.242,
+   "mean_abs_diff_box_raw_clean": 21.67,
+   "flags": [
+    "retained_ink>=0.20"
+   ]
+  },
+  {
+   "page": 47,
+   "box_idx": 0,
+   "box_id": "box_241237c1eb5f4418",
+   "box": [
+    740,
+    213,
+    900,
+    278
+   ],
+   "confidence": 0.2977,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "ui",
+   "source_read": "LIVE",
+   "translation": "TRỰC TIẾP",
+   "letters_px": 5368,
+   "retained_ink_px": 1490,
+   "retained_ink_ratio": 0.2776,
+   "mean_abs_diff_box_raw_clean": 22.62,
+   "flags": [
+    "retained_ink>=0.20"
+   ]
+  },
+  {
+   "page": 48,
+   "box_idx": 0,
+   "box_id": "box_ab50ec127eca4873",
+   "box": [
+    122,
+    294,
+    361,
+    542
+   ],
+   "confidence": 0.511,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "sfx",
+   "source_read": "보글 보글",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "empty_translation_with_source"
+   ]
+  },
+  {
+   "page": 48,
+   "box_idx": 1,
+   "box_id": "box_4d4d1aafe7f646c1",
+   "box": [
+    376,
+    829,
+    789,
+    912
+   ],
+   "confidence": 0.4227,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "speech",
+   "source_read": "UGH... I'M OFF TO HUNT.",
+   "translation": "Ư... TAO ĐI SĂN TIẾP.",
+   "letters_px": 9100,
+   "retained_ink_px": 2903,
+   "retained_ink_ratio": 0.319,
+   "mean_abs_diff_box_raw_clean": 38.8,
+   "flags": [
+    "retained_ink>=0.20"
+   ]
+  },
+  {
+   "page": 48,
+   "box_idx": 2,
+   "box_id": "box_58e86f2e2aee47c6",
+   "box": [
+    448,
+    700,
+    893,
+    782
+   ],
+   "confidence": 0.3799,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "speech",
+   "source_read": "WHAT'S WITH THE BREAKFAST MUKBANG?!",
+   "translation": "ĂN SÁNG MUKBANG GÌ MÀ LẠ LẮM?!",
+   "letters_px": 11013,
+   "retained_ink_px": 3157,
+   "retained_ink_ratio": 0.2867,
+   "mean_abs_diff_box_raw_clean": 41.73,
+   "flags": [
+    "retained_ink>=0.20"
+   ]
+  },
+  {
+   "page": 48,
+   "box_idx": 3,
+   "box_id": "box_19cecaea0adb46c7",
+   "box": [
+    150,
+    1384,
+    651,
+    1500
+   ],
+   "confidence": 0.3783,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "speech",
+   "source_read": "",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask"
+   ]
+  },
+  {
+   "page": 48,
+   "box_idx": 4,
+   "box_id": "box_820d40edc7f44019",
+   "box": [
+    747,
+    0,
+    889,
+    23
+   ],
+   "confidence": 0.271,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "ui",
+   "source_read": "LIVE",
+   "translation": "TRỰC TIẾP",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask"
+   ]
+  },
+  {
+   "page": 49,
+   "box_idx": 0,
+   "box_id": "box_85a3d1ee1b204c67",
+   "box": [
+    194,
+    0,
+    622,
+    182
+   ],
+   "confidence": 0.5117,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "speech",
+   "source_read": "THANKS TO THE SLIME, WE WON'T HAVE TO WORRY ABOUT MEAT FOR A WHILE.",
+   "translation": "Nhờ con Slime, tụi tao khỏi lo chuyện thịt trong một thời gian.",
+   "letters_px": 29643,
+   "retained_ink_px": 10092,
+   "retained_ink_ratio": 0.3405,
+   "mean_abs_diff_box_raw_clean": 52.17,
+   "flags": [
+    "retained_ink>=0.20"
+   ]
+  },
+  {
+   "page": 50,
+   "box_idx": 0,
+   "box_id": "box_6a7aa21d0e7440ce",
+   "box": [
+    730,
+    110,
+    889,
+    248
+   ],
+   "confidence": 0.5159,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "speech",
+   "source_read": "HEHE",
+   "translation": "Hehe",
+   "letters_px": 9429,
+   "retained_ink_px": 2833,
+   "retained_ink_ratio": 0.3005,
+   "mean_abs_diff_box_raw_clean": 33.14,
+   "flags": [
+    "retained_ink>=0.20"
+   ]
+  },
+  {
+   "page": 50,
+   "box_idx": 1,
+   "box_id": "box_618499f75c484d17",
+   "box": [
+    102,
+    778,
+    638,
+    1190
+   ],
+   "confidence": 0.5116,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "thought",
+   "source_read": "WHAT DO I DO WITH THAT SLIME...?",
+   "translation": "MÌNH XỬ LÝ CON SLIME NÀY THẾ NÀO...?",
+   "letters_px": 39455,
+   "retained_ink_px": 20591,
+   "retained_ink_ratio": 0.5219,
+   "mean_abs_diff_box_raw_clean": 18.53,
+   "flags": [
+    "retained_ink>=0.20"
+   ]
+  },
+  {
+   "page": 50,
+   "box_idx": 2,
+   "box_id": "box_cea1c2b864bf405b",
+   "box": [
+    432,
+    0,
+    627,
+    135
+   ],
+   "confidence": 0.1719,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "speech",
+   "source_read": "!!!",
+   "translation": "!!!",
+   "letters_px": 2931,
+   "retained_ink_px": 684,
+   "retained_ink_ratio": 0.2334,
+   "mean_abs_diff_box_raw_clean": 15.3,
+   "flags": [
+    "retained_ink>=0.20",
+    "low_proposal_conf<0.25"
+   ]
+  },
+  {
+   "page": 52,
+   "box_idx": 0,
+   "box_id": "box_fc734584813245d7",
+   "box": [
+    198,
+    1,
+    694,
+    187
+   ],
+   "confidence": 0.5382,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "thought",
+   "source_read": "I WAS GOING TO SELL IT ON THE BLACK MARKET AT FIRST,",
+   "translation": "BAN ĐẦU ĐỊNH BÁN TRÊN CHỢ ĐEN,",
+   "letters_px": 35659,
+   "retained_ink_px": 13945,
+   "retained_ink_ratio": 0.3911,
+   "mean_abs_diff_box_raw_clean": 49.62,
+   "flags": [
+    "retained_ink>=0.20"
+   ]
+  },
+  {
+   "page": 53,
+   "box_idx": 0,
+   "box_id": "box_13ed4321e53a47d0",
+   "box": [
+    228,
+    68,
+    690,
+    278
+   ],
+   "confidence": 0.4775,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "thought",
+   "source_read": "BUT WHAT IF I PUT IT TO SOME OTHER USE",
+   "translation": "NHƯNG NẾU DÙNG NÓ CHO MỤC ĐÍCH KHÁC",
+   "letters_px": 34829,
+   "retained_ink_px": 12541,
+   "retained_ink_ratio": 0.3601,
+   "mean_abs_diff_box_raw_clean": 50.11,
+   "flags": [
+    "retained_ink>=0.20"
+   ]
+  },
+  {
+   "page": 54,
+   "box_idx": 0,
+   "box_id": "box_0d14b83f5f7040ab",
+   "box": [
+    212,
+    1139,
+    717,
+    1500
+   ],
+   "confidence": 0.5572,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "thought",
+   "source_read": "SUCH A STRONG SLIME, AND ONE THAT'S NOT THE LEAST BIT WARY OF HUMANS...",
+   "translation": "Con Slime mạnh quá, mà lại chẳng hề cảnh giác với con người...",
+   "letters_px": 78470,
+   "retained_ink_px": 31589,
+   "retained_ink_ratio": 0.4026,
+   "mean_abs_diff_box_raw_clean": 42.27,
+   "flags": [
+    "retained_ink>=0.20"
+   ]
+  },
+  {
+   "page": 54,
+   "box_idx": 1,
+   "box_id": "box_597c7fd8aa314fff",
+   "box": [
+    332,
+    0,
+    593,
+    61
+   ],
+   "confidence": 0.4908,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "thought",
+   "source_read": "INSTEAD?",
+   "translation": "THÌ SAO?",
+   "letters_px": 8261,
+   "retained_ink_px": 2995,
+   "retained_ink_ratio": 0.3625,
+   "mean_abs_diff_box_raw_clean": 72.0,
+   "flags": [
+    "retained_ink>=0.20"
+   ]
+  },
+  {
+   "page": 56,
+   "box_idx": 0,
+   "box_id": "box_10cf4112a0a14edb",
+   "box": [
+    142,
+    1152,
+    785,
+    1500
+   ],
+   "confidence": 0.5606,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "border_protected_display",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "thought",
+   "source_read": "IF I COULD TAME IT PROPERLY",
+   "translation": "Nếu thuần hóa được nó...",
+   "letters_px": 16707,
+   "retained_ink_px": 5418,
+   "retained_ink_ratio": 0.3243,
+   "mean_abs_diff_box_raw_clean": 12.77,
+   "flags": [
+    "retained_ink>=0.20"
+   ]
+  },
+  {
+   "page": 56,
+   "box_idx": 1,
+   "box_id": "box_c829cdada35d4c3b",
+   "box": [
+    0,
+    738,
+    196,
+    774
+   ],
+   "confidence": 0.5304,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "speech",
+   "source_read": "",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask"
+   ]
+  },
+  {
+   "page": 56,
+   "box_idx": 2,
+   "box_id": "box_ad74a650d8ac48e4",
+   "box": [
+    0,
+    0,
+    250,
+    90
+   ],
+   "confidence": 0.1709,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "speech",
+   "source_read": "",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "low_proposal_conf<0.25"
+   ]
+  },
+  {
+   "page": 58,
+   "box_idx": 0,
+   "box_id": "box_978af3f1f04b4375",
+   "box": [
+    214,
+    1331,
+    577,
+    1500
+   ],
+   "confidence": 0.5073,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "shout",
+   "source_read": "LISTEN UP, EVERYONE!!",
+   "translation": "NGHE LẠI ĐÂY, MỌI NGƯỜI!!",
+   "letters_px": 33942,
+   "retained_ink_px": 13098,
+   "retained_ink_ratio": 0.3859,
+   "mean_abs_diff_box_raw_clean": 75.0,
+   "flags": [
+    "retained_ink>=0.20"
+   ]
+  },
+  {
+   "page": 60,
+   "box_idx": 0,
+   "box_id": "box_d0d1c6d945e94530",
+   "box": [
+    136,
+    317,
+    217,
+    412
+   ],
+   "confidence": 0.3408,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "speech",
+   "source_read": "!",
+   "translation": "!",
+   "letters_px": 1527,
+   "retained_ink_px": 232,
+   "retained_ink_ratio": 0.1519,
+   "mean_abs_diff_box_raw_clean": 20.23,
+   "flags": []
+  },
+  {
+   "page": 60,
+   "box_idx": 1,
+   "box_id": "box_7374a58d5c3d41cd",
+   "box": [
+    715,
+    384,
+    808,
+    484
+   ],
+   "confidence": 0.3004,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "speech",
+   "source_read": "!",
+   "translation": "!",
+   "letters_px": 2770,
+   "retained_ink_px": 648,
+   "retained_ink_ratio": 0.2339,
+   "mean_abs_diff_box_raw_clean": 23.94,
+   "flags": [
+    "retained_ink>=0.20"
+   ]
+  },
+  {
+   "page": 60,
+   "box_idx": 2,
+   "box_id": "box_0ab2d10f605c4d85",
+   "box": [
+    209,
+    174,
+    296,
+    271
+   ],
+   "confidence": 0.2641,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "speech",
+   "source_read": "!",
+   "translation": "!",
+   "letters_px": 1421,
+   "retained_ink_px": 266,
+   "retained_ink_ratio": 0.1872,
+   "mean_abs_diff_box_raw_clean": 17.29,
+   "flags": []
+  },
+  {
+   "page": 60,
+   "box_idx": 3,
+   "box_id": "box_2893cb2671b24dd0",
+   "box": [
+    291,
+    432,
+    375,
+    501
+   ],
+   "confidence": 0.1459,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "speech",
+   "source_read": "!",
+   "translation": "!",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "low_proposal_conf<0.25"
+   ]
+  },
+  {
+   "page": 61,
+   "box_idx": 0,
+   "box_id": "box_5878524c8158485e",
+   "box": [
+    86,
+    0,
+    585,
+    389
+   ],
+   "confidence": 0.5497,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "speech",
+   "source_read": "WE'RE GOING GOBLIN HUNTING TODAY.",
+   "translation": "HÔM NAY CHÚNG TA ĐI SĂN GOBLIN.",
+   "letters_px": 38934,
+   "retained_ink_px": 19370,
+   "retained_ink_ratio": 0.4975,
+   "mean_abs_diff_box_raw_clean": 21.85,
+   "flags": [
+    "retained_ink>=0.20"
+   ]
+  },
+  {
+   "page": 65,
+   "box_idx": 0,
+   "box_id": "box_99644b5f9d644e43",
+   "box": [
+    628,
+    0,
+    837,
+    146
+   ],
+   "confidence": 0.1127,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "speech",
+   "source_read": "!",
+   "translation": "!",
+   "letters_px": 1730,
+   "retained_ink_px": 232,
+   "retained_ink_ratio": 0.1341,
+   "mean_abs_diff_box_raw_clean": 12.32,
+   "flags": [
+    "low_proposal_conf<0.25"
+   ]
+  },
+  {
+   "page": 66,
+   "box_idx": 0,
+   "box_id": "box_782b0491a6214748",
+   "box": [
+    149,
+    297,
+    787,
+    916
+   ],
+   "confidence": 0.547,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "border_protected_display",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "speech",
+   "source_read": "KRAAAH!",
+   "translation": "KRAAAH!",
+   "letters_px": 15675,
+   "retained_ink_px": 6869,
+   "retained_ink_ratio": 0.4382,
+   "mean_abs_diff_box_raw_clean": 5.59,
+   "flags": [
+    "retained_ink>=0.20"
+   ]
+  },
+  {
+   "page": 67,
+   "box_idx": 0,
+   "box_id": "box_dfe40451753343b0",
+   "box": [
+    89,
+    70,
+    532,
+    278
+   ],
+   "confidence": 0.312,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "speech",
+   "source_read": "I CAN BARELY",
+   "translation": "Tao chỉ hạ được",
+   "letters_px": 9655,
+   "retained_ink_px": 4330,
+   "retained_ink_ratio": 0.4485,
+   "mean_abs_diff_box_raw_clean": 11.83,
+   "flags": [
+    "retained_ink>=0.20"
+   ]
+  },
+  {
+   "page": 68,
+   "box_idx": 0,
+   "box_id": "box_953b7d4abbcc45ab",
+   "box": [
+    147,
+    0,
+    515,
+    83
+   ],
+   "confidence": 0.5408,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "speech",
+   "source_read": "TAKE DOWN ONE OF THESE THINGS...",
+   "translation": "một con trong số này thôi...",
+   "letters_px": 11582,
+   "retained_ink_px": 4040,
+   "retained_ink_ratio": 0.3488,
+   "mean_abs_diff_box_raw_clean": 51.03,
+   "flags": [
+    "retained_ink>=0.20"
+   ]
+  },
+  {
+   "page": 68,
+   "box_idx": 1,
+   "box_id": "box_5dffb99e36bb490a",
+   "box": [
+    478,
+    264,
+    634,
+    366
+   ],
+   "confidence": 0.3858,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "sfx",
+   "source_read": "Huh?",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "empty_translation_with_source"
+   ]
+  },
+  {
+   "page": 68,
+   "box_idx": 2,
+   "box_id": "box_0e114fc3c8994756",
+   "box": [
+    119,
+    391,
+    324,
+    538
+   ],
+   "confidence": 0.3587,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "speech",
+   "source_read": "Huh?",
+   "translation": "Hả?",
+   "letters_px": 12390,
+   "retained_ink_px": 2148,
+   "retained_ink_ratio": 0.1734,
+   "mean_abs_diff_box_raw_clean": 38.19,
+   "flags": []
+  },
+  {
+   "page": 68,
+   "box_idx": 3,
+   "box_id": "box_bbf084f22d884aef",
+   "box": [
+    18,
+    1161,
+    88,
+    1256
+   ],
+   "confidence": 0.1624,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "speech",
+   "source_read": "",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "low_proposal_conf<0.25"
+   ]
+  },
+  {
+   "page": 70,
+   "box_idx": 0,
+   "box_id": "box_2886f9061c264958",
+   "box": [
+    227,
+    268,
+    900,
+    796
+   ],
+   "confidence": 0.2604,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "sfx",
+   "source_read": "톡톡",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "empty_translation_with_source"
+   ]
+  },
+  {
+   "page": 70,
+   "box_idx": 1,
+   "box_id": "box_f93c17f34a9d461e",
+   "box": [
+    164,
+    1053,
+    334,
+    1277
+   ],
+   "confidence": 0.203,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "skip",
+   "source_read": "",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "low_proposal_conf<0.25"
+   ]
+  },
+  {
+   "page": 71,
+   "box_idx": 0,
+   "box_id": "box_636ae75e33724470",
+   "box": [
+    9,
+    47,
+    266,
+    278
+   ],
+   "confidence": 0.1605,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "skip",
+   "source_read": "",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "low_proposal_conf<0.25"
+   ]
+  },
+  {
+   "page": 72,
+   "box_idx": 0,
+   "box_id": "box_f037a29fbdd040fc",
+   "box": [
+    286,
+    0,
+    677,
+    294
+   ],
+   "confidence": 0.403,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "sfx",
+   "source_read": "찢",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "empty_translation_with_source"
+   ]
+  },
+  {
+   "page": 72,
+   "box_idx": 1,
+   "box_id": "box_a2c9c005ff2a415c",
+   "box": [
+    84,
+    638,
+    403,
+    1015
+   ],
+   "confidence": 0.3406,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "sfx",
+   "source_read": "찢",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "empty_translation_with_source"
+   ]
+  },
+  {
+   "page": 72,
+   "box_idx": 2,
+   "box_id": "box_5128a530e0c544b8",
+   "box": [
+    636,
+    1086,
+    828,
+    1328
+   ],
+   "confidence": 0.3103,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "sfx",
+   "source_read": "찢",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "empty_translation_with_source"
+   ]
+  },
+  {
+   "page": 72,
+   "box_idx": 3,
+   "box_id": "box_a10fa3c61c8943a7",
+   "box": [
+    515,
+    1296,
+    601,
+    1367
+   ],
+   "confidence": 0.2637,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "skip",
+   "source_read": "",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask"
+   ]
+  },
+  {
+   "page": 72,
+   "box_idx": 4,
+   "box_id": "box_fac76abca49640a4",
+   "box": [
+    0,
+    1361,
+    69,
+    1443
+   ],
+   "confidence": 0.17,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "skip",
+   "source_read": "",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "low_proposal_conf<0.25"
+   ]
+  },
+  {
+   "page": 72,
+   "box_idx": 5,
+   "box_id": "box_3f5d02c9f1b14c45",
+   "box": [
+    695,
+    1349,
+    766,
+    1410
+   ],
+   "confidence": 0.1618,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "skip",
+   "source_read": "",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "low_proposal_conf<0.25"
+   ]
+  },
+  {
+   "page": 73,
+   "box_idx": 0,
+   "box_id": "box_a6e4a96ef51c4922",
+   "box": [
+    442,
+    226,
+    471,
+    254
+   ],
+   "confidence": 0.152,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "sfx",
+   "source_read": "쾅",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "empty_translation_with_source",
+    "low_proposal_conf<0.25"
+   ]
+  },
+  {
+   "page": 74,
+   "box_idx": 0,
+   "box_id": "box_2d0a4c77a8f94569",
+   "box": [
+    99,
+    1062,
+    607,
+    1489
+   ],
+   "confidence": 0.5274,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "speech",
+   "source_read": "Y-you're really amazing, Slime!",
+   "translation": "C-cậu thật tuyệt vời, Slime!",
+   "letters_px": 32914,
+   "retained_ink_px": 16693,
+   "retained_ink_ratio": 0.5072,
+   "mean_abs_diff_box_raw_clean": 16.24,
+   "flags": [
+    "retained_ink>=0.20"
+   ]
+  },
+  {
+   "page": 74,
+   "box_idx": 1,
+   "box_id": "box_8b80e24541b14fad",
+   "box": [
+    22,
+    4,
+    365,
+    502
+   ],
+   "confidence": 0.5191,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "sfx",
+   "source_read": "쾅",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "empty_translation_with_source"
+   ]
+  },
+  {
+   "page": 75,
+   "box_idx": 0,
+   "box_id": "box_b92649463c374607",
+   "box": [
+    89,
+    213,
+    339,
+    278
+   ],
+   "confidence": 0.5077,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "shout",
+   "source_read": "AMAZING!",
+   "translation": "TUYỆT VỜI!",
+   "letters_px": 7885,
+   "retained_ink_px": 2770,
+   "retained_ink_ratio": 0.3513,
+   "mean_abs_diff_box_raw_clean": 65.24,
+   "flags": [
+    "retained_ink>=0.20"
+   ]
+  },
+  {
+   "page": 76,
+   "box_idx": 0,
+   "box_id": "box_ff80be7ce4904d0b",
+   "box": [
+    360,
+    970,
+    715,
+    1179
+   ],
+   "confidence": 0.588,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "speech",
+   "source_read": "[QUEEN SQUISH] FINALLY, A HUMAN WHO KNOWS A THING OR TWO!",
+   "translation": "[QUEEN SQUISH] CUỐI CÙNG CŨNG CÓ CON NGƯỜI HIỂU BIẾT!",
+   "letters_px": 35493,
+   "retained_ink_px": 7923,
+   "retained_ink_ratio": 0.2232,
+   "mean_abs_diff_box_raw_clean": 20.58,
+   "flags": [
+    "retained_ink>=0.20"
+   ]
+  },
+  {
+   "page": 76,
+   "box_idx": 1,
+   "box_id": "box_553285706fb44dcb",
+   "box": [
+    2,
+    969,
+    189,
+    1004
+   ],
+   "confidence": 0.4878,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "skip",
+   "source_read": "",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask"
+   ]
+  },
+  {
+   "page": 76,
+   "box_idx": 2,
+   "box_id": "box_50cb11f26cc149f7",
+   "box": [
+    755,
+    884,
+    800,
+    928
+   ],
+   "confidence": 0.1669,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "speech",
+   "source_read": "",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "low_proposal_conf<0.25"
+   ]
+  },
+  {
+   "page": 76,
+   "box_idx": 3,
+   "box_id": "box_a531bbcf70864fe8",
+   "box": [
+    772,
+    996,
+    811,
+    1013
+   ],
+   "confidence": 0.1528,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "speech",
+   "source_read": "",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "low_proposal_conf<0.25"
+   ]
+  },
+  {
+   "page": 78,
+   "box_idx": 0,
+   "box_id": "box_73c54ffbde6d4326",
+   "box": [
+    187,
+    0,
+    759,
+    429
+   ],
+   "confidence": 0.4866,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "shout",
+   "source_read": "HEY, SLIME!!!!",
+   "translation": "NÀY, SLIME!!!!",
+   "letters_px": 30370,
+   "retained_ink_px": 13519,
+   "retained_ink_ratio": 0.4451,
+   "mean_abs_diff_box_raw_clean": 15.29,
+   "flags": [
+    "retained_ink>=0.20"
+   ]
+  },
+  {
+   "page": 78,
+   "box_idx": 1,
+   "box_id": "box_0849bbe3a9414268",
+   "box": [
+    756,
+    377,
+    869,
+    443
+   ],
+   "confidence": 0.3109,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "ui",
+   "source_read": "LIVE",
+   "translation": "TRỰC TIẾP",
+   "letters_px": 4722,
+   "retained_ink_px": 3349,
+   "retained_ink_ratio": 0.7092,
+   "mean_abs_diff_box_raw_clean": 25.33,
+   "flags": [
+    "retained_ink>=0.20"
+   ]
+  },
+  {
+   "page": 79,
+   "box_idx": 0,
+   "box_id": "box_062ca47ddf904fc7",
+   "box": [
+    185,
+    581,
+    587,
+    983
+   ],
+   "confidence": 0.5619,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "shout",
+   "source_read": "GO HELP HAW EIN!!",
+   "translation": "ĐI GIÚP HAW EIN NGAY!!",
+   "letters_px": 19229,
+   "retained_ink_px": 8140,
+   "retained_ink_ratio": 0.4233,
+   "mean_abs_diff_box_raw_clean": 14.66,
+   "flags": [
+    "retained_ink>=0.20"
+   ]
+  },
+  {
+   "page": 80,
+   "box_idx": 0,
+   "box_id": "box_368328845b714cd2",
+   "box": [
+    457,
+    135,
+    632,
+    406
+   ],
+   "confidence": 0.5172,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "sfx",
+   "source_read": "쨍",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "empty_translation_with_source"
+   ]
+  },
+  {
+   "page": 80,
+   "box_idx": 1,
+   "box_id": "box_1164e6a9010a4d10",
+   "box": [
+    251,
+    155,
+    389,
+    261
+   ],
+   "confidence": 0.1195,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "sfx",
+   "source_read": "쨍",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "empty_translation_with_source",
+    "low_proposal_conf<0.25"
+   ]
+  },
+  {
+   "page": 81,
+   "box_idx": 0,
+   "box_id": "box_e6e415e052b04eb1",
+   "box": [
+    513,
+    947,
+    861,
+    1399
+   ],
+   "confidence": 0.6192,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "sfx",
+   "source_read": "쾅",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "empty_translation_with_source"
+   ]
+  },
+  {
+   "page": 81,
+   "box_idx": 1,
+   "box_id": "box_856dc0385e9c40de",
+   "box": [
+    144,
+    13,
+    486,
+    540
+   ],
+   "confidence": 0.5731,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "sfx",
+   "source_read": "쏘",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "empty_translation_with_source"
+   ]
+  },
+  {
+   "page": 81,
+   "box_idx": 2,
+   "box_id": "box_3534c23aa7a346c3",
+   "box": [
+    722,
+    315,
+    891,
+    423
+   ],
+   "confidence": 0.3412,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "ui",
+   "source_read": "LIVE",
+   "translation": "TRỰC TIẾP",
+   "letters_px": 6895,
+   "retained_ink_px": 2504,
+   "retained_ink_ratio": 0.3632,
+   "mean_abs_diff_box_raw_clean": 23.4,
+   "flags": [
+    "retained_ink>=0.20"
+   ]
+  },
+  {
+   "page": 82,
+   "box_idx": 0,
+   "box_id": "box_3e13e28964314557",
+   "box": [
+    138,
+    237,
+    495,
+    630
+   ],
+   "confidence": 0.6265,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "shout",
+   "source_read": "NOW GO HELP SGOL!!",
+   "translation": "BÂY GIỜ ĐI GIÚP SGOL!!",
+   "letters_px": 18528,
+   "retained_ink_px": 7062,
+   "retained_ink_ratio": 0.3812,
+   "mean_abs_diff_box_raw_clean": 17.56,
+   "flags": [
+    "retained_ink>=0.20"
+   ]
+  },
+  {
+   "page": 82,
+   "box_idx": 1,
+   "box_id": "box_fba108ec75bc4bfe",
+   "box": [
+    710,
+    529,
+    875,
+    632
+   ],
+   "confidence": 0.3819,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "ui",
+   "source_read": "LIVE",
+   "translation": "TRỰC TIẾP",
+   "letters_px": 8191,
+   "retained_ink_px": 4786,
+   "retained_ink_ratio": 0.5843,
+   "mean_abs_diff_box_raw_clean": 14.92,
+   "flags": [
+    "retained_ink>=0.20"
+   ]
+  },
+  {
+   "page": 82,
+   "box_idx": 2,
+   "box_id": "box_44bd005cdd6743bd",
+   "box": [
+    373,
+    1457,
+    628,
+    1500
+   ],
+   "confidence": 0.2811,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "sfx",
+   "source_read": "쾅",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "empty_translation_with_source"
+   ]
+  },
+  {
+   "page": 82,
+   "box_idx": 3,
+   "box_id": "box_7382057647dd4bbe",
+   "box": [
+    448,
+    1206,
+    606,
+    1419
+   ],
+   "confidence": 0.2376,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "sfx",
+   "source_read": "쏘잉",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "empty_translation_with_source",
+    "low_proposal_conf<0.25"
+   ]
+  },
+  {
+   "page": 83,
+   "box_idx": 0,
+   "box_id": "box_5e4b91b10c5a4d3c",
+   "box": [
+    387,
+    0,
+    625,
+    51
+   ],
+   "confidence": 0.3438,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "shout",
+   "source_read": "OKAY!!",
+   "translation": "ĐƯỢC RỒI!!",
+   "letters_px": 5569,
+   "retained_ink_px": 4566,
+   "retained_ink_ratio": 0.8199,
+   "mean_abs_diff_box_raw_clean": 17.75,
+   "flags": [
+    "retained_ink>=0.20"
+   ]
+  },
+  {
+   "page": 84,
+   "box_idx": 0,
+   "box_id": "box_fcbc7ea1d8c0419e",
+   "box": [
+    113,
+    707,
+    284,
+    893
+   ],
+   "confidence": 0.5344,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "sfx",
+   "source_read": "뽀잉",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "empty_translation_with_source"
+   ]
+  },
+  {
+   "page": 84,
+   "box_idx": 1,
+   "box_id": "box_0a2562e59ee344e5",
+   "box": [
+    723,
+    607,
+    883,
+    700
+   ],
+   "confidence": 0.3402,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "ui",
+   "source_read": "LIVE",
+   "translation": "TRỰC TIẾP",
+   "letters_px": 8639,
+   "retained_ink_px": 1604,
+   "retained_ink_ratio": 0.1857,
+   "mean_abs_diff_box_raw_clean": 24.24,
+   "flags": []
+  },
+  {
+   "page": 84,
+   "box_idx": 2,
+   "box_id": "box_c6532f6d752d4c28",
+   "box": [
+    591,
+    1280,
+    685,
+    1354
+   ],
+   "confidence": 0.1372,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "sfx",
+   "source_read": "톡",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "empty_translation_with_source",
+    "low_proposal_conf<0.25"
+   ]
+  },
+  {
+   "page": 86,
+   "box_idx": 0,
+   "box_id": "box_a5a4e3d3444044e8",
+   "box": [
+    371,
+    950,
+    762,
+    1383
+   ],
+   "confidence": 0.597,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "shout",
+   "source_read": "HEY, YOU ONLY GET TO TAKE DOWN ONE!!",
+   "translation": "NÀY, MÀY CHỈ ĐƯỢC HẠ MỘT CON THÔI!!",
+   "letters_px": 25696,
+   "retained_ink_px": 13000,
+   "retained_ink_ratio": 0.5059,
+   "mean_abs_diff_box_raw_clean": 15.09,
+   "flags": [
+    "retained_ink>=0.20"
+   ]
+  },
+  {
+   "page": 86,
+   "box_idx": 1,
+   "box_id": "box_7976d3857f2c4fab",
+   "box": [
+    106,
+    635,
+    582,
+    1171
+   ],
+   "confidence": 0.521,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "shout",
+   "source_read": "WHO SAYS I NEED HELP FROM A SLIME?",
+   "translation": "AI BẢO TAO CẦN SLIME GIÚP?",
+   "letters_px": 37441,
+   "retained_ink_px": 18001,
+   "retained_ink_ratio": 0.4808,
+   "mean_abs_diff_box_raw_clean": 16.08,
+   "flags": [
+    "retained_ink>=0.20"
+   ]
+  },
+  {
+   "page": 86,
+   "box_idx": 2,
+   "box_id": "box_c74c42fe1aee4988",
+   "box": [
+    717,
+    1358,
+    887,
+    1500
+   ],
+   "confidence": 0.2492,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "ui",
+   "source_read": "LIVE",
+   "translation": "TRỰC TIẾP",
+   "letters_px": 11180,
+   "retained_ink_px": 1888,
+   "retained_ink_ratio": 0.1689,
+   "mean_abs_diff_box_raw_clean": 20.78,
+   "flags": [
+    "low_proposal_conf<0.25"
+   ]
+  },
+  {
+   "page": 86,
+   "box_idx": 3,
+   "box_id": "box_3d85ca393e5c4efc",
+   "box": [
+    436,
+    1480,
+    491,
+    1500
+   ],
+   "confidence": 0.195,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "sfx",
+   "source_read": "쾅",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "empty_translation_with_source",
+    "low_proposal_conf<0.25"
+   ]
+  },
+  {
+   "page": 86,
+   "box_idx": 4,
+   "box_id": "box_c6be850b9c6a4f93",
+   "box": [
+    208,
+    1472,
+    366,
+    1500
+   ],
+   "confidence": 0.1926,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "sfx",
+   "source_read": "쾅",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "empty_translation_with_source",
+    "low_proposal_conf<0.25"
+   ]
+  },
+  {
+   "page": 87,
+   "box_idx": 0,
+   "box_id": "box_f48494b1646e448e",
+   "box": [
+    425,
+    0,
+    527,
+    106
+   ],
+   "confidence": 0.1422,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "sfx",
+   "source_read": "ㄱ",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "empty_translation_with_source",
+    "low_proposal_conf<0.25"
+   ]
+  },
+  {
+   "page": 87,
+   "box_idx": 1,
+   "box_id": "box_dddae38a6bca4938",
+   "box": [
+    0,
+    0,
+    408,
+    140
+   ],
+   "confidence": 0.1065,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "skip",
+   "source_read": "",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "low_proposal_conf<0.25"
+   ]
+  },
+  {
+   "page": 88,
+   "box_idx": 0,
+   "box_id": "box_bf61675871734bc4",
+   "box": [
+    25,
+    633,
+    562,
+    963
+   ],
+   "confidence": 0.5378,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "speech",
+   "source_read": "ONE?",
+   "translation": "MỘT CON?",
+   "letters_px": 23872,
+   "retained_ink_px": 7196,
+   "retained_ink_ratio": 0.3014,
+   "mean_abs_diff_box_raw_clean": 5.38,
+   "flags": [
+    "retained_ink>=0.20"
+   ]
+  },
+  {
+   "page": 90,
+   "box_idx": 0,
+   "box_id": "box_4ef4fc7cd4664197",
+   "box": [
+    593,
+    833,
+    900,
+    1221
+   ],
+   "confidence": 0.5771,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "sfx",
+   "source_read": "쾅!!",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "empty_translation_with_source"
+   ]
+  },
+  {
+   "page": 90,
+   "box_idx": 1,
+   "box_id": "box_db35f3d012bc4995",
+   "box": [
+    335,
+    274,
+    593,
+    736
+   ],
+   "confidence": 0.4817,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "sfx",
+   "source_read": "쾅",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "empty_translation_with_source"
+   ]
+  },
+  {
+   "page": 90,
+   "box_idx": 2,
+   "box_id": "box_9b3f4154c2274f69",
+   "box": [
+    4,
+    1397,
+    189,
+    1434
+   ],
+   "confidence": 0.467,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "skip",
+   "source_read": "ASURASCANS.COM",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "empty_translation_with_source"
+   ]
+  },
+  {
+   "page": 90,
+   "box_idx": 3,
+   "box_id": "box_4044715d9ca247ba",
+   "box": [
+    261,
+    39,
+    690,
+    204
+   ],
+   "confidence": 0.4652,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "shout",
+   "source_read": "JUST ONE!!",
+   "translation": "CHỈ MỘT CON THÔI!!",
+   "letters_px": 19761,
+   "retained_ink_px": 4912,
+   "retained_ink_ratio": 0.2486,
+   "mean_abs_diff_box_raw_clean": 46.47,
+   "flags": [
+    "retained_ink>=0.20"
+   ]
+  },
+  {
+   "page": 90,
+   "box_idx": 4,
+   "box_id": "box_34509d7742c64e0c",
+   "box": [
+    600,
+    711,
+    732,
+    833
+   ],
+   "confidence": 0.1569,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "sfx",
+   "source_read": "",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "low_proposal_conf<0.25"
+   ]
+  },
+  {
+   "page": 90,
+   "box_idx": 5,
+   "box_id": "box_94b3c189f7494c1b",
+   "box": [
+    0,
+    0,
+    266,
+    153
+   ],
+   "confidence": 0.1053,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "speech",
+   "source_read": "",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "low_proposal_conf<0.25"
+   ]
+  },
+  {
+   "page": 91,
+   "box_idx": 0,
+   "box_id": "box_e0fcd5d4a03a448c",
+   "box": [
+    407,
+    1325,
+    455,
+    1492
+   ],
+   "confidence": 0.1784,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "skip",
+   "source_read": "",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "low_proposal_conf<0.25"
+   ]
+  },
+  {
+   "page": 91,
+   "box_idx": 1,
+   "box_id": "box_02b904c6acc64f87",
+   "box": [
+    164,
+    1383,
+    318,
+    1500
+   ],
+   "confidence": 0.1628,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "speech",
+   "source_read": "",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "low_proposal_conf<0.25"
+   ]
+  },
+  {
+   "page": 91,
+   "box_idx": 2,
+   "box_id": "box_0fc20f75de15467a",
+   "box": [
+    506,
+    1302,
+    617,
+    1461
+   ],
+   "confidence": 0.1071,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "skip",
+   "source_read": "",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "low_proposal_conf<0.25"
+   ]
+  },
+  {
+   "page": 92,
+   "box_idx": 0,
+   "box_id": "box_c9b5563d68b943dc",
+   "box": [
+    195,
+    2,
+    358,
+    88
+   ],
+   "confidence": 0.1927,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "skip",
+   "source_read": "",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "low_proposal_conf<0.25"
+   ]
+  },
+  {
+   "page": 92,
+   "box_idx": 1,
+   "box_id": "box_fc56f7dde6554920",
+   "box": [
+    199,
+    181,
+    235,
+    253
+   ],
+   "confidence": 0.1444,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "skip",
+   "source_read": "",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "low_proposal_conf<0.25"
+   ]
+  },
+  {
+   "page": 92,
+   "box_idx": 2,
+   "box_id": "box_ce285286fb414092",
+   "box": [
+    679,
+    101,
+    780,
+    225
+   ],
+   "confidence": 0.1292,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "skip",
+   "source_read": "",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "low_proposal_conf<0.25"
+   ]
+  },
+  {
+   "page": 92,
+   "box_idx": 3,
+   "box_id": "box_a656e534874b40e9",
+   "box": [
+    85,
+    159,
+    142,
+    228
+   ],
+   "confidence": 0.1039,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "speech",
+   "source_read": "",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "low_proposal_conf<0.25"
+   ]
+  },
+  {
+   "page": 93,
+   "box_idx": 0,
+   "box_id": "box_221af51d87c14118",
+   "box": [
+    385,
+    261,
+    839,
+    542
+   ],
+   "confidence": 0.5222,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "speech",
+   "source_read": "ONE!",
+   "translation": "MỘT CON!",
+   "letters_px": 28449,
+   "retained_ink_px": 5459,
+   "retained_ink_ratio": 0.1919,
+   "mean_abs_diff_box_raw_clean": 11.15,
+   "flags": []
+  },
+  {
+   "page": 93,
+   "box_idx": 1,
+   "box_id": "box_712d397b97b24c00",
+   "box": [
+    158,
+    1101,
+    627,
+    1500
+   ],
+   "confidence": 0.5149,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "shout",
+   "source_read": "SKREEEE!!!",
+   "translation": "KREEEEE!!!",
+   "letters_px": 27516,
+   "retained_ink_px": 11954,
+   "retained_ink_ratio": 0.4344,
+   "mean_abs_diff_box_raw_clean": 18.16,
+   "flags": [
+    "retained_ink>=0.20"
+   ]
+  },
+  {
+   "page": 94,
+   "box_idx": 0,
+   "box_id": "box_92c7eb4a6f954523",
+   "box": [
+    186,
+    0,
+    590,
+    138
+   ],
+   "confidence": 0.1516,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "speech",
+   "source_read": "",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "low_proposal_conf<0.25"
+   ]
+  },
+  {
+   "page": 95,
+   "box_idx": 0,
+   "box_id": "box_e44b556fedd34481",
+   "box": [
+    180,
+    892,
+    517,
+    1023
+   ],
+   "confidence": 0.5756,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "speech",
+   "source_read": "THE GOBLINS ARE RUNNING AWAY!",
+   "translation": "ĐÀN GOBLIN ĐANG CHẠY Ồ Ồ!",
+   "letters_px": 26967,
+   "retained_ink_px": 5570,
+   "retained_ink_ratio": 0.2065,
+   "mean_abs_diff_box_raw_clean": 30.39,
+   "flags": [
+    "retained_ink>=0.20"
+   ]
+  },
+  {
+   "page": 95,
+   "box_idx": 1,
+   "box_id": "box_c048ae491e514916",
+   "box": [
+    154,
+    744,
+    211,
+    840
+   ],
+   "confidence": 0.2147,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "sfx",
+   "source_read": "e",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "empty_translation_with_source",
+    "low_proposal_conf<0.25"
+   ]
+  },
+  {
+   "page": 95,
+   "box_idx": 2,
+   "box_id": "box_0fa3c83bc2174e4a",
+   "box": [
+    81,
+    222,
+    408,
+    732
+   ],
+   "confidence": 0.1446,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "speech",
+   "source_read": "",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "low_proposal_conf<0.25"
+   ]
+  },
+  {
+   "page": 96,
+   "box_idx": 0,
+   "box_id": "box_9a95000ea330415a",
+   "box": [
+    375,
+    242,
+    554,
+    276
+   ],
+   "confidence": 0.261,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "speech",
+   "source_read": "COOL THATIC",
+   "translation": "ĐỈNH QUÁ!",
+   "letters_px": 2281,
+   "retained_ink_px": 1463,
+   "retained_ink_ratio": 0.6414,
+   "mean_abs_diff_box_raw_clean": 28.64,
+   "flags": [
+    "retained_ink>=0.20"
+   ]
+  },
+  {
+   "page": 97,
+   "box_idx": 0,
+   "box_id": "box_35ef2501c3cd4124",
+   "box": [
+    216,
+    0,
+    594,
+    108
+   ],
+   "confidence": 0.483,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "speech",
+   "source_read": "OOD. THAT'S ENOUGH.",
+   "translation": "ĐỦ RỒI.",
+   "letters_px": 13319,
+   "retained_ink_px": 7437,
+   "retained_ink_ratio": 0.5584,
+   "mean_abs_diff_box_raw_clean": 31.47,
+   "flags": [
+    "retained_ink>=0.20"
+   ]
+  },
+  {
+   "page": 97,
+   "box_idx": 1,
+   "box_id": "box_716f88d987714356",
+   "box": [
+    193,
+    839,
+    599,
+    1150
+   ],
+   "confidence": 0.1541,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "sfx",
+   "source_read": "",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "low_proposal_conf<0.25"
+   ]
+  },
+  {
+   "page": 98,
+   "box_idx": 0,
+   "box_id": "box_92b2c666b1454bff",
+   "box": [
+    200,
+    775,
+    368,
+    890
+   ],
+   "confidence": 0.1663,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "skip",
+   "source_read": "",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "low_proposal_conf<0.25"
+   ]
+  },
+  {
+   "page": 101,
+   "box_idx": 0,
+   "box_id": "box_95ecb4e0f4aa4c7a",
+   "box": [
+    81,
+    329,
+    598,
+    763
+   ],
+   "confidence": 0.5279,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "speech",
+   "source_read": "WITH STRENGTH LIKE THIS, WE CAN DEFINITELY PULL IT OFF!",
+   "translation": "VỚI SỨC MẠNH NÀY, CHÚNG TA CHẮC CHẮN SẼ THÀNH CÔNG!",
+   "letters_px": 46439,
+   "retained_ink_px": 24839,
+   "retained_ink_ratio": 0.5349,
+   "mean_abs_diff_box_raw_clean": 20.4,
+   "flags": [
+    "retained_ink>=0.20"
+   ]
+  },
+  {
+   "page": 102,
+   "box_idx": 0,
+   "box_id": "box_4249843805a0438d",
+   "box": [
+    647,
+    217,
+    764,
+    278
+   ],
+   "confidence": 0.424,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "speech",
+   "source_read": "PULL",
+   "translation": "THÀNH CÔNG?",
+   "letters_px": 3150,
+   "retained_ink_px": 1316,
+   "retained_ink_ratio": 0.4178,
+   "mean_abs_diff_box_raw_clean": 54.72,
+   "flags": [
+    "retained_ink>=0.20"
+   ]
+  },
+  {
+   "page": 103,
+   "box_idx": 0,
+   "box_id": "box_4ae2d734a7144bde",
+   "box": [
+    147,
+    728,
+    585,
+    982
+   ],
+   "confidence": 0.5225,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "speech",
+   "source_read": "BE HONEST, YOU GUYS. YOU DON'T REALLY WANT TO BE BANDITS, DO YOU?",
+   "translation": "NÓI THẬT ĐI, MỌI NGƯỜI. MÀY KHÔNG MUỐN LÀM CƯỚP ĐÚNG KHÔNG?",
+   "letters_px": 36941,
+   "retained_ink_px": 13348,
+   "retained_ink_ratio": 0.3613,
+   "mean_abs_diff_box_raw_clean": 44.61,
+   "flags": [
+    "retained_ink>=0.20"
+   ]
+  },
+  {
+   "page": 103,
+   "box_idx": 1,
+   "box_id": "box_f99e04a1484949ba",
+   "box": [
+    581,
+    0,
+    832,
+    56
+   ],
+   "confidence": 0.499,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "speech",
+   "source_read": "WHAT OFF?",
+   "translation": "Ý THỦ LĨNH LÀ GÌ?",
+   "letters_px": 6167,
+   "retained_ink_px": 3508,
+   "retained_ink_ratio": 0.5688,
+   "mean_abs_diff_box_raw_clean": 39.84,
+   "flags": [
+    "retained_ink>=0.20"
+   ]
+  },
+  {
+   "page": 105,
+   "box_idx": 0,
+   "box_id": "box_227a39b5a7424dac",
+   "box": [
+    165,
+    1155,
+    585,
+    1500
+   ],
+   "confidence": 0.574,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "speech",
+   "source_read": "IF THAT'S WHAT YOU WANT TO DO, BOSS, I'M FINE WITH IT.",
+   "translation": "NẾU THỦ LĨNH MUỐN VẬY, TÔI KHÔNG PHẢN ĐỐI.",
+   "letters_px": 27443,
+   "retained_ink_px": 9666,
+   "retained_ink_ratio": 0.3522,
+   "mean_abs_diff_box_raw_clean": 25.74,
+   "flags": [
+    "retained_ink>=0.20"
+   ]
+  },
+  {
+   "page": 107,
+   "box_idx": 0,
+   "box_id": "box_99e339d9d97b49bc",
+   "box": [
+    142,
+    1089,
+    571,
+    1500
+   ],
+   "confidence": 0.5651,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "speech",
+   "source_read": "I-I'M FINE WITH IT TOO, BOSS!",
+   "translation": "T-TÔI CŨNG KHÔNG PHẢN ĐỐI, THỦ LĨNH!",
+   "letters_px": 23304,
+   "retained_ink_px": 9018,
+   "retained_ink_ratio": 0.387,
+   "mean_abs_diff_box_raw_clean": 17.62,
+   "flags": [
+    "retained_ink>=0.20"
+   ]
+  },
+  {
+   "page": 107,
+   "box_idx": 1,
+   "box_id": "box_f1a1ea5827764036",
+   "box": [
+    401,
+    0,
+    846,
+    373
+   ],
+   "confidence": 0.5458,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "speech",
+   "source_read": "COME ON, BOSS. YOU'RE ASKING US THAT NOW?",
+   "translation": "THỦ LĨNH HỎI VẬY LÀ SAO?",
+   "letters_px": 18558,
+   "retained_ink_px": 7851,
+   "retained_ink_ratio": 0.4231,
+   "mean_abs_diff_box_raw_clean": 12.88,
+   "flags": [
+    "retained_ink>=0.20"
+   ]
+  },
+  {
+   "page": 109,
+   "box_idx": 0,
+   "box_id": "box_56891109157d47db",
+   "box": [
+    54,
+    683,
+    684,
+    1187
+   ],
+   "confidence": 0.5061,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "shout",
+   "source_read": "FORGET WHAT I WANT! YOU HATE BEING BANDITS, DON'T YOU?!",
+   "translation": "QUÊN ĐI Ý MUỐN CỦA TAO! MÀY GHÉT LÀM CƯỚP, ĐÚNG KHÔNG?!",
+   "letters_px": 78426,
+   "retained_ink_px": 40158,
+   "retained_ink_ratio": 0.512,
+   "mean_abs_diff_box_raw_clean": 26.56,
+   "flags": [
+    "retained_ink>=0.20"
+   ]
+  },
+  {
+   "page": 109,
+   "box_idx": 1,
+   "box_id": "box_7135fc53124d4321",
+   "box": [
+    0,
+    447,
+    192,
+    482
+   ],
+   "confidence": 0.4977,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "speech",
+   "source_read": "",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask"
+   ]
+  },
+  {
+   "page": 110,
+   "box_idx": 0,
+   "box_id": "box_6b99726fbcab4017",
+   "box": [
+    235,
+    0,
+    396,
+    220
+   ],
+   "confidence": 0.1958,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "speech",
+   "source_read": "",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "low_proposal_conf<0.25"
+   ]
+  },
+  {
+   "page": 111,
+   "box_idx": 0,
+   "box_id": "box_2f017958466c4828",
+   "box": [
+    322,
+    662,
+    852,
+    1091
+   ],
+   "confidence": 0.5669,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "speech",
+   "source_read": "WELL... WHO BECOMES A BANDIT FOR THE FUN OF IT?",
+   "translation": "CHÀ... AI MÀ LẠI LÀM CƯỚP CHO VUI?",
+   "letters_px": 48466,
+   "retained_ink_px": 23615,
+   "retained_ink_ratio": 0.4872,
+   "mean_abs_diff_box_raw_clean": 23.73,
+   "flags": [
+    "retained_ink>=0.20"
+   ]
+  },
+  {
+   "page": 112,
+   "box_idx": 0,
+   "box_id": "box_48355714504e4847",
+   "box": [
+    135,
+    30,
+    758,
+    504
+   ],
+   "confidence": 0.5196,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "speech",
+   "source_read": "WE WOULDN'T BE DOING THIS IF IT WEREN'T FOR THAT PERVY NOBLE WHOSE FACE YOU BASHED IN.",
+   "translation": "NẾU KHÔNG CÓ KẺ QUÝ TỘC DÂM DŨNG MÀ THỦ LĨNH ĐÃ ĐÁNH TÊ NGƯỠNG, CHÚNG TÔI ĐÃ KHÔNG ĐI ĐƯỜNG NÀY.",
+   "letters_px": 65504,
+   "retained_ink_px": 34405,
+   "retained_ink_ratio": 0.5252,
+   "mean_abs_diff_box_raw_clean": 22.0,
+   "flags": [
+    "retained_ink>=0.20"
+   ]
+  },
+  {
+   "page": 112,
+   "box_idx": 1,
+   "box_id": "box_50dd5dbf24774e0b",
+   "box": [
+    760,
+    771,
+    798,
+    833
+   ],
+   "confidence": 0.161,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "skip",
+   "source_read": "",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "low_proposal_conf<0.25"
+   ]
+  },
+  {
+   "page": 114,
+   "box_idx": 0,
+   "box_id": "box_29344e98b2b24671",
+   "box": [
+    99,
+    590,
+    550,
+    1098
+   ],
+   "confidence": 0.5703,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "shout",
+   "source_read": "ALL RIGHT... THEN LET'S GO ADVENTURING!!",
+   "translation": "ĐƯỢC RỒI... THÌ CHÚNG TA ĐI PHIÊU LƯU!!",
+   "letters_px": 36269,
+   "retained_ink_px": 18619,
+   "retained_ink_ratio": 0.5134,
+   "mean_abs_diff_box_raw_clean": 15.87,
+   "flags": [
+    "retained_ink>=0.20"
+   ]
+  },
+  {
+   "page": 114,
+   "box_idx": 1,
+   "box_id": "box_3b87758d342f4486",
+   "box": [
+    251,
+    0,
+    737,
+    286
+   ],
+   "confidence": 0.5418,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "speech",
+   "source_read": "I FELT BAD EVERY TIME WE SHOOK PEOPLE DOWN FOR THOSE SO-CALLED TOLLS...",
+   "translation": "MỖI LẦN CƯỠNG BẠC \"PHÍ ĐƯỜNG\", TÔI ĐỀU CẢM THẤY XẤU HỔ...",
+   "letters_px": 31072,
+   "retained_ink_px": 11848,
+   "retained_ink_ratio": 0.3813,
+   "mean_abs_diff_box_raw_clean": 28.21,
+   "flags": [
+    "retained_ink>=0.20"
+   ]
+  },
+  {
+   "page": 115,
+   "box_idx": 0,
+   "box_id": "box_61aa1730e9084a4c",
+   "box": [
+    571,
+    136,
+    882,
+    276
+   ],
+   "confidence": 0.5341,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "sfx",
+   "source_read": "딱!",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "empty_translation_with_source"
+   ]
+  },
+  {
+   "page": 116,
+   "box_idx": 0,
+   "box_id": "box_1550810f010745a3",
+   "box": [
+    264,
+    1200,
+    630,
+    1428
+   ],
+   "confidence": 0.4979,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "closed_flat_island",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "shout",
+   "source_read": "AND TAKE THIS SLIME WITH US!",
+   "translation": "VÀ MANG CON SLIME NÀY THEO!",
+   "letters_px": 24577,
+   "retained_ink_px": 0,
+   "retained_ink_ratio": 0.0,
+   "mean_abs_diff_box_raw_clean": 64.54,
+   "flags": []
+  },
+  {
+   "page": 116,
+   "box_idx": 1,
+   "box_id": "box_6cc1ae70279943f6",
+   "box": [
+    625,
+    0,
+    864,
+    82
+   ],
+   "confidence": 0.2306,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "sfx",
+   "source_read": "딱!",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "empty_translation_with_source",
+    "low_proposal_conf<0.25"
+   ]
+  },
+  {
+   "page": 117,
+   "box_idx": 0,
+   "box_id": "box_eb3faf4969754380",
+   "box": [
+    516,
+    750,
+    861,
+    1138
+   ],
+   "confidence": 0.5385,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "shout",
+   "source_read": "WHAAAT?!</",
+   "translation": "GÌ?!",
+   "letters_px": 14253,
+   "retained_ink_px": 5127,
+   "retained_ink_ratio": 0.3597,
+   "mean_abs_diff_box_raw_clean": 14.99,
+   "flags": [
+    "retained_ink>=0.20"
+   ]
+  },
+  {
+   "page": 117,
+   "box_idx": 1,
+   "box_id": "box_267aa02fd6b045fb",
+   "box": [
+    701,
+    18,
+    874,
+    121
+   ],
+   "confidence": 0.2487,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "ui",
+   "source_read": "LIVE",
+   "translation": "TRỰC TIẾP",
+   "letters_px": 8500,
+   "retained_ink_px": 5356,
+   "retained_ink_ratio": 0.6301,
+   "mean_abs_diff_box_raw_clean": 14.76,
+   "flags": [
+    "retained_ink>=0.20",
+    "low_proposal_conf<0.25"
+   ]
+  },
+  {
+   "page": 117,
+   "box_idx": 2,
+   "box_id": "box_d0e5b57f7131437a",
+   "box": [
+    491,
+    230,
+    659,
+    443
+   ],
+   "confidence": 0.2427,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "speech",
+   "source_read": "!!!",
+   "translation": "!!!",
+   "letters_px": 6816,
+   "retained_ink_px": 1232,
+   "retained_ink_ratio": 0.1808,
+   "mean_abs_diff_box_raw_clean": 19.79,
+   "flags": [
+    "low_proposal_conf<0.25"
+   ]
+  },
+  {
+   "page": 117,
+   "box_idx": 3,
+   "box_id": "box_dfda128ff8aa4f57",
+   "box": [
+    211,
+    0,
+    711,
+    158
+   ],
+   "confidence": 0.1027,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "speech",
+   "source_read": "",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "low_proposal_conf<0.25"
+   ]
+  },
+  {
+   "page": 118,
+   "box_idx": 0,
+   "box_id": "box_38d7460b17a948ed",
+   "box": [
+    230,
+    222,
+    786,
+    686
+   ],
+   "confidence": 0.5541,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "speech",
+   "source_read": "SHOULDN'T WE BE LAYING LOW AND LIVING AS BANDITS?",
+   "translation": "CHƯA NÊN NẰM IM LÀM CƯỚP SAO?",
+   "letters_px": 49251,
+   "retained_ink_px": 25520,
+   "retained_ink_ratio": 0.5182,
+   "mean_abs_diff_box_raw_clean": 23.87,
+   "flags": [
+    "retained_ink>=0.20"
+   ]
+  },
+  {
+   "page": 118,
+   "box_idx": 1,
+   "box_id": "box_09861e51aebc4a3e",
+   "box": [
+    16,
+    23,
+    561,
+    471
+   ],
+   "confidence": 0.531,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "speech",
+   "source_read": "B-BUT AS LONG AS WE'RE WANTED...",
+   "translation": "N-NHƯNG CHÚNG TÔI ĐANG BỊ TRUY NÃ...",
+   "letters_px": 46402,
+   "retained_ink_px": 22721,
+   "retained_ink_ratio": 0.4897,
+   "mean_abs_diff_box_raw_clean": 21.18,
+   "flags": [
+    "retained_ink>=0.20"
+   ]
+  },
+  {
+   "page": 120,
+   "box_idx": 0,
+   "box_id": "box_874beed168db4955",
+   "box": [
+    363,
+    179,
+    730,
+    399
+   ],
+   "confidence": 0.5654,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "shout",
+   "source_read": "NEVER MIND THAT! HOW DO YOU GO ADVENTURING WITH A SLIME?!",
+   "translation": "QUÊN ĐI! LẤY SLIME ĐI PHIÊU LƯU THẾ NÀO?!",
+   "letters_px": 38260,
+   "retained_ink_px": 15167,
+   "retained_ink_ratio": 0.3964,
+   "mean_abs_diff_box_raw_clean": 58.67,
+   "flags": [
+    "retained_ink>=0.20"
+   ]
+  },
+  {
+   "page": 120,
+   "box_idx": 1,
+   "box_id": "box_ebe3bdd1e3bf487f",
+   "box": [
+    105,
+    1412,
+    542,
+    1500
+   ],
+   "confidence": 0.1105,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "speech",
+   "source_read": "",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "low_proposal_conf<0.25"
+   ]
+  },
+  {
+   "page": 121,
+   "box_idx": 0,
+   "box_id": "box_5ce8b1b2c3aa4045",
+   "box": [
+    139,
+    3,
+    546,
+    200
+   ],
+   "confidence": 0.5069,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "speech",
+   "source_read": "YOU ALL SAW IT IN TODAY'S FIGHT, DIDN'T YOU?",
+   "translation": "MỌI NGƯỜI ĐÃ THẤY TRẬN ĐẤU HÔM NAY RỒI ĐÚNG KHÔNG?",
+   "letters_px": 27631,
+   "retained_ink_px": 10022,
+   "retained_ink_ratio": 0.3627,
+   "mean_abs_diff_box_raw_clean": 46.92,
+   "flags": [
+    "retained_ink>=0.20"
+   ]
+  },
+  {
+   "page": 122,
+   "box_idx": 0,
+   "box_id": "box_d26220b8e728482d",
+   "box": [
+    342,
+    1353,
+    769,
+    1500
+   ],
+   "confidence": 0.4047,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "speech",
+   "source_read": "JUST HOW",
+   "translation": "CON SLIME NHỎ BÉ",
+   "letters_px": 1512,
+   "retained_ink_px": 1237,
+   "retained_ink_ratio": 0.8181,
+   "mean_abs_diff_box_raw_clean": 0.89,
+   "flags": [
+    "retained_ink>=0.20"
+   ]
+  },
+  {
+   "page": 122,
+   "box_idx": 1,
+   "box_id": "box_5cc7bb8b53a94481",
+   "box": [
+    261,
+    819,
+    329,
+    898
+   ],
+   "confidence": 0.2978,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "speech",
+   "source_read": "",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask"
+   ]
+  },
+  {
+   "page": 122,
+   "box_idx": 2,
+   "box_id": "box_bacf1b6f0f5a4b60",
+   "box": [
+    256,
+    0,
+    336,
+    132
+   ],
+   "confidence": 0.1242,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "speech",
+   "source_read": "",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "low_proposal_conf<0.25"
+   ]
+  },
+  {
+   "page": 123,
+   "box_idx": 0,
+   "box_id": "box_b8dc2b6c254440f9",
+   "box": [
+    379,
+    0,
+    724,
+    110
+   ],
+   "confidence": 0.5519,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "speech",
+   "source_read": "STRONG THIS LITTLE SLIME IS!",
+   "translation": "MÀ MẠNH ĐẾN THẾ NÀO!",
+   "letters_px": 11993,
+   "retained_ink_px": 4884,
+   "retained_ink_ratio": 0.4072,
+   "mean_abs_diff_box_raw_clean": 37.54,
+   "flags": [
+    "retained_ink>=0.20"
+   ]
+  },
+  {
+   "page": 124,
+   "box_idx": 0,
+   "box_id": "box_35579e8dc0354bbc",
+   "box": [
+    72,
+    630,
+    594,
+    882
+   ],
+   "confidence": 0.5247,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "thought",
+   "source_read": "I WAS HOPING WE COULD GET BY SOMEHOW UNTIL THEY CALLED OFF THE SEARCH FOR ME...",
+   "translation": "TAO VẪN NGHĨ SẼ GIAN NAN CHỜ ĐẾN KHI HỌ BỎ TRUY NÃ...",
+   "letters_px": 56771,
+   "retained_ink_px": 23988,
+   "retained_ink_ratio": 0.4225,
+   "mean_abs_diff_box_raw_clean": 52.78,
+   "flags": [
+    "retained_ink>=0.20"
+   ]
+  },
+  {
+   "page": 124,
+   "box_idx": 1,
+   "box_id": "box_cec18fb778ff42b0",
+   "box": [
+    277,
+    1254,
+    548,
+    1476
+   ],
+   "confidence": 0.2794,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "speech",
+   "source_read": "",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask"
+   ]
+  },
+  {
+   "page": 124,
+   "box_idx": 2,
+   "box_id": "box_890345150be24ae7",
+   "box": [
+    126,
+    1026,
+    642,
+    1301
+   ],
+   "confidence": 0.1702,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "speech",
+   "source_read": "",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "low_proposal_conf<0.25"
+   ]
+  },
+  {
+   "page": 126,
+   "box_idx": 0,
+   "box_id": "box_3e68b0370db94f70",
+   "box": [
+    334,
+    690,
+    888,
+    1122
+   ],
+   "confidence": 0.5808,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "speech",
+   "source_read": "AND ONCE WORD GETS AROUND, WE WON'T BE ABLE TO FIND WORK AS MERCENARIES EITHER!",
+   "translation": "KHI TIN LAN RỘNG, CHÚNG TÔI CŨNG KHÔNG TÌM ĐƯỢC VIỆC LÍNH Mướn NỮA!",
+   "letters_px": 46643,
+   "retained_ink_px": 24786,
+   "retained_ink_ratio": 0.5314,
+   "mean_abs_diff_box_raw_clean": 22.74,
+   "flags": [
+    "retained_ink>=0.20"
+   ]
+  },
+  {
+   "page": 126,
+   "box_idx": 1,
+   "box_id": "box_1d77792b36684dbe",
+   "box": [
+    64,
+    547,
+    488,
+    806
+   ],
+   "confidence": 0.5136,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "speech",
+   "source_read": "BUT KNOWING THAT PERVERT, THERE'S NO TELLING WHEN THAT'LL BE!",
+   "translation": "NHƯNG VỚI KẺ DÂM DŨNG ĐÓ, KHÔNG BIẾT KHI NÀO MỚI DỪNG!",
+   "letters_px": 39664,
+   "retained_ink_px": 15262,
+   "retained_ink_ratio": 0.3848,
+   "mean_abs_diff_box_raw_clean": 47.37,
+   "flags": [
+    "retained_ink>=0.20"
+   ]
+  },
+  {
+   "page": 126,
+   "box_idx": 2,
+   "box_id": "box_e073d0c7c7c942d5",
+   "box": [
+    276,
+    175,
+    869,
+    538
+   ],
+   "confidence": 0.4938,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "speech",
+   "source_read": "",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask"
+   ]
+  },
+  {
+   "page": 127,
+   "box_idx": 0,
+   "box_id": "box_018397b8df2b44b6",
+   "box": [
+    166,
+    168,
+    538,
+    278
+   ],
+   "confidence": 0.4063,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "shout",
+   "source_read": "SO WE'RE GOING FAR",
+   "translation": "VẬY CHÚNG TA ĐI XA",
+   "letters_px": 18219,
+   "retained_ink_px": 7185,
+   "retained_ink_ratio": 0.3944,
+   "mean_abs_diff_box_raw_clean": 59.55,
+   "flags": [
+    "retained_ink>=0.20"
+   ]
+  },
+  {
+   "page": 128,
+   "box_idx": 0,
+   "box_id": "box_cafb1addcf56468b",
+   "box": [
+    405,
+    1339,
+    794,
+    1500
+   ],
+   "confidence": 0.5562,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "shout",
+   "source_read": "FAR ENOUGH TO GET BEYOND THAT BASTARD'S",
+   "translation": "XA ĐỦ ĐỂ VƯỢT QUA TẦM TAY KẺ ĐỒN ĐÓ",
+   "letters_px": 32854,
+   "retained_ink_px": 11974,
+   "retained_ink_ratio": 0.3645,
+   "mean_abs_diff_box_raw_clean": 70.74,
+   "flags": [
+    "retained_ink>=0.20"
+   ]
+  },
+  {
+   "page": 128,
+   "box_idx": 1,
+   "box_id": "box_5206c624fa3e489a",
+   "box": [
+    60,
+    473,
+    293,
+    690
+   ],
+   "confidence": 0.4326,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "speech",
+   "source_read": "?",
+   "translation": "?",
+   "letters_px": 2339,
+   "retained_ink_px": 251,
+   "retained_ink_ratio": 0.1073,
+   "mean_abs_diff_box_raw_clean": 5.67,
+   "flags": []
+  },
+  {
+   "page": 128,
+   "box_idx": 2,
+   "box_id": "box_cd4d7fda6a994fce",
+   "box": [
+    668,
+    519,
+    894,
+    736
+   ],
+   "confidence": 0.4213,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "speech",
+   "source_read": "?",
+   "translation": "?",
+   "letters_px": 1601,
+   "retained_ink_px": 62,
+   "retained_ink_ratio": 0.0387,
+   "mean_abs_diff_box_raw_clean": 4.65,
+   "flags": []
+  },
+  {
+   "page": 128,
+   "box_idx": 3,
+   "box_id": "box_c221807409f240d9",
+   "box": [
+    156,
+    0,
+    555,
+    121
+   ],
+   "confidence": 0.4135,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "shout",
+   "source_read": "AWAY!!",
+   "translation": "ĐI!!",
+   "letters_px": 17192,
+   "retained_ink_px": 5388,
+   "retained_ink_ratio": 0.3134,
+   "mean_abs_diff_box_raw_clean": 54.16,
+   "flags": [
+    "retained_ink>=0.20"
+   ]
+  },
+  {
+   "page": 128,
+   "box_idx": 4,
+   "box_id": "box_cd8edac7ecd94b95",
+   "box": [
+    261,
+    986,
+    376,
+    1049
+   ],
+   "confidence": 0.1183,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "skip",
+   "source_read": "",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "low_proposal_conf<0.25"
+   ]
+  },
+  {
+   "page": 129,
+   "box_idx": 0,
+   "box_id": "box_c20c27ff78664758",
+   "box": [
+    352,
+    0,
+    891,
+    207
+   ],
+   "confidence": 0.4837,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "shout",
+   "source_read": "REACH!!!",
+   "translation": "!!!",
+   "letters_px": 9201,
+   "retained_ink_px": 4000,
+   "retained_ink_ratio": 0.4347,
+   "mean_abs_diff_box_raw_clean": 9.75,
+   "flags": [
+    "retained_ink>=0.20"
+   ]
+  },
+  {
+   "page": 130,
+   "box_idx": 0,
+   "box_id": "box_25d6d246aca34411",
+   "box": [
+    147,
+    799,
+    582,
+    1116
+   ],
+   "confidence": 0.5506,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "speech",
+   "source_read": "MEETING A SLIME THIS STRONG AND THIS FRIENDLY TOWARD HUMANS...",
+   "translation": "GẶP ĐƯỢC CON SLIME MẠNH VÀ HỮU THIỆN VỚI CON NGƯỜI THẾ NÀY...",
+   "letters_px": 52834,
+   "retained_ink_px": 20710,
+   "retained_ink_ratio": 0.392,
+   "mean_abs_diff_box_raw_clean": 50.56,
+   "flags": [
+    "retained_ink>=0.20"
+   ]
+  },
+  {
+   "page": 131,
+   "box_idx": 0,
+   "box_id": "box_24451a75b3934c41",
+   "box": [
+    33,
+    165,
+    73,
+    205
+   ],
+   "confidence": 0.2121,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "speech",
+   "source_read": "",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "low_proposal_conf<0.25"
+   ]
+  },
+  {
+   "page": 131,
+   "box_idx": 1,
+   "box_id": "box_3b57e8b98a464457",
+   "box": [
+    236,
+    104,
+    279,
+    139
+   ],
+   "confidence": 0.1655,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "skip",
+   "source_read": "",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "low_proposal_conf<0.25"
+   ]
+  },
+  {
+   "page": 131,
+   "box_idx": 2,
+   "box_id": "box_a9d88d230e9f43be",
+   "box": [
+    307,
+    5,
+    348,
+    39
+   ],
+   "confidence": 0.1217,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "skip",
+   "source_read": "",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "low_proposal_conf<0.25"
+   ]
+  },
+  {
+   "page": 132,
+   "box_idx": 0,
+   "box_id": "box_6862484da95e4888",
+   "box": [
+    367,
+    444,
+    857,
+    843
+   ],
+   "confidence": 0.5763,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "speech",
+   "source_read": "I'D CONSIDER US LUCKY!",
+   "translation": "TÔI NGHĨ CHÚNG TA MAY MẮN QUÁ!",
+   "letters_px": 25814,
+   "retained_ink_px": 12374,
+   "retained_ink_ratio": 0.4794,
+   "mean_abs_diff_box_raw_clean": 14.9,
+   "flags": [
+    "retained_ink>=0.20"
+   ]
+  },
+  {
+   "page": 132,
+   "box_idx": 1,
+   "box_id": "box_dc8a33e2b3784162",
+   "box": [
+    546,
+    373,
+    615,
+    424
+   ],
+   "confidence": 0.2179,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "speech",
+   "source_read": "",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "low_proposal_conf<0.25"
+   ]
+  },
+  {
+   "page": 133,
+   "box_idx": 0,
+   "box_id": "box_54d68986063a4961",
+   "box": [
+    232,
+    0,
+    677,
+    247
+   ],
+   "confidence": 0.456,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "speech",
+   "source_read": "WHEN A CHANCE LIKE THIS COMES ALONG, YOU GRAB IT!",
+   "translation": "KHI CƠ HỘI THẾ NÀY ĐẾN, PHẢI BẮT CHẶT LẠI!",
+   "letters_px": 40242,
+   "retained_ink_px": 15827,
+   "retained_ink_ratio": 0.3933,
+   "mean_abs_diff_box_raw_clean": 47.8,
+   "flags": [
+    "retained_ink>=0.20"
+   ]
+  },
+  {
+   "page": 134,
+   "box_idx": 0,
+   "box_id": "box_3ecf696c45a5427b",
+   "box": [
+    0,
+    967,
+    189,
+    1002
+   ],
+   "confidence": 0.5302,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "skip",
+   "source_read": "",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask"
+   ]
+  },
+  {
+   "page": 134,
+   "box_idx": 1,
+   "box_id": "box_a1a33b20d5ff45c8",
+   "box": [
+    370,
+    17,
+    456,
+    154
+   ],
+   "confidence": 0.1085,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "skip",
+   "source_read": "",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "low_proposal_conf<0.25"
+   ]
+  },
+  {
+   "page": 136,
+   "box_idx": 0,
+   "box_id": "box_9afbf606aa674414",
+   "box": [
+    203,
+    58,
+    707,
+    361
+   ],
+   "confidence": 0.5133,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "shout",
+   "source_read": "HEY, SLIME! YOU WANT TO GO ADVENTURING WITH US TOO, RIGHT?!",
+   "translation": "NÀY, SLIME! MÀY CŨNG MUỐN ĐI PHIÊU LƯU CÙNG CHÚNG TAO, ĐÚNG KHÔNG?!",
+   "letters_px": 76790,
+   "retained_ink_px": 38418,
+   "retained_ink_ratio": 0.5003,
+   "mean_abs_diff_box_raw_clean": 53.71,
+   "flags": [
+    "retained_ink>=0.20"
+   ]
+  },
+  {
+   "page": 138,
+   "box_idx": 0,
+   "box_id": "box_bc5dd0addabb45ae",
+   "box": [
+    137,
+    75,
+    605,
+    276
+   ],
+   "confidence": 0.5917,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "speech",
+   "source_read": "ADVENTURES! I READ ABOUT THOSE IN BOOKS!!",
+   "translation": "PHIÊU LƯU! TÔI ĐÃ ĐỌC VỀ CHÚNG TRONG SÁCH!!",
+   "letters_px": 46069,
+   "retained_ink_px": 10286,
+   "retained_ink_ratio": 0.2233,
+   "mean_abs_diff_box_raw_clean": 23.33,
+   "flags": [
+    "retained_ink>=0.20"
+   ]
+  },
+  {
+   "page": 138,
+   "box_idx": 1,
+   "box_id": "box_1a2e76c54bd74fab",
+   "box": [
+    426,
+    1429,
+    830,
+    1500
+   ],
+   "confidence": 0.4834,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "speech",
+   "source_read": "HEROES GO ON",
+   "translation": "CÁC ANH HÙNG ĐI",
+   "letters_px": 14926,
+   "retained_ink_px": 1567,
+   "retained_ink_ratio": 0.105,
+   "mean_abs_diff_box_raw_clean": 29.92,
+   "flags": []
+  },
+  {
+   "page": 139,
+   "box_idx": 0,
+   "box_id": "box_61a50efb36ab42f0",
+   "box": [
+    419,
+    0,
+    825,
+    99
+   ],
+   "confidence": 0.5236,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "speech",
+   "source_read": "ADVENTURES!!",
+   "translation": "PHIÊU LƯU!!",
+   "letters_px": 20613,
+   "retained_ink_px": 3103,
+   "retained_ink_ratio": 0.1505,
+   "mean_abs_diff_box_raw_clean": 26.31,
+   "flags": []
+  },
+  {
+   "page": 140,
+   "box_idx": 0,
+   "box_id": "box_8cf1751ad46c4a0b",
+   "box": [
+    179,
+    418,
+    545,
+    594
+   ],
+   "confidence": 0.5074,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "closed_flat_island",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "shout",
+   "source_read": "ME ON AN ADVENTURE!!!",
+   "translation": "TÔI ĐI PHIÊU LƯU!!!",
+   "letters_px": 17722,
+   "retained_ink_px": 0,
+   "retained_ink_ratio": 0.0,
+   "mean_abs_diff_box_raw_clean": 51.04,
+   "flags": []
+  },
+  {
+   "page": 140,
+   "box_idx": 1,
+   "box_id": "box_d3ff97e9dac746ae",
+   "box": [
+    823,
+    1087,
+    862,
+    1130
+   ],
+   "confidence": 0.2183,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "skip",
+   "source_read": "",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "low_proposal_conf<0.25"
+   ]
+  },
+  {
+   "page": 140,
+   "box_idx": 2,
+   "box_id": "box_aae71267d8014b39",
+   "box": [
+    825,
+    1160,
+    874,
+    1203
+   ],
+   "confidence": 0.1153,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "speech",
+   "source_read": "",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "low_proposal_conf<0.25"
+   ]
+  },
+  {
+   "page": 141,
+   "box_idx": 0,
+   "box_id": "box_fa65bec688e54d8c",
+   "box": [
+    567,
+    4,
+    653,
+    149
+   ],
+   "confidence": 0.2089,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "speech",
+   "source_read": "",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "low_proposal_conf<0.25"
+   ]
+  },
+  {
+   "page": 141,
+   "box_idx": 1,
+   "box_id": "box_0ba2327566124346",
+   "box": [
+    0,
+    0,
+    24,
+    108
+   ],
+   "confidence": 0.1056,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "speech",
+   "source_read": "",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "low_proposal_conf<0.25"
+   ]
+  },
+  {
+   "page": 143,
+   "box_idx": 0,
+   "box_id": "box_779f98d6ec954101",
+   "box": [
+    126,
+    2,
+    484,
+    278
+   ],
+   "confidence": 0.1268,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "sfx",
+   "source_read": "",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "low_proposal_conf<0.25"
+   ]
+  },
+  {
+   "page": 144,
+   "box_idx": 0,
+   "box_id": "box_0d66a6eaa5e44126",
+   "box": [
+    373,
+    272,
+    822,
+    948
+   ],
+   "confidence": 0.5649,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "sfx",
+   "source_read": "깡",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "empty_translation_with_source"
+   ]
+  },
+  {
+   "page": 144,
+   "box_idx": 1,
+   "box_id": "box_a24c33a9e49a40ae",
+   "box": [
+    225,
+    1407,
+    562,
+    1500
+   ],
+   "confidence": 0.4782,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "speech",
+   "source_read": "HHHHH?",
+   "translation": "HHHHH?",
+   "letters_px": 21597,
+   "retained_ink_px": 20015,
+   "retained_ink_ratio": 0.9267,
+   "mean_abs_diff_box_raw_clean": 11.97,
+   "flags": [
+    "retained_ink>=0.20"
+   ]
+  },
+  {
+   "page": 145,
+   "box_idx": 0,
+   "box_id": "box_9ad8a327bf48497c",
+   "box": [
+    212,
+    0,
+    598,
+    45
+   ],
+   "confidence": 0.2102,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "speech",
+   "source_read": "...",
+   "translation": "...",
+   "letters_px": 9,
+   "retained_ink_px": 2,
+   "retained_ink_ratio": 0.2222,
+   "mean_abs_diff_box_raw_clean": 6.1,
+   "flags": [
+    "retained_ink>=0.20",
+    "low_proposal_conf<0.25"
+   ]
+  },
+  {
+   "page": 147,
+   "box_idx": 0,
+   "box_id": "box_942f37151c6d4fa4",
+   "box": [
+    544,
+    236,
+    594,
+    257
+   ],
+   "confidence": 0.1615,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "closed_flat_island",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "speech",
+   "source_read": "...",
+   "translation": "...",
+   "letters_px": 179,
+   "retained_ink_px": 0,
+   "retained_ink_ratio": 0.0,
+   "mean_abs_diff_box_raw_clean": 31.28,
+   "flags": [
+    "low_proposal_conf<0.25"
+   ]
+  },
+  {
+   "page": 148,
+   "box_idx": 0,
+   "box_id": "box_70db1d9757284476",
+   "box": [
+    441,
+    0,
+    698,
+    86
+   ],
+   "confidence": 0.1781,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "speech",
+   "source_read": "",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "low_proposal_conf<0.25"
+   ]
+  },
+  {
+   "page": 150,
+   "box_idx": 0,
+   "box_id": "box_41b7f3a2f7b9462a",
+   "box": [
+    70,
+    903,
+    450,
+    1249
+   ],
+   "confidence": 0.584,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "speech",
+   "source_read": "UM...",
+   "translation": "Ư...",
+   "letters_px": 8586,
+   "retained_ink_px": 3358,
+   "retained_ink_ratio": 0.3911,
+   "mean_abs_diff_box_raw_clean": 9.27,
+   "flags": [
+    "retained_ink>=0.20"
+   ]
+  },
+  {
+   "page": 150,
+   "box_idx": 1,
+   "box_id": "box_c05641678da640bc",
+   "box": [
+    648,
+    1136,
+    828,
+    1330
+   ],
+   "confidence": 0.4522,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "sfx",
+   "source_read": "핑",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "empty_translation_with_source"
+   ]
+  },
+  {
+   "page": 150,
+   "box_idx": 2,
+   "box_id": "box_330c28b0d22c4f6b",
+   "box": [
+    8,
+    227,
+    200,
+    266
+   ],
+   "confidence": 0.41,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "skip",
+   "source_read": "",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask"
+   ]
+  },
+  {
+   "page": 152,
+   "box_idx": 0,
+   "box_id": "box_d19dee5227e94110",
+   "box": [
+    106,
+    719,
+    528,
+    1042
+   ],
+   "confidence": 0.5032,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "speech",
+   "source_read": "SO, JUST TO BE CLEAR...",
+   "translation": "VẬY, ĐỂ RÕ RÀNG HƠN...",
+   "letters_px": 18555,
+   "retained_ink_px": 8527,
+   "retained_ink_ratio": 0.4596,
+   "mean_abs_diff_box_raw_clean": 15.72,
+   "flags": [
+    "retained_ink>=0.20"
+   ]
+  },
+  {
+   "page": 152,
+   "box_idx": 1,
+   "box_id": "box_b8fc001a85b44bd7",
+   "box": [
+    597,
+    1326,
+    735,
+    1398
+   ],
+   "confidence": 0.1551,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "sfx",
+   "source_read": "",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "low_proposal_conf<0.25"
+   ]
+  },
+  {
+   "page": 152,
+   "box_idx": 2,
+   "box_id": "box_b76c308c181341a0",
+   "box": [
+    31,
+    1028,
+    201,
+    1407
+   ],
+   "confidence": 0.1286,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "sfx",
+   "source_read": "",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "low_proposal_conf<0.25"
+   ]
+  },
+  {
+   "page": 154,
+   "box_idx": 0,
+   "box_id": "box_6aab271665b24658",
+   "box": [
+    369,
+    1140,
+    513,
+    1206
+   ],
+   "confidence": 0.1654,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "speech",
+   "source_read": "",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "low_proposal_conf<0.25"
+   ]
+  },
+  {
+   "page": 157,
+   "box_idx": 0,
+   "box_id": "box_b756dbe2d49f4499",
+   "box": [
+    321,
+    1055,
+    743,
+    1200
+   ],
+   "confidence": 0.5678,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "closed_flat_island",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "ui",
+   "source_read": "SQUISHY'S ADVENTURE STARTS NOOOOW!!!",
+   "translation": "CUỘC PHIÊU LƯU CỦA SQUISHY BẮT ĐẦU NGAY BÂY GIỜ!!!",
+   "letters_px": 18357,
+   "retained_ink_px": 0,
+   "retained_ink_ratio": 0.0,
+   "mean_abs_diff_box_raw_clean": 64.96,
+   "flags": []
+  },
+  {
+   "page": 157,
+   "box_idx": 1,
+   "box_id": "box_e12af1b1b5564955",
+   "box": [
+    94,
+    90,
+    850,
+    706
+   ],
+   "confidence": 0.5507,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "speech",
+   "source_read": "YOU'D LIKE TO REGISTER A SLIME AS AN ADVENTURER?",
+   "translation": "BẠN MUỐN ĐĂNG KÝ MỘT CON SLIME LÀM PHIÊU LƯU?",
+   "letters_px": 70822,
+   "retained_ink_px": 32703,
+   "retained_ink_ratio": 0.4618,
+   "mean_abs_diff_box_raw_clean": 12.44,
+   "flags": [
+    "retained_ink>=0.20"
+   ]
+  },
+  {
+   "page": 157,
+   "box_idx": 2,
+   "box_id": "box_5ea2e8f5aaf8464c",
+   "box": [
+    541,
+    1356,
+    787,
+    1420
+   ],
+   "confidence": 0.5271,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "closed_flat_island",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "ui",
+   "source_read": "LET'S GOOOO!",
+   "translation": "ĐI NÀO!!!",
+   "letters_px": 5312,
+   "retained_ink_px": 0,
+   "retained_ink_ratio": 0.0,
+   "mean_abs_diff_box_raw_clean": 73.9,
+   "flags": []
+  },
+  {
+   "page": 157,
+   "box_idx": 3,
+   "box_id": "box_ec0134b064474085",
+   "box": [
+    126,
+    1077,
+    237,
+    1179
+   ],
+   "confidence": 0.1719,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "speech",
+   "source_read": "",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "low_proposal_conf<0.25"
+   ]
+  },
+  {
+   "page": 158,
+   "box_idx": 0,
+   "box_id": "box_6b6ce34d94634604",
+   "box": [
+    128,
+    254,
+    407,
+    350
+   ],
+   "confidence": 0.5029,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "text_segmenter",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": true,
+   "vision_kind": "speech",
+   "source_read": "An adventurer!!",
+   "translation": "Một phiêu lưu gia!!",
+   "letters_px": 6266,
+   "retained_ink_px": 1958,
+   "retained_ink_ratio": 0.3125,
+   "mean_abs_diff_box_raw_clean": 31.55,
+   "flags": [
+    "retained_ink>=0.20"
+   ]
+  },
+  {
+   "page": 158,
+   "box_idx": 1,
+   "box_id": "box_56b69f0a3b234fdd",
+   "box": [
+    594,
+    29,
+    783,
+    181
+   ],
+   "confidence": 0.3493,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "sfx",
+   "source_read": "",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask"
+   ]
+  },
+  {
+   "page": 158,
+   "box_idx": 2,
+   "box_id": "box_f19226adef2f4837",
+   "box": [
+    786,
+    952,
+    872,
+    978
+   ],
+   "confidence": 0.3282,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "speech",
+   "source_read": "",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask"
+   ]
+  },
+  {
+   "page": 158,
+   "box_idx": 3,
+   "box_id": "box_0295df21053a4d87",
+   "box": [
+    811,
+    739,
+    873,
+    805
+   ],
+   "confidence": 0.3163,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "fragment",
+   "source_read": "오복 일육",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "empty_translation_with_source"
+   ]
+  },
+  {
+   "page": 158,
+   "box_idx": 4,
+   "box_id": "box_457bae66c7d943f2",
+   "box": [
+    815,
+    838,
+    871,
+    871
+   ],
+   "confidence": 0.2741,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "fragment",
+   "source_read": "한기",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "empty_translation_with_source"
+   ]
+  },
+  {
+   "page": 158,
+   "box_idx": 5,
+   "box_id": "box_0ae5dd9cceea4939",
+   "box": [
+    765,
+    128,
+    855,
+    268
+   ],
+   "confidence": 0.2326,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "skip",
+   "source_read": "",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "low_proposal_conf<0.25"
+   ]
+  },
+  {
+   "page": 158,
+   "box_idx": 6,
+   "box_id": "box_9498670395db40e7",
+   "box": [
+    721,
+    835,
+    776,
+    871
+   ],
+   "confidence": 0.1903,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "fragment",
+   "source_read": "PD",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "empty_translation_with_source",
+    "low_proposal_conf<0.25"
+   ]
+  },
+  {
+   "page": 158,
+   "box_idx": 7,
+   "box_id": "box_c9fc6fb22da14960",
+   "box": [
+    716,
+    736,
+    782,
+    773
+   ],
+   "confidence": 0.1872,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "fragment",
+   "source_read": "도움",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "empty_translation_with_source",
+    "low_proposal_conf<0.25"
+   ]
+  },
+  {
+   "page": 159,
+   "box_idx": 0,
+   "box_id": "box_90691b045ae143bb",
+   "box": [
+    81,
+    265,
+    808,
+    423
+   ],
+   "confidence": 0.551,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "skip",
+   "source_read": "CONTINUE READING THE NOVEL AT ASURASCANS.COM/NOVELS",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "empty_translation_with_source"
+   ]
+  },
+  {
+   "page": 159,
+   "box_idx": 1,
+   "box_id": "box_a5ff80a27f0048a7",
+   "box": [
+    103,
+    6,
+    772,
+    225
+   ],
+   "confidence": 0.5074,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "fragment",
+   "source_read": "THIS MANHWA CHAPTER ENDS ON NOVEL CHAPTER 27 - \"A NEW ENCOUNTER (3)\"",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "empty_translation_with_source"
+   ]
+  },
+  {
+   "page": 159,
+   "box_idx": 2,
+   "box_id": "box_d7392e18a89e40c9",
+   "box": [
+    277,
+    598,
+    621,
+    712
+   ],
+   "confidence": 0.4311,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "skip",
+   "source_read": "Read at",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "empty_translation_with_source"
+   ]
+  },
+  {
+   "page": 159,
+   "box_idx": 3,
+   "box_id": "box_2241fdc8d3a44163",
+   "box": [
+    175,
+    828,
+    705,
+    964
+   ],
+   "confidence": 0.3203,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "skip",
+   "source_read": "for the fastest releases",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "empty_translation_with_source"
+   ]
+  },
+  {
+   "page": 159,
+   "box_idx": 4,
+   "box_id": "box_2a1111e9c00746fd",
+   "box": [
+    158,
+    698,
+    651,
+    854
+   ],
+   "confidence": 0.2425,
+   "source_model": "kiuyha-tuned-nextleg.onnx",
+   "mask_source": "kiuyha_fast",
+   "semantic_type": "free_text",
+   "safe_to_inpaint": false,
+   "vision_kind": "skip",
+   "source_read": "ASURASCANS.COM",
+   "translation": "",
+   "letters_px": null,
+   "retained_ink_ratio": null,
+   "flags": [
+    "no_ctd_letters_mask",
+    "empty_translation_with_source",
+    "low_proposal_conf<0.25"
+   ]
+  }
+ ]
+}

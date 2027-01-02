@@ -1,0 +1,6750 @@
+{
+ "job_id": "6451f5913c674796929ae20dc3717466",
+ "status": "completed_with_blockers",
+ "stage": "finish",
+ "stages": [
+  {
+   "key": "download",
+   "label": "Tải chương",
+   "status": "done",
+   "done": 1,
+   "total": 1,
+   "detail": "66 lát",
+   "elapsed_s": 0.6
+  },
+  {
+   "key": "detect",
+   "label": "Dò khung chữ (Kiuyha)",
+   "status": "done",
+   "done": 66,
+   "total": 66,
+   "detail": "Đã giữ lại khung của 66 lát",
+   "elapsed_s": 0.9
+  },
+  {
+   "key": "translate",
+   "label": "Đọc & dịch chương (Reader-First)",
+   "status": "done",
+   "done": 66,
+   "total": 66,
+   "detail": "Hoàn tất Reader-First · 187 vùng đã dịch",
+   "elapsed_s": 402.9
+  },
+  {
+   "key": "clean",
+   "label": "Tách chữ & tẩy nền (CTD + LaMa)",
+   "status": "done",
+   "done": 66,
+   "total": 66,
+   "detail": "",
+   "elapsed_s": 614.1
+  },
+  {
+   "key": "review",
+   "label": "QC nền cục bộ",
+   "status": "done",
+   "done": 66,
+   "total": 66,
+   "detail": "Bỏ qua QC CTD chậm (chỉ xử lý seam)",
+   "elapsed_s": 173.1
+  },
+  {
+   "key": "render",
+   "label": "Kết xuất ảnh",
+   "status": "done",
+   "done": 66,
+   "total": 66,
+   "detail": "Đang render lát 2/66...",
+   "elapsed_s": 313.6
+  },
+  {
+   "key": "finish",
+   "label": "Hoàn tất",
+   "status": "done",
+   "done": 1,
+   "total": 1,
+   "detail": "Xong",
+   "elapsed_s": 131.9
+  }
+ ],
+ "chapter_id": "9bbd076f",
+ "url": "",
+ "provider": "river",
+ "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+ "translate_provider": null,
+ "translate_model": null,
+ "routes": {
+  "roles": {
+   "vision": {
+    "provider": "river",
+    "provider_label": "River",
+    "provider_base": "https://api.river.ai/v1",
+    "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "generation": 0,
+    "fallback": null,
+    "fallback_active": false,
+    "circuit_open": false,
+    "circuit_retry_in_s": 0.0,
+    "failure_class": "transient",
+    "consecutive_transient_failures": 0,
+    "last_status": 200,
+    "last_error": ""
+   },
+   "text": {
+    "provider": "river",
+    "provider_label": "River",
+    "provider_base": "https://api.river.ai/v1",
+    "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "generation": 0,
+    "fallback": null,
+    "fallback_active": false,
+    "circuit_open": false,
+    "circuit_retry_in_s": 0.0,
+    "failure_class": "transient",
+    "consecutive_transient_failures": 0,
+    "last_status": 200,
+    "last_error": ""
+   }
+  },
+  "text_explicit": false,
+  "history": []
+ },
+ "target_lang": "vi",
+ "cost_usd": null,
+ "budget_usd": 0.3,
+ "request_ledger": {
+  "requests": 18,
+  "unknown_cost_requests": 18,
+  "known_cost_usd": 0.0,
+  "reserved_unknown_usd": 0.0,
+  "reserved_estimated_usd": 0.0,
+  "unbounded_unknown_requests": 18,
+  "budget_committed_usd": 0.0,
+  "budget_exceeded": false,
+  "total_cost_usd": null,
+  "prompt_cache": {
+   "prompt_tokens": 75180,
+   "cached_tokens": 12032,
+   "cache_creation_tokens": 0,
+   "hit_pct": 16.0,
+   "calls": 18,
+   "calls_with_hit": 9,
+   "translate": {
+    "calls": 18,
+    "prompt_tokens": 75180,
+    "cached_tokens": 12032,
+    "cache_creation_tokens": 0,
+    "hit_pct": 16.0,
+    "calls_with_hit": 9
+   },
+   "postprocess": {
+    "calls": 0,
+    "prompt_tokens": 0,
+    "cached_tokens": 0,
+    "cache_creation_tokens": 0,
+    "hit_pct": 0.0,
+    "calls_with_hit": 0
+   },
+   "overall": {
+    "calls": 18,
+    "prompt_tokens": 75180,
+    "cached_tokens": 12032,
+    "cache_creation_tokens": 0,
+    "hit_pct": 16.0,
+    "calls_with_hit": 9
+   },
+   "stages": {
+    "translate": {
+     "calls": 18,
+     "prompt_tokens": 75180,
+     "cached_tokens": 12032,
+     "cache_creation_tokens": 0,
+     "hit_pct": 16.0,
+     "calls_with_hit": 9
+    }
+   }
+  },
+  "stages": {
+   "translate": {
+    "requests": 18,
+    "unknown_cost_requests": 18,
+    "known_cost_usd": 0.0,
+    "usage": {
+     "prompt_tokens": 75180,
+     "completion_tokens": 64444,
+     "total_tokens": 139624,
+     "prompt_tokens_details": {
+      "cached_tokens": 12032
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 57959
+     }
+    }
+   }
+  },
+  "routes": {
+   "vision:river:deepseek-ai/DeepSeek-V4.1-Flash-1214": {
+    "route_role": "vision",
+    "provider": "river",
+    "provider_base": "https://api.river.ai/v1",
+    "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "requests": 10,
+    "ok_requests": 10,
+    "known_cost_usd": 0.0,
+    "usage": {
+     "prompt_tokens": 44478,
+     "completion_tokens": 34494,
+     "total_tokens": 78972,
+     "prompt_tokens_details": {
+      "cached_tokens": 6656
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 32234
+     }
+    }
+   },
+   "text:river:deepseek-ai/DeepSeek-V4.1-Flash-1214": {
+    "route_role": "text",
+    "provider": "river",
+    "provider_base": "https://api.river.ai/v1",
+    "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "requests": 8,
+    "ok_requests": 8,
+    "known_cost_usd": 0.0,
+    "usage": {
+     "prompt_tokens": 30702,
+     "completion_tokens": 29950,
+     "total_tokens": 60652,
+     "prompt_tokens_details": {
+      "cached_tokens": 5376
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 25725
+     }
+    }
+   }
+  },
+  "attempts": [
+   {
+    "stage": "translate",
+    "lane": "primary",
+    "route_role": "vision",
+    "route_generation": 0,
+    "provider": "river",
+    "provider_base": "https://api.river.ai/v1",
+    "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "routed_provider": "river",
+    "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "attempt": 1,
+    "status": 200,
+    "elapsed_ms": 19576,
+    "finish_reason": "stop",
+    "usage": {
+     "prompt_tokens": 3766,
+     "completion_tokens": 2138,
+     "total_tokens": 5904,
+     "prompt_tokens_details": {
+      "cached_tokens": 0
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 1843
+     }
+    },
+    "cost_usd": null,
+    "cost_source": "unknown",
+    "billing_state": "unbounded_unknown",
+    "reserved_usd": 0.0,
+    "provider_error_code": null,
+    "provider_request_id": null,
+    "retryable": false,
+    "retry_after_s": null,
+    "request_id": 1
+   },
+   {
+    "stage": "translate",
+    "lane": "primary",
+    "route_role": "vision",
+    "route_generation": 0,
+    "provider": "river",
+    "provider_base": "https://api.river.ai/v1",
+    "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "routed_provider": "river",
+    "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "attempt": 1,
+    "status": 200,
+    "elapsed_ms": 9510,
+    "finish_reason": "stop",
+    "usage": {
+     "prompt_tokens": 4080,
+     "completion_tokens": 1325,
+     "total_tokens": 5405,
+     "prompt_tokens_details": {
+      "cached_tokens": 0
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 1124
+     }
+    },
+    "cost_usd": null,
+    "cost_source": "unknown",
+    "billing_state": "unbounded_unknown",
+    "reserved_usd": 0.0,
+    "provider_error_code": null,
+    "provider_request_id": null,
+    "retryable": false,
+    "retry_after_s": null,
+    "request_id": 2
+   },
+   {
+    "stage": "translate",
+    "lane": "primary",
+    "route_role": "vision",
+    "route_generation": 0,
+    "provider": "river",
+    "provider_base": "https://api.river.ai/v1",
+    "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "routed_provider": "river",
+    "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "attempt": 1,
+    "status": 200,
+    "elapsed_ms": 9877,
+    "finish_reason": "stop",
+    "usage": {
+     "prompt_tokens": 3721,
+     "completion_tokens": 1333,
+     "total_tokens": 5054,
+     "prompt_tokens_details": {
+      "cached_tokens": 768
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 1228
+     }
+    },
+    "cost_usd": null,
+    "cost_source": "unknown",
+    "billing_state": "unbounded_unknown",
+    "reserved_usd": 0.0,
+    "provider_error_code": null,
+    "provider_request_id": null,
+    "retryable": false,
+    "retry_after_s": null,
+    "request_id": 3
+   },
+   {
+    "stage": "translate",
+    "lane": "primary",
+    "route_role": "vision",
+    "route_generation": 0,
+    "provider": "river",
+    "provider_base": "https://api.river.ai/v1",
+    "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "routed_provider": "river",
+    "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "attempt": 1,
+    "status": 200,
+    "elapsed_ms": 13475,
+    "finish_reason": "stop",
+    "usage": {
+     "prompt_tokens": 4497,
+     "completion_tokens": 1676,
+     "total_tokens": 6173,
+     "prompt_tokens_details": {
+      "cached_tokens": 768
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 1182
+     }
+    },
+    "cost_usd": null,
+    "cost_source": "unknown",
+    "billing_state": "unbounded_unknown",
+    "reserved_usd": 0.0,
+    "provider_error_code": null,
+    "provider_request_id": null,
+    "retryable": false,
+    "retry_after_s": null,
+    "request_id": 4
+   },
+   {
+    "stage": "translate",
+    "lane": "primary",
+    "route_role": "vision",
+    "route_generation": 0,
+    "provider": "river",
+    "provider_base": "https://api.river.ai/v1",
+    "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "routed_provider": "river",
+    "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "attempt": 1,
+    "status": 200,
+    "elapsed_ms": 28266,
+    "finish_reason": "stop",
+    "usage": {
+     "prompt_tokens": 4894,
+     "completion_tokens": 5669,
+     "total_tokens": 10563,
+     "prompt_tokens_details": {
+      "cached_tokens": 1280
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 5415
+     }
+    },
+    "cost_usd": null,
+    "cost_source": "unknown",
+    "billing_state": "unbounded_unknown",
+    "reserved_usd": 0.0,
+    "provider_error_code": null,
+    "provider_request_id": null,
+    "retryable": false,
+    "retry_after_s": null,
+    "request_id": 5
+   },
+   {
+    "stage": "translate",
+    "lane": "primary",
+    "route_role": "vision",
+    "route_generation": 0,
+    "provider": "river",
+    "provider_base": "https://api.river.ai/v1",
+    "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "routed_provider": "river",
+    "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "attempt": 1,
+    "status": 200,
+    "elapsed_ms": 10825,
+    "finish_reason": "stop",
+    "usage": {
+     "prompt_tokens": 5167,
+     "completion_tokens": 1221,
+     "total_tokens": 6388,
+     "prompt_tokens_details": {
+      "cached_tokens": 0
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 1036
+     }
+    },
+    "cost_usd": null,
+    "cost_source": "unknown",
+    "billing_state": "unbounded_unknown",
+    "reserved_usd": 0.0,
+    "provider_error_code": null,
+    "provider_request_id": null,
+    "retryable": false,
+    "retry_after_s": null,
+    "request_id": 6
+   },
+   {
+    "stage": "translate",
+    "lane": "primary",
+    "route_role": "vision",
+    "route_generation": 0,
+    "provider": "river",
+    "provider_base": "https://api.river.ai/v1",
+    "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "routed_provider": "river",
+    "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "attempt": 1,
+    "status": 200,
+    "elapsed_ms": 28319,
+    "finish_reason": "stop",
+    "usage": {
+     "prompt_tokens": 4293,
+     "completion_tokens": 4804,
+     "total_tokens": 9097,
+     "prompt_tokens_details": {
+      "cached_tokens": 1280
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 4672
+     }
+    },
+    "cost_usd": null,
+    "cost_source": "unknown",
+    "billing_state": "unbounded_unknown",
+    "reserved_usd": 0.0,
+    "provider_error_code": null,
+    "provider_request_id": null,
+    "retryable": false,
+    "retry_after_s": null,
+    "request_id": 7
+   },
+   {
+    "stage": "translate",
+    "lane": "primary",
+    "route_role": "vision",
+    "route_generation": 0,
+    "provider": "river",
+    "provider_base": "https://api.river.ai/v1",
+    "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "routed_provider": "river",
+    "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "attempt": 1,
+    "status": 200,
+    "elapsed_ms": 8090,
+    "finish_reason": "stop",
+    "usage": {
+     "prompt_tokens": 5479,
+     "completion_tokens": 435,
+     "total_tokens": 5914,
+     "prompt_tokens_details": {
+      "cached_tokens": 1792
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 242
+     }
+    },
+    "cost_usd": null,
+    "cost_source": "unknown",
+    "billing_state": "unbounded_unknown",
+    "reserved_usd": 0.0,
+    "provider_error_code": null,
+    "provider_request_id": null,
+    "retryable": false,
+    "retry_after_s": null,
+    "request_id": 8
+   },
+   {
+    "stage": "translate",
+    "lane": "primary",
+    "route_role": "vision",
+    "route_generation": 0,
+    "provider": "river",
+    "provider_base": "https://api.river.ai/v1",
+    "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "routed_provider": "river",
+    "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "attempt": 1,
+    "status": 200,
+    "elapsed_ms": 65077,
+    "finish_reason": "stop",
+    "usage": {
+     "prompt_tokens": 4165,
+     "completion_tokens": 15232,
+     "total_tokens": 19397,
+     "prompt_tokens_details": {
+      "cached_tokens": 768
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 15084
+     }
+    },
+    "cost_usd": null,
+    "cost_source": "unknown",
+    "billing_state": "unbounded_unknown",
+    "reserved_usd": 0.0,
+    "provider_error_code": null,
+    "provider_request_id": null,
+    "retryable": false,
+    "retry_after_s": null,
+    "request_id": 9
+   },
+   {
+    "stage": "translate",
+    "lane": "primary",
+    "route_role": "vision",
+    "route_generation": 0,
+    "provider": "river",
+    "provider_base": "https://api.river.ai/v1",
+    "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "routed_provider": "river",
+    "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "attempt": 1,
+    "status": 200,
+    "elapsed_ms": 7725,
+    "finish_reason": "stop",
+    "usage": {
+     "prompt_tokens": 4416,
+     "completion_tokens": 661,
+     "total_tokens": 5077,
+     "prompt_tokens_details": {
+      "cached_tokens": 0
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 408
+     }
+    },
+    "cost_usd": null,
+    "cost_source": "unknown",
+    "billing_state": "unbounded_unknown",
+    "reserved_usd": 0.0,
+    "provider_error_code": null,
+    "provider_request_id": null,
+    "retryable": false,
+    "retry_after_s": null,
+    "request_id": 10
+   },
+   {
+    "stage": "translate",
+    "lane": "primary",
+    "route_role": "text",
+    "route_generation": 0,
+    "provider": "river",
+    "provider_base": "https://api.river.ai/v1",
+    "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "routed_provider": "river",
+    "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "attempt": 1,
+    "status": 200,
+    "elapsed_ms": 3383,
+    "finish_reason": "stop",
+    "usage": {
+     "prompt_tokens": 1586,
+     "completion_tokens": 273,
+     "total_tokens": 1859,
+     "prompt_tokens_details": {
+      "cached_tokens": 0
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 264
+     }
+    },
+    "cost_usd": null,
+    "cost_source": "unknown",
+    "billing_state": "unbounded_unknown",
+    "reserved_usd": 0.0,
+    "provider_error_code": null,
+    "provider_request_id": null,
+    "retryable": false,
+    "retry_after_s": null,
+    "request_id": 11
+   },
+   {
+    "stage": "translate",
+    "lane": "primary",
+    "route_role": "text",
+    "route_generation": 0,
+    "provider": "river",
+    "provider_base": "https://api.river.ai/v1",
+    "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "routed_provider": "river",
+    "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "attempt": 1,
+    "status": 200,
+    "elapsed_ms": 26805,
+    "finish_reason": "stop",
+    "usage": {
+     "prompt_tokens": 1887,
+     "completion_tokens": 6994,
+     "total_tokens": 8881,
+     "prompt_tokens_details": {
+      "cached_tokens": 0
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 6335
+     }
+    },
+    "cost_usd": null,
+    "cost_source": "unknown",
+    "billing_state": "unbounded_unknown",
+    "reserved_usd": 0.0,
+    "provider_error_code": null,
+    "provider_request_id": null,
+    "retryable": false,
+    "retry_after_s": null,
+    "request_id": 12
+   },
+   {
+    "stage": "translate",
+    "lane": "primary",
+    "route_role": "text",
+    "route_generation": 0,
+    "provider": "river",
+    "provider_base": "https://api.river.ai/v1",
+    "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "routed_provider": "river",
+    "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "attempt": 1,
+    "status": 200,
+    "elapsed_ms": 35993,
+    "finish_reason": "stop",
+    "usage": {
+     "prompt_tokens": 2857,
+     "completion_tokens": 9257,
+     "total_tokens": 12114,
+     "prompt_tokens_details": {
+      "cached_tokens": 0
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 8620
+     }
+    },
+    "cost_usd": null,
+    "cost_source": "unknown",
+    "billing_state": "unbounded_unknown",
+    "reserved_usd": 0.0,
+    "provider_error_code": null,
+    "provider_request_id": null,
+    "retryable": false,
+    "retry_after_s": null,
+    "request_id": 13
+   },
+   {
+    "stage": "translate",
+    "lane": "primary",
+    "route_role": "text",
+    "route_generation": 0,
+    "provider": "river",
+    "provider_base": "https://api.river.ai/v1",
+    "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "routed_provider": "river",
+    "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "attempt": 1,
+    "status": 200,
+    "elapsed_ms": 10334,
+    "finish_reason": "stop",
+    "usage": {
+     "prompt_tokens": 3563,
+     "completion_tokens": 1867,
+     "total_tokens": 5430,
+     "prompt_tokens_details": {
+      "cached_tokens": 1024
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 1193
+     }
+    },
+    "cost_usd": null,
+    "cost_source": "unknown",
+    "billing_state": "unbounded_unknown",
+    "reserved_usd": 0.0,
+    "provider_error_code": null,
+    "provider_request_id": null,
+    "retryable": false,
+    "retry_after_s": null,
+    "request_id": 14
+   },
+   {
+    "stage": "translate",
+    "lane": "primary",
+    "route_role": "text",
+    "route_generation": 0,
+    "provider": "river",
+    "provider_base": "https://api.river.ai/v1",
+    "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "routed_provider": "river",
+    "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "attempt": 1,
+    "status": 200,
+    "elapsed_ms": 13650,
+    "finish_reason": "stop",
+    "usage": {
+     "prompt_tokens": 4137,
+     "completion_tokens": 2731,
+     "total_tokens": 6868,
+     "prompt_tokens_details": {
+      "cached_tokens": 1792
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 1812
+     }
+    },
+    "cost_usd": null,
+    "cost_source": "unknown",
+    "billing_state": "unbounded_unknown",
+    "reserved_usd": 0.0,
+    "provider_error_code": null,
+    "provider_request_id": null,
+    "retryable": false,
+    "retry_after_s": null,
+    "request_id": 15
+   },
+   {
+    "stage": "translate",
+    "lane": "primary",
+    "route_role": "text",
+    "route_generation": 0,
+    "provider": "river",
+    "provider_base": "https://api.river.ai/v1",
+    "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "routed_provider": "river",
+    "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "attempt": 1,
+    "status": 200,
+    "elapsed_ms": 17028,
+    "finish_reason": "stop",
+    "usage": {
+     "prompt_tokens": 5158,
+     "completion_tokens": 3937,
+     "total_tokens": 9095,
+     "prompt_tokens_details": {
+      "cached_tokens": 0
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 3206
+     }
+    },
+    "cost_usd": null,
+    "cost_source": "unknown",
+    "billing_state": "unbounded_unknown",
+    "reserved_usd": 0.0,
+    "provider_error_code": null,
+    "provider_request_id": null,
+    "retryable": false,
+    "retry_after_s": null,
+    "request_id": 16
+   },
+   {
+    "stage": "translate",
+    "lane": "primary",
+    "route_role": "text",
+    "route_generation": 0,
+    "provider": "river",
+    "provider_base": "https://api.river.ai/v1",
+    "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "routed_provider": "river",
+    "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "attempt": 1,
+    "status": 200,
+    "elapsed_ms": 17711,
+    "finish_reason": "stop",
+    "usage": {
+     "prompt_tokens": 5841,
+     "completion_tokens": 4037,
+     "total_tokens": 9878,
+     "prompt_tokens_details": {
+      "cached_tokens": 0
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 3506
+     }
+    },
+    "cost_usd": null,
+    "cost_source": "unknown",
+    "billing_state": "unbounded_unknown",
+    "reserved_usd": 0.0,
+    "provider_error_code": null,
+    "provider_request_id": null,
+    "retryable": false,
+    "retry_after_s": null,
+    "request_id": 17
+   },
+   {
+    "stage": "translate",
+    "lane": "primary",
+    "route_role": "text",
+    "route_generation": 0,
+    "provider": "river",
+    "provider_base": "https://api.river.ai/v1",
+    "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "routed_provider": "river",
+    "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "attempt": 1,
+    "status": 200,
+    "elapsed_ms": 5650,
+    "finish_reason": "stop",
+    "usage": {
+     "prompt_tokens": 5673,
+     "completion_tokens": 854,
+     "total_tokens": 6527,
+     "prompt_tokens_details": {
+      "cached_tokens": 2560
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 789
+     }
+    },
+    "cost_usd": null,
+    "cost_source": "unknown",
+    "billing_state": "unbounded_unknown",
+    "reserved_usd": 0.0,
+    "provider_error_code": null,
+    "provider_request_id": null,
+    "retryable": false,
+    "retry_after_s": null,
+    "request_id": 18
+   }
+  ],
+  "limits": {
+   "budget_usd": 0.3,
+   "total": 100,
+   "tracks_cost": false,
+   "enforce_budget": false,
+   "recovery_total": 132
+  },
+  "carried_over_requests": 0,
+  "lane_requests": {
+   "primary": 18,
+   "recovery": 0
+  },
+  "denied_requests": {},
+  "admitted_requests": 18,
+  "remaining_requests": 82,
+  "remaining_recovery_requests": 132,
+  "closed": true
+ },
+ "execution_mode": "reader_first",
+ "cancel_requested": false,
+ "error": null,
+ "report": {
+  "page_numbering": "1-based",
+  "repainted_regions": 0,
+  "repaint_pages": [],
+  "qc_flagged": 0,
+  "qc_errors": [],
+  "translated": 187,
+  "unreadable": 0,
+  "review_flags": 0,
+  "translate_errors": [],
+  "render_errors": [],
+  "clean_errors": [],
+  "editorial_blockers": 52,
+  "editorial_blocker_details": [
+   {
+    "kind": "content_heavy_zero_box",
+    "page_index": 1,
+    "reason": "content-heavy page detected zero text boxes; coverage unchecked, requires review for missed source text"
+   },
+   {
+    "kind": "post_inpaint_text_residue",
+    "page_index": 2,
+    "box_id": "box_c1b032ce37bf4c6d",
+    "region": {
+     "x1": 755,
+     "y1": 710,
+     "x2": 885,
+     "y2": 782
+    },
+    "confidence": 0.29701852798461914,
+    "semantic_type": "free_text",
+    "deferred_reason": null,
+    "object_id": "text_c1b032ce37bf4c6d",
+    "reason": "retained source ink remains unresolved after clean",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "post_inpaint_text_residue",
+    "page_index": 3,
+    "box_id": "box_3a343e8f34564e66",
+    "region": {
+     "x1": 491,
+     "y1": 120,
+     "x2": 574,
+     "y2": 287
+    },
+    "confidence": 0.5793911218643188,
+    "semantic_type": "free_text",
+    "deferred_reason": null,
+    "object_id": "text_3a343e8f34564e66",
+    "reason": "retained source ink remains unresolved after clean",
+    "residue_entries": 3,
+    "residue_reasons": [
+     "retained_source_ink_outside_box"
+    ]
+   },
+   {
+    "kind": "post_inpaint_text_residue",
+    "page_index": 4,
+    "box_id": "box_fcd3931819be4d8e",
+    "region": {
+     "x1": 241,
+     "y1": 2840,
+     "x2": 812,
+     "y2": 3066
+    },
+    "confidence": 0.4439634084701538,
+    "semantic_type": "free_text",
+    "deferred_reason": null,
+    "object_id": "text_fcd3931819be4d8e",
+    "reason": "retained source ink remains unresolved after clean",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "post_inpaint_text_residue",
+    "page_index": 5,
+    "box_id": "box_ecc5ebfda7624dec",
+    "region": {
+     "x1": 68,
+     "y1": 806,
+     "x2": 832,
+     "y2": 1037
+    },
+    "confidence": 0.5047351121902466,
+    "semantic_type": "free_text",
+    "deferred_reason": null,
+    "object_id": "text_ecc5ebfda7624dec",
+    "reason": "retained source ink remains unresolved after clean",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "post_inpaint_text_residue",
+    "page_index": 6,
+    "box_id": "box_2b92ecfae5bf46f1",
+    "region": {
+     "x1": 540,
+     "y1": 1996,
+     "x2": 789,
+     "y2": 2139
+    },
+    "confidence": 0.45154309272766113,
+    "semantic_type": "free_text",
+    "deferred_reason": null,
+    "object_id": "text_2b92ecfae5bf46f1",
+    "reason": "retained source ink remains unresolved after clean",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "post_inpaint_text_residue",
+    "page_index": 6,
+    "box_id": "box_3a1ba507608c453b",
+    "region": {
+     "x1": 788,
+     "y1": 949,
+     "x2": 875,
+     "y2": 992
+    },
+    "confidence": 0.40802475810050964,
+    "semantic_type": "free_text",
+    "deferred_reason": null,
+    "object_id": "text_3a1ba507608c453b",
+    "reason": "retained source ink remains unresolved after clean",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink_outside_box"
+    ]
+   },
+   {
+    "kind": "post_inpaint_text_residue",
+    "page_index": 6,
+    "box_id": "box_f79c62517c0641b0",
+    "region": {
+     "x1": 102,
+     "y1": 1076,
+     "x2": 379,
+     "y2": 1330
+    },
+    "confidence": 0.3903026580810547,
+    "semantic_type": "free_text",
+    "deferred_reason": null,
+    "object_id": "text_f79c62517c0641b0",
+    "reason": "retained source ink remains unresolved after clean",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "post_inpaint_text_residue",
+    "page_index": 6,
+    "box_id": "box_199dfe6ae72b4447",
+    "region": {
+     "x1": 650,
+     "y1": 1008,
+     "x2": 674,
+     "y2": 1042
+    },
+    "confidence": 0.2796955406665802,
+    "semantic_type": "free_text",
+    "deferred_reason": null,
+    "object_id": "text_199dfe6ae72b4447",
+    "reason": "retained source ink remains unresolved after clean",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink_outside_box"
+    ]
+   },
+   {
+    "kind": "post_inpaint_text_residue",
+    "page_index": 6,
+    "box_id": "box_31447dba610f4615",
+    "region": {
+     "x1": 774,
+     "y1": 1036,
+     "x2": 900,
+     "y2": 1069
+    },
+    "confidence": 0.10688361525535583,
+    "semantic_type": "free_text",
+    "deferred_reason": null,
+    "object_id": "text_31447dba610f4615",
+    "reason": "retained source ink remains unresolved after clean",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "story_object_missing_ocr",
+    "page_index": 7,
+    "object_id": "text_0eb01e2d8d9c41c1",
+    "reason": "active story object has neither OCR source nor translation"
+   },
+   {
+    "kind": "post_inpaint_text_residue",
+    "page_index": 8,
+    "box_id": "box_9b4d12dcb50d41e8",
+    "region": {
+     "x1": 600,
+     "y1": 425,
+     "x2": 796,
+     "y2": 548
+    },
+    "confidence": 0.3759986460208893,
+    "semantic_type": "free_text",
+    "deferred_reason": null,
+    "object_id": "text_9b4d12dcb50d41e8",
+    "reason": "retained source ink remains unresolved after clean",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "post_inpaint_text_residue",
+    "page_index": 8,
+    "box_id": "box_8200a508280f4981",
+    "region": {
+     "x1": 629,
+     "y1": 541,
+     "x2": 864,
+     "y2": 777
+    },
+    "confidence": 0.10717499256134033,
+    "semantic_type": "free_text",
+    "deferred_reason": null,
+    "object_id": "text_8200a508280f4981",
+    "reason": "retained source ink remains unresolved after clean",
+    "residue_entries": 3,
+    "residue_reasons": [
+     "retained_source_ink",
+     "retained_source_ink_outside_box"
+    ]
+   },
+   {
+    "kind": "post_inpaint_text_residue",
+    "page_index": 15,
+    "box_id": "box_703a5c93dfe44f4e",
+    "region": {
+     "x1": 0,
+     "y1": 216,
+     "x2": 92,
+     "y2": 641
+    },
+    "confidence": 0.571571946144104,
+    "semantic_type": "free_text",
+    "deferred_reason": null,
+    "object_id": "text_703a5c93dfe44f4e",
+    "reason": "retained source ink remains unresolved after clean",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink_outside_box"
+    ]
+   },
+   {
+    "kind": "post_inpaint_text_residue",
+    "page_index": 16,
+    "box_id": "box_6e80692b1a4d4726",
+    "region": {
+     "x1": 297,
+     "y1": 1157,
+     "x2": 498,
+     "y2": 1283
+    },
+    "confidence": 0.5134017467498779,
+    "semantic_type": "free_text",
+    "deferred_reason": null,
+    "object_id": "text_6e80692b1a4d4726",
+    "reason": "retained source ink remains unresolved after clean",
+    "residue_entries": 3,
+    "residue_reasons": [
+     "retained_source_ink",
+     "retained_source_ink_outside_box"
+    ]
+   },
+   {
+    "kind": "post_inpaint_text_residue",
+    "page_index": 16,
+    "box_id": "box_4166cd61a23f4aa4",
+    "region": {
+     "x1": 499,
+     "y1": 1247,
+     "x2": 612,
+     "y2": 1291
+    },
+    "confidence": 0.15304982662200928,
+    "semantic_type": "free_text",
+    "deferred_reason": null,
+    "object_id": "text_4166cd61a23f4aa4",
+    "reason": "retained source ink remains unresolved after clean",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "post_inpaint_text_residue",
+    "page_index": 17,
+    "box_id": "box_9b854f982fcc4f2f",
+    "region": {
+     "x1": 273,
+     "y1": 2746,
+     "x2": 832,
+     "y2": 2906
+    },
+    "confidence": 0.5473244190216064,
+    "semantic_type": "free_text",
+    "deferred_reason": null,
+    "object_id": "text_9b854f982fcc4f2f",
+    "reason": "retained source ink remains unresolved after clean",
+    "residue_entries": 2,
+    "residue_reasons": [
+     "retained_source_ink_outside_box"
+    ]
+   },
+   {
+    "kind": "post_inpaint_text_residue",
+    "page_index": 18,
+    "box_id": "box_247e30ece52c402b",
+    "region": {
+     "x1": 579,
+     "y1": 1194,
+     "x2": 732,
+     "y2": 1270
+    },
+    "confidence": 0.3833564221858978,
+    "semantic_type": "free_text",
+    "deferred_reason": null,
+    "object_id": "text_247e30ece52c402b",
+    "reason": "retained source ink remains unresolved after clean",
+    "residue_entries": 3,
+    "residue_reasons": [
+     "retained_source_ink",
+     "retained_source_ink_outside_box"
+    ]
+   },
+   {
+    "kind": "post_inpaint_text_residue",
+    "page_index": 19,
+    "box_id": "box_f5abd31c563248cc",
+    "region": {
+     "x1": 234,
+     "y1": 609,
+     "x2": 699,
+     "y2": 912
+    },
+    "confidence": 0.5719516277313232,
+    "semantic_type": "free_text",
+    "deferred_reason": null,
+    "object_id": "text_f5abd31c563248cc",
+    "reason": "retained source ink remains unresolved after clean",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "post_inpaint_text_residue",
+    "page_index": 20,
+    "box_id": "box_d19e1e9ae7e241d6",
+    "region": {
+     "x1": 570,
+     "y1": 2443,
+     "x2": 854,
+     "y2": 2522
+    },
+    "confidence": 0.4840037524700165,
+    "semantic_type": "free_text",
+    "deferred_reason": null,
+    "object_id": "text_d19e1e9ae7e241d6",
+    "reason": "retained source ink remains unresolved after clean",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "post_inpaint_text_residue",
+    "page_index": 20,
+    "box_id": "box_11c3184796834459",
+    "region": {
+     "x1": 351,
+     "y1": 2126,
+     "x2": 783,
+     "y2": 2286
+    },
+    "confidence": 0.38435518741607666,
+    "semantic_type": "free_text",
+    "deferred_reason": null,
+    "object_id": "text_11c3184796834459",
+    "reason": "retained source ink remains unresolved after clean",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink_outside_box"
+    ]
+   },
+   {
+    "kind": "post_inpaint_text_residue",
+    "page_index": 20,
+    "box_id": "box_406d22a7c7c9465b",
+    "region": {
+     "x1": 444,
+     "y1": 2590,
+     "x2": 630,
+     "y2": 2708
+    },
+    "confidence": 0.3725918233394623,
+    "semantic_type": "free_text",
+    "deferred_reason": null,
+    "object_id": "text_406d22a7c7c9465b",
+    "reason": "retained source ink remains unresolved after clean",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "post_inpaint_text_residue",
+    "page_index": 23,
+    "box_id": "box_ecf29952e0fc4bde",
+    "region": {
+     "x1": 210,
+     "y1": 2075,
+     "x2": 747,
+     "y2": 2459
+    },
+    "confidence": 0.5307748317718506,
+    "semantic_type": "free_text",
+    "deferred_reason": null,
+    "object_id": "text_ecf29952e0fc4bde",
+    "reason": "retained source ink remains unresolved after clean",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "post_inpaint_text_residue",
+    "page_index": 28,
+    "box_id": "box_2a577ee036604b0a",
+    "region": {
+     "x1": 471,
+     "y1": 873,
+     "x2": 751,
+     "y2": 1055
+    },
+    "confidence": 0.5079719424247742,
+    "semantic_type": "free_text",
+    "deferred_reason": null,
+    "object_id": "text_2a577ee036604b0a",
+    "reason": "retained source ink remains unresolved after clean",
+    "residue_entries": 3,
+    "residue_reasons": [
+     "retained_source_ink",
+     "retained_source_ink_outside_box"
+    ]
+   },
+   {
+    "kind": "post_inpaint_text_residue",
+    "page_index": 29,
+    "box_id": "box_ae5f03bc2f2844c4",
+    "region": {
+     "x1": 130,
+     "y1": 1916,
+     "x2": 805,
+     "y2": 2094
+    },
+    "confidence": 0.5424305200576782,
+    "semantic_type": "free_text",
+    "deferred_reason": null,
+    "object_id": "text_ae5f03bc2f2844c4",
+    "reason": "retained source ink remains unresolved after clean",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "post_inpaint_text_residue",
+    "page_index": 29,
+    "box_id": "box_efb8a610f4124718",
+    "region": {
+     "x1": 749,
+     "y1": 460,
+     "x2": 890,
+     "y2": 540
+    },
+    "confidence": 0.3850858211517334,
+    "semantic_type": "free_text",
+    "deferred_reason": null,
+    "object_id": "text_efb8a610f4124718",
+    "reason": "retained source ink remains unresolved after clean",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "post_inpaint_text_residue",
+    "page_index": 31,
+    "box_id": "box_2dabc4b15f604a65",
+    "region": {
+     "x1": 252,
+     "y1": 401,
+     "x2": 787,
+     "y2": 515
+    },
+    "confidence": 0.4344952702522278,
+    "semantic_type": "free_text",
+    "deferred_reason": null,
+    "object_id": "text_2dabc4b15f604a65",
+    "reason": "retained source ink remains unresolved after clean",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "post_inpaint_text_residue",
+    "page_index": 33,
+    "box_id": "box_07a61020b0f54ebf",
+    "region": {
+     "x1": 756,
+     "y1": 603,
+     "x2": 889,
+     "y2": 682
+    },
+    "confidence": 0.400752454996109,
+    "semantic_type": "free_text",
+    "deferred_reason": null,
+    "object_id": "text_07a61020b0f54ebf",
+    "reason": "retained source ink remains unresolved after clean",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "story_object_missing_ocr",
+    "page_index": 36,
+    "object_id": "text_70af195e01924979",
+    "reason": "active story object has neither OCR source nor translation"
+   },
+   {
+    "kind": "post_inpaint_text_residue",
+    "page_index": 37,
+    "box_id": "box_379e40f0443e4f4c",
+    "region": {
+     "x1": 412,
+     "y1": 101,
+     "x2": 542,
+     "y2": 361
+    },
+    "confidence": 0.48399782180786133,
+    "semantic_type": "free_text",
+    "deferred_reason": null,
+    "object_id": "text_379e40f0443e4f4c",
+    "reason": "retained source ink remains unresolved after clean",
+    "residue_entries": 2,
+    "residue_reasons": [
+     "retained_source_ink_outside_box"
+    ]
+   },
+   {
+    "kind": "post_inpaint_text_residue",
+    "page_index": 38,
+    "box_id": "box_995af6b1d23b489a",
+    "region": {
+     "x1": 196,
+     "y1": 2590,
+     "x2": 695,
+     "y2": 2894
+    },
+    "confidence": 0.5285578966140747,
+    "semantic_type": "free_text",
+    "deferred_reason": null,
+    "object_id": "text_995af6b1d23b489a",
+    "reason": "retained source ink remains unresolved after clean",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "post_inpaint_text_residue",
+    "page_index": 39,
+    "box_id": "box_db15cb18640a4c3a",
+    "region": {
+     "x1": 597,
+     "y1": 857,
+     "x2": 654,
+     "y2": 916
+    },
+    "confidence": 0.10648271441459656,
+    "semantic_type": "free_text",
+    "deferred_reason": null,
+    "object_id": "text_db15cb18640a4c3a",
+    "reason": "retained source ink remains unresolved after clean",
+    "residue_entries": 2,
+    "residue_reasons": [
+     "retained_source_ink",
+     "retained_source_ink_outside_box"
+    ]
+   },
+   {
+    "kind": "story_object_missing_ocr",
+    "page_index": 42,
+    "object_id": "text_fa42c4903c3c4cbf",
+    "reason": "active story object has neither OCR source nor translation"
+   },
+   {
+    "kind": "post_inpaint_text_residue",
+    "page_index": 44,
+    "box_id": "box_721ec2f44b6942fa",
+    "region": {
+     "x1": 749,
+     "y1": 846,
+     "x2": 893,
+     "y2": 925
+    },
+    "confidence": 0.4291956126689911,
+    "semantic_type": "free_text",
+    "deferred_reason": null,
+    "object_id": "text_721ec2f44b6942fa",
+    "reason": "retained source ink remains unresolved after clean",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "post_inpaint_text_residue",
+    "page_index": 45,
+    "box_id": "box_d6b6a8015c66483d",
+    "region": {
+     "x1": 573,
+     "y1": 1177,
+     "x2": 855,
+     "y2": 1318
+    },
+    "confidence": 0.48866239190101624,
+    "semantic_type": "free_text",
+    "deferred_reason": null,
+    "object_id": "text_d6b6a8015c66483d",
+    "reason": "retained source ink remains unresolved after clean",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink_outside_box"
+    ]
+   },
+   {
+    "kind": "post_inpaint_text_residue",
+    "page_index": 46,
+    "box_id": "box_347d1235a7034992",
+    "region": {
+     "x1": 187,
+     "y1": 250,
+     "x2": 870,
+     "y2": 735
+    },
+    "confidence": 0.4867302477359772,
+    "semantic_type": "free_text",
+    "deferred_reason": null,
+    "object_id": "text_347d1235a7034992",
+    "reason": "retained source ink remains unresolved after clean",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "post_inpaint_text_residue",
+    "page_index": 46,
+    "box_id": "box_7c4f708c624041c2",
+    "region": {
+     "x1": 726,
+     "y1": 639,
+     "x2": 900,
+     "y2": 801
+    },
+    "confidence": 0.3127235770225525,
+    "semantic_type": "free_text",
+    "deferred_reason": null,
+    "object_id": "text_7c4f708c624041c2",
+    "reason": "retained source ink remains unresolved after clean",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "post_inpaint_text_residue",
+    "page_index": 47,
+    "box_id": "box_d53fa4eca2b34047",
+    "region": {
+     "x1": 848,
+     "y1": 1755,
+     "x2": 900,
+     "y2": 1919
+    },
+    "confidence": 0.5939571857452393,
+    "semantic_type": "free_text",
+    "deferred_reason": null,
+    "object_id": "text_d53fa4eca2b34047",
+    "reason": "retained source ink remains unresolved after clean",
+    "residue_entries": 2,
+    "residue_reasons": [
+     "retained_source_ink_outside_box"
+    ]
+   },
+   {
+    "kind": "post_inpaint_text_residue",
+    "page_index": 47,
+    "box_id": "box_fc39a5ff99ab44a8",
+    "region": {
+     "x1": 749,
+     "y1": 790,
+     "x2": 898,
+     "y2": 869
+    },
+    "confidence": 0.3988276720046997,
+    "semantic_type": "free_text",
+    "deferred_reason": null,
+    "object_id": "text_fc39a5ff99ab44a8",
+    "reason": "retained source ink remains unresolved after clean",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "post_inpaint_text_residue",
+    "page_index": 49,
+    "box_id": "box_412d36ac6a6e4ef9",
+    "region": {
+     "x1": 747,
+     "y1": 949,
+     "x2": 892,
+     "y2": 1027
+    },
+    "confidence": 0.4187122583389282,
+    "semantic_type": "free_text",
+    "deferred_reason": null,
+    "object_id": "text_412d36ac6a6e4ef9",
+    "reason": "retained source ink remains unresolved after clean",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "post_inpaint_text_residue",
+    "page_index": 50,
+    "box_id": "box_5d8506dd73f442cb",
+    "region": {
+     "x1": 344,
+     "y1": 2074,
+     "x2": 857,
+     "y2": 2445
+    },
+    "confidence": 0.5470563769340515,
+    "semantic_type": "free_text",
+    "deferred_reason": null,
+    "object_id": "text_5d8506dd73f442cb",
+    "reason": "retained source ink remains unresolved after clean",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "post_inpaint_text_residue",
+    "page_index": 51,
+    "box_id": "box_a69b7c8ef5c44ac1",
+    "region": {
+     "x1": 505,
+     "y1": 1822,
+     "x2": 818,
+     "y2": 1968
+    },
+    "confidence": 0.5437400937080383,
+    "semantic_type": "free_text",
+    "deferred_reason": null,
+    "object_id": "text_a69b7c8ef5c44ac1",
+    "reason": "retained source ink remains unresolved after clean",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "post_inpaint_text_residue",
+    "page_index": 52,
+    "box_id": "box_ab075444728c4e8d",
+    "region": {
+     "x1": 754,
+     "y1": 558,
+     "x2": 889,
+     "y2": 637
+    },
+    "confidence": 0.4238954782485962,
+    "semantic_type": "free_text",
+    "deferred_reason": null,
+    "object_id": "text_ab075444728c4e8d",
+    "reason": "retained source ink remains unresolved after clean",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "story_object_missing_ocr",
+    "page_index": 55,
+    "object_id": "text_0ef2766abea14460",
+    "reason": "active story object has neither OCR source nor translation"
+   },
+   {
+    "kind": "post_inpaint_text_residue",
+    "page_index": 57,
+    "box_id": "box_5572d17939d5484e",
+    "region": {
+     "x1": 543,
+     "y1": 1603,
+     "x2": 832,
+     "y2": 1937
+    },
+    "confidence": 0.534267246723175,
+    "semantic_type": "free_text",
+    "deferred_reason": null,
+    "object_id": "text_5572d17939d5484e",
+    "reason": "retained source ink remains unresolved after clean",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "post_inpaint_text_residue",
+    "page_index": 59,
+    "box_id": "box_ade1868fbde84666",
+    "region": {
+     "x1": 378,
+     "y1": 2867,
+     "x2": 726,
+     "y2": 3257
+    },
+    "confidence": 0.5727741122245789,
+    "semantic_type": "free_text",
+    "deferred_reason": null,
+    "object_id": "text_ade1868fbde84666",
+    "reason": "retained source ink remains unresolved after clean",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "post_inpaint_text_residue",
+    "page_index": 61,
+    "box_id": "box_39106e6729964f6a",
+    "region": {
+     "x1": 315,
+     "y1": 1421,
+     "x2": 894,
+     "y2": 1871
+    },
+    "confidence": 0.5130324363708496,
+    "semantic_type": "free_text",
+    "deferred_reason": null,
+    "object_id": "text_39106e6729964f6a",
+    "reason": "retained source ink remains unresolved after clean",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "post_inpaint_text_residue",
+    "page_index": 61,
+    "box_id": "box_e2dd0a782fb74977",
+    "region": {
+     "x1": 0,
+     "y1": 739,
+     "x2": 481,
+     "y2": 899
+    },
+    "confidence": 0.42931652069091797,
+    "semantic_type": "free_text",
+    "deferred_reason": null,
+    "object_id": "text_e2dd0a782fb74977",
+    "reason": "retained source ink remains unresolved after clean",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink_outside_box"
+    ]
+   },
+   {
+    "kind": "content_heavy_zero_box",
+    "page_index": 62,
+    "reason": "content-heavy page detected zero text boxes; coverage unchecked, requires review for missed source text"
+   },
+   {
+    "kind": "post_inpaint_text_residue",
+    "page_index": 63,
+    "box_id": "box_cc8fd4cc36e44296",
+    "region": {
+     "x1": 201,
+     "y1": 1677,
+     "x2": 715,
+     "y2": 2099
+    },
+    "confidence": 0.5966678261756897,
+    "semantic_type": "free_text",
+    "deferred_reason": null,
+    "object_id": "text_cc8fd4cc36e44296",
+    "reason": "retained source ink remains unresolved after clean",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "post_inpaint_text_residue",
+    "page_index": 63,
+    "box_id": "box_7494febddd2b41fe",
+    "region": {
+     "x1": 754,
+     "y1": 587,
+     "x2": 893,
+     "y2": 665
+    },
+    "confidence": 0.40692976117134094,
+    "semantic_type": "free_text",
+    "deferred_reason": null,
+    "object_id": "text_7494febddd2b41fe",
+    "reason": "retained source ink remains unresolved after clean",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "post_inpaint_text_residue",
+    "page_index": 64,
+    "box_id": "box_bc7127859a1d4f7e",
+    "region": {
+     "x1": 167,
+     "y1": 3139,
+     "x2": 276,
+     "y2": 3269
+    },
+    "confidence": 0.24036654829978943,
+    "semantic_type": "free_text",
+    "deferred_reason": null,
+    "object_id": "text_bc7127859a1d4f7e",
+    "reason": "retained source ink remains unresolved after clean",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   }
+  ],
+  "blocker_samples": [
+   {
+    "kind": "content_heavy_zero_box",
+    "page": 2,
+    "reason": "content-heavy page detected zero text boxes; coverage unchecked, requires review for missed source text"
+   },
+   {
+    "kind": "post_inpaint_text_residue",
+    "page": 3,
+    "reason": "retained source ink remains unresolved after clean"
+   },
+   {
+    "kind": "post_inpaint_text_residue",
+    "page": 4,
+    "reason": "retained source ink remains unresolved after clean"
+   },
+   {
+    "kind": "post_inpaint_text_residue",
+    "page": 5,
+    "reason": "retained source ink remains unresolved after clean"
+   },
+   {
+    "kind": "post_inpaint_text_residue",
+    "page": 6,
+    "reason": "retained source ink remains unresolved after clean"
+   },
+   {
+    "kind": "post_inpaint_text_residue",
+    "page": 7,
+    "reason": "retained source ink remains unresolved after clean"
+   },
+   {
+    "kind": "post_inpaint_text_residue",
+    "page": 7,
+    "reason": "retained source ink remains unresolved after clean"
+   },
+   {
+    "kind": "post_inpaint_text_residue",
+    "page": 7,
+    "reason": "retained source ink remains unresolved after clean"
+   },
+   {
+    "kind": "post_inpaint_text_residue",
+    "page": 7,
+    "reason": "retained source ink remains unresolved after clean"
+   },
+   {
+    "kind": "post_inpaint_text_residue",
+    "page": 7,
+    "reason": "retained source ink remains unresolved after clean"
+   }
+  ],
+  "source_lang": "auto",
+  "restored_regions": 0,
+  "review_list": [],
+  "repaint_retried": 0,
+  "residue_left": [],
+  "render_fit_blockers": 0,
+  "render_layout_blockers": 0,
+  "render_layout_details": [],
+  "finish_blockers": [
+   {
+    "kind": "preserve_conflict",
+    "page_index": 0,
+    "object_id": "text_8740e39121fe4446",
+    "reason": "speech_object_inside_preserve_region"
+   },
+   {
+    "kind": "preserve_conflict",
+    "page_index": 0,
+    "object_id": "text_e816d96bdcb74501",
+    "reason": "speech_object_inside_preserve_region"
+   },
+   {
+    "kind": "preserve_conflict",
+    "page_index": 0,
+    "object_id": "text_a9a8d6798f1f439c",
+    "reason": "speech_object_inside_preserve_region"
+   },
+   {
+    "kind": "dialogue_missing_translation",
+    "page_index": 0,
+    "object_id": "text_8740e39121fe4446",
+    "reason": "bubble dialogue has source text/ink but empty translation (I-T3)"
+   },
+   {
+    "kind": "dialogue_missing_translation",
+    "page_index": 0,
+    "object_id": "text_e816d96bdcb74501",
+    "reason": "bubble dialogue has source text/ink but empty translation (I-T3)"
+   },
+   {
+    "kind": "dialogue_missing_translation",
+    "page_index": 0,
+    "object_id": "text_a9a8d6798f1f439c",
+    "reason": "bubble dialogue has source text/ink but empty translation (I-T3)"
+   },
+   {
+    "kind": "retained_source_ink",
+    "page_index": 2,
+    "object_id": "text_c1b032ce37bf4c6d",
+    "reason": "retained source ink under rendered translation",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "preserve_conflict",
+    "page_index": 3,
+    "object_id": "text_6fe6a142ae0849dc",
+    "reason": "speech_object_inside_preserve_region"
+   },
+   {
+    "kind": "dialogue_missing_translation",
+    "page_index": 3,
+    "object_id": "text_6fe6a142ae0849dc",
+    "reason": "bubble dialogue has source text/ink but empty translation (I-T3)"
+   },
+   {
+    "kind": "retained_source_ink",
+    "page_index": 3,
+    "object_id": "text_3a343e8f34564e66",
+    "reason": "retained source ink under rendered translation",
+    "residue_entries": 3,
+    "residue_reasons": [
+     "retained_source_ink_outside_box"
+    ]
+   },
+   {
+    "kind": "preserve_conflict",
+    "page_index": 4,
+    "object_id": "text_09014c04b74e4eeb",
+    "reason": "speech_object_inside_preserve_region"
+   },
+   {
+    "kind": "dialogue_missing_translation",
+    "page_index": 4,
+    "object_id": "text_09014c04b74e4eeb",
+    "reason": "bubble dialogue has source text/ink but empty translation (I-T3)"
+   },
+   {
+    "kind": "retained_source_ink",
+    "page_index": 4,
+    "object_id": "text_fcd3931819be4d8e",
+    "reason": "retained source ink under rendered translation",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "retained_source_ink",
+    "page_index": 5,
+    "object_id": "text_ecc5ebfda7624dec",
+    "reason": "retained source ink under rendered translation",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "retained_source_ink",
+    "page_index": 6,
+    "object_id": "text_2b92ecfae5bf46f1",
+    "reason": "retained source ink under rendered translation",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "retained_source_ink",
+    "page_index": 6,
+    "object_id": "text_3a1ba507608c453b",
+    "reason": "retained source ink under rendered translation",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink_outside_box"
+    ]
+   },
+   {
+    "kind": "retained_source_ink",
+    "page_index": 6,
+    "object_id": "text_f79c62517c0641b0",
+    "reason": "retained source ink under rendered translation",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "retained_source_ink",
+    "page_index": 6,
+    "object_id": "text_199dfe6ae72b4447",
+    "reason": "retained source ink under rendered translation",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink_outside_box"
+    ]
+   },
+   {
+    "kind": "retained_source_ink",
+    "page_index": 6,
+    "object_id": "text_31447dba610f4615",
+    "reason": "retained source ink under rendered translation",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "preserve_conflict",
+    "page_index": 7,
+    "object_id": "text_8145e1eaebd648b2",
+    "reason": "speech_object_inside_preserve_region"
+   },
+   {
+    "kind": "dialogue_missing_translation",
+    "page_index": 7,
+    "object_id": "text_0eb01e2d8d9c41c1",
+    "reason": "bubble dialogue has source text/ink but empty translation (I-T3)"
+   },
+   {
+    "kind": "dialogue_missing_translation",
+    "page_index": 7,
+    "object_id": "text_8145e1eaebd648b2",
+    "reason": "bubble dialogue has source text/ink but empty translation (I-T3)"
+   },
+   {
+    "kind": "preserve_conflict",
+    "page_index": 8,
+    "object_id": "text_e3a2043fd241442e",
+    "reason": "speech_object_inside_preserve_region"
+   },
+   {
+    "kind": "dialogue_missing_translation",
+    "page_index": 8,
+    "object_id": "text_e3a2043fd241442e",
+    "reason": "bubble dialogue has source text/ink but empty translation (I-T3)"
+   },
+   {
+    "kind": "retained_source_ink",
+    "page_index": 8,
+    "object_id": "text_9b4d12dcb50d41e8",
+    "reason": "retained source ink under rendered translation",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "retained_source_ink",
+    "page_index": 8,
+    "object_id": "text_8200a508280f4981",
+    "reason": "retained source ink under rendered translation",
+    "residue_entries": 3,
+    "residue_reasons": [
+     "retained_source_ink",
+     "retained_source_ink_outside_box"
+    ]
+   },
+   {
+    "kind": "preserve_conflict",
+    "page_index": 10,
+    "object_id": "text_ace7313a358a4a4e",
+    "reason": "speech_object_inside_preserve_region"
+   },
+   {
+    "kind": "dialogue_missing_translation",
+    "page_index": 10,
+    "object_id": "text_ace7313a358a4a4e",
+    "reason": "bubble dialogue has source text/ink but empty translation (I-T3)"
+   },
+   {
+    "kind": "preserve_conflict",
+    "page_index": 13,
+    "object_id": "text_c196f8b427cf438f",
+    "reason": "speech_object_inside_preserve_region"
+   },
+   {
+    "kind": "dialogue_missing_translation",
+    "page_index": 13,
+    "object_id": "text_c196f8b427cf438f",
+    "reason": "bubble dialogue has source text/ink but empty translation (I-T3)"
+   },
+   {
+    "kind": "preserve_conflict",
+    "page_index": 15,
+    "object_id": "text_59ad17cbbc2a4a2c",
+    "reason": "speech_object_inside_preserve_region"
+   },
+   {
+    "kind": "dialogue_missing_translation",
+    "page_index": 15,
+    "object_id": "text_59ad17cbbc2a4a2c",
+    "reason": "bubble dialogue has source text/ink but empty translation (I-T3)"
+   },
+   {
+    "kind": "retained_source_ink",
+    "page_index": 15,
+    "object_id": "text_703a5c93dfe44f4e",
+    "reason": "retained source ink under rendered translation",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink_outside_box"
+    ]
+   },
+   {
+    "kind": "preserve_conflict",
+    "page_index": 16,
+    "object_id": "text_301d8bf7271a441d",
+    "reason": "speech_object_inside_preserve_region"
+   },
+   {
+    "kind": "dialogue_missing_translation",
+    "page_index": 16,
+    "object_id": "text_301d8bf7271a441d",
+    "reason": "bubble dialogue has source text/ink but empty translation (I-T3)"
+   },
+   {
+    "kind": "retained_source_ink",
+    "page_index": 16,
+    "object_id": "text_6e80692b1a4d4726",
+    "reason": "retained source ink under rendered translation",
+    "residue_entries": 3,
+    "residue_reasons": [
+     "retained_source_ink",
+     "retained_source_ink_outside_box"
+    ]
+   },
+   {
+    "kind": "retained_source_ink",
+    "page_index": 16,
+    "object_id": "text_4166cd61a23f4aa4",
+    "reason": "retained source ink under rendered translation",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "retained_source_ink",
+    "page_index": 17,
+    "object_id": "text_9b854f982fcc4f2f",
+    "reason": "retained source ink under rendered translation",
+    "residue_entries": 2,
+    "residue_reasons": [
+     "retained_source_ink_outside_box"
+    ]
+   },
+   {
+    "kind": "retained_source_ink",
+    "page_index": 18,
+    "object_id": "text_247e30ece52c402b",
+    "reason": "retained source ink under rendered translation",
+    "residue_entries": 3,
+    "residue_reasons": [
+     "retained_source_ink",
+     "retained_source_ink_outside_box"
+    ]
+   },
+   {
+    "kind": "preserve_conflict",
+    "page_index": 19,
+    "object_id": "text_13ed09dd8ce74779",
+    "reason": "speech_object_inside_preserve_region"
+   },
+   {
+    "kind": "preserve_conflict",
+    "page_index": 19,
+    "object_id": "text_8b1f96f373d041ab",
+    "reason": "speech_object_inside_preserve_region"
+   },
+   {
+    "kind": "dialogue_missing_translation",
+    "page_index": 19,
+    "object_id": "text_13ed09dd8ce74779",
+    "reason": "bubble dialogue has source text/ink but empty translation (I-T3)"
+   },
+   {
+    "kind": "dialogue_missing_translation",
+    "page_index": 19,
+    "object_id": "text_8b1f96f373d041ab",
+    "reason": "bubble dialogue has source text/ink but empty translation (I-T3)"
+   },
+   {
+    "kind": "retained_source_ink",
+    "page_index": 19,
+    "object_id": "text_f5abd31c563248cc",
+    "reason": "retained source ink under rendered translation",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "preserve_conflict",
+    "page_index": 20,
+    "object_id": "text_e6289f79e3314f8d",
+    "reason": "speech_object_inside_preserve_region"
+   },
+   {
+    "kind": "dialogue_missing_translation",
+    "page_index": 20,
+    "object_id": "text_e6289f79e3314f8d",
+    "reason": "bubble dialogue has source text/ink but empty translation (I-T3)"
+   },
+   {
+    "kind": "retained_source_ink",
+    "page_index": 20,
+    "object_id": "text_d19e1e9ae7e241d6",
+    "reason": "retained source ink under rendered translation",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "retained_source_ink",
+    "page_index": 20,
+    "object_id": "text_11c3184796834459",
+    "reason": "retained source ink under rendered translation",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink_outside_box"
+    ]
+   },
+   {
+    "kind": "retained_source_ink",
+    "page_index": 20,
+    "object_id": "text_406d22a7c7c9465b",
+    "reason": "retained source ink under rendered translation",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "preserve_conflict",
+    "page_index": 21,
+    "object_id": "text_c88ff347a7064f01",
+    "reason": "speech_object_inside_preserve_region"
+   },
+   {
+    "kind": "dialogue_missing_translation",
+    "page_index": 21,
+    "object_id": "text_c88ff347a7064f01",
+    "reason": "bubble dialogue has source text/ink but empty translation (I-T3)"
+   },
+   {
+    "kind": "retained_source_ink",
+    "page_index": 23,
+    "object_id": "text_ecf29952e0fc4bde",
+    "reason": "retained source ink under rendered translation",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "preserve_conflict",
+    "page_index": 26,
+    "object_id": "text_17f4c9fc28de489a",
+    "reason": "speech_object_inside_preserve_region"
+   },
+   {
+    "kind": "dialogue_missing_translation",
+    "page_index": 26,
+    "object_id": "text_17f4c9fc28de489a",
+    "reason": "bubble dialogue has source text/ink but empty translation (I-T3)"
+   },
+   {
+    "kind": "retained_source_ink",
+    "page_index": 28,
+    "object_id": "text_2a577ee036604b0a",
+    "reason": "retained source ink under rendered translation",
+    "residue_entries": 3,
+    "residue_reasons": [
+     "retained_source_ink",
+     "retained_source_ink_outside_box"
+    ]
+   },
+   {
+    "kind": "preserve_conflict",
+    "page_index": 29,
+    "object_id": "text_76eed6d0be7b43c2",
+    "reason": "speech_object_inside_preserve_region"
+   },
+   {
+    "kind": "preserve_conflict",
+    "page_index": 29,
+    "object_id": "text_0341ba89a1c54041",
+    "reason": "speech_object_inside_preserve_region"
+   },
+   {
+    "kind": "dialogue_missing_translation",
+    "page_index": 29,
+    "object_id": "text_76eed6d0be7b43c2",
+    "reason": "bubble dialogue has source text/ink but empty translation (I-T3)"
+   },
+   {
+    "kind": "dialogue_missing_translation",
+    "page_index": 29,
+    "object_id": "text_0341ba89a1c54041",
+    "reason": "bubble dialogue has source text/ink but empty translation (I-T3)"
+   },
+   {
+    "kind": "retained_source_ink",
+    "page_index": 29,
+    "object_id": "text_ae5f03bc2f2844c4",
+    "reason": "retained source ink under rendered translation",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "retained_source_ink",
+    "page_index": 29,
+    "object_id": "text_efb8a610f4124718",
+    "reason": "retained source ink under rendered translation",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "preserve_conflict",
+    "page_index": 31,
+    "object_id": "text_3acce926609e480e",
+    "reason": "speech_object_inside_preserve_region"
+   },
+   {
+    "kind": "preserve_conflict",
+    "page_index": 31,
+    "object_id": "text_a98bca095a22461d",
+    "reason": "speech_object_inside_preserve_region"
+   },
+   {
+    "kind": "preserve_conflict",
+    "page_index": 31,
+    "object_id": "text_775f642ee3434c5b",
+    "reason": "speech_object_inside_preserve_region"
+   },
+   {
+    "kind": "dialogue_missing_translation",
+    "page_index": 31,
+    "object_id": "text_3acce926609e480e",
+    "reason": "bubble dialogue has source text/ink but empty translation (I-T3)"
+   },
+   {
+    "kind": "dialogue_missing_translation",
+    "page_index": 31,
+    "object_id": "text_a98bca095a22461d",
+    "reason": "bubble dialogue has source text/ink but empty translation (I-T3)"
+   },
+   {
+    "kind": "dialogue_missing_translation",
+    "page_index": 31,
+    "object_id": "text_775f642ee3434c5b",
+    "reason": "bubble dialogue has source text/ink but empty translation (I-T3)"
+   },
+   {
+    "kind": "retained_source_ink",
+    "page_index": 31,
+    "object_id": "text_2dabc4b15f604a65",
+    "reason": "retained source ink under rendered translation",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "preserve_conflict",
+    "page_index": 32,
+    "object_id": "text_e25f132ff4604295",
+    "reason": "speech_object_inside_preserve_region"
+   },
+   {
+    "kind": "preserve_conflict",
+    "page_index": 32,
+    "object_id": "text_34643cf264614ec5",
+    "reason": "speech_object_inside_preserve_region"
+   },
+   {
+    "kind": "preserve_conflict",
+    "page_index": 32,
+    "object_id": "text_69701974f71a40cf",
+    "reason": "speech_object_inside_preserve_region"
+   },
+   {
+    "kind": "dialogue_missing_translation",
+    "page_index": 32,
+    "object_id": "text_e25f132ff4604295",
+    "reason": "bubble dialogue has source text/ink but empty translation (I-T3)"
+   },
+   {
+    "kind": "dialogue_missing_translation",
+    "page_index": 32,
+    "object_id": "text_34643cf264614ec5",
+    "reason": "bubble dialogue has source text/ink but empty translation (I-T3)"
+   },
+   {
+    "kind": "dialogue_missing_translation",
+    "page_index": 32,
+    "object_id": "text_69701974f71a40cf",
+    "reason": "bubble dialogue has source text/ink but empty translation (I-T3)"
+   },
+   {
+    "kind": "preserve_conflict",
+    "page_index": 33,
+    "object_id": "text_d2c700ddfd22473c",
+    "reason": "speech_object_inside_preserve_region"
+   },
+   {
+    "kind": "dialogue_missing_translation",
+    "page_index": 33,
+    "object_id": "text_d2c700ddfd22473c",
+    "reason": "bubble dialogue has source text/ink but empty translation (I-T3)"
+   },
+   {
+    "kind": "retained_source_ink",
+    "page_index": 33,
+    "object_id": "text_07a61020b0f54ebf",
+    "reason": "retained source ink under rendered translation",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "preserve_conflict",
+    "page_index": 34,
+    "object_id": "text_21712b39582e4483",
+    "reason": "speech_object_inside_preserve_region"
+   },
+   {
+    "kind": "dialogue_missing_translation",
+    "page_index": 34,
+    "object_id": "text_21712b39582e4483",
+    "reason": "bubble dialogue has source text/ink but empty translation (I-T3)"
+   },
+   {
+    "kind": "dialogue_missing_translation",
+    "page_index": 36,
+    "object_id": "text_70af195e01924979",
+    "reason": "bubble dialogue has source text/ink but empty translation (I-T3)"
+   },
+   {
+    "kind": "preserve_conflict",
+    "page_index": 37,
+    "object_id": "text_adad10e4272742ae",
+    "reason": "speech_object_inside_preserve_region"
+   },
+   {
+    "kind": "dialogue_missing_translation",
+    "page_index": 37,
+    "object_id": "text_adad10e4272742ae",
+    "reason": "bubble dialogue has source text/ink but empty translation (I-T3)"
+   },
+   {
+    "kind": "retained_source_ink",
+    "page_index": 37,
+    "object_id": "text_379e40f0443e4f4c",
+    "reason": "retained source ink under rendered translation",
+    "residue_entries": 2,
+    "residue_reasons": [
+     "retained_source_ink_outside_box"
+    ]
+   },
+   {
+    "kind": "retained_source_ink",
+    "page_index": 38,
+    "object_id": "text_995af6b1d23b489a",
+    "reason": "retained source ink under rendered translation",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "preserve_conflict",
+    "page_index": 39,
+    "object_id": "text_e14f194f76be48d5",
+    "reason": "speech_object_inside_preserve_region"
+   },
+   {
+    "kind": "dialogue_missing_translation",
+    "page_index": 39,
+    "object_id": "text_e14f194f76be48d5",
+    "reason": "bubble dialogue has source text/ink but empty translation (I-T3)"
+   },
+   {
+    "kind": "retained_source_ink",
+    "page_index": 39,
+    "object_id": "text_db15cb18640a4c3a",
+    "reason": "retained source ink under rendered translation",
+    "residue_entries": 2,
+    "residue_reasons": [
+     "retained_source_ink",
+     "retained_source_ink_outside_box"
+    ]
+   },
+   {
+    "kind": "preserve_conflict",
+    "page_index": 41,
+    "object_id": "text_30b931076e154014",
+    "reason": "speech_object_inside_preserve_region"
+   },
+   {
+    "kind": "dialogue_missing_translation",
+    "page_index": 41,
+    "object_id": "text_30b931076e154014",
+    "reason": "bubble dialogue has source text/ink but empty translation (I-T3)"
+   },
+   {
+    "kind": "dialogue_missing_translation",
+    "page_index": 42,
+    "object_id": "text_fa42c4903c3c4cbf",
+    "reason": "bubble dialogue has source text/ink but empty translation (I-T3)"
+   },
+   {
+    "kind": "retained_source_ink",
+    "page_index": 44,
+    "object_id": "text_721ec2f44b6942fa",
+    "reason": "retained source ink under rendered translation",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "retained_source_ink",
+    "page_index": 45,
+    "object_id": "text_d6b6a8015c66483d",
+    "reason": "retained source ink under rendered translation",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink_outside_box"
+    ]
+   },
+   {
+    "kind": "preserve_conflict",
+    "page_index": 46,
+    "object_id": "text_b3ace4c17fb648a2",
+    "reason": "speech_object_inside_preserve_region"
+   },
+   {
+    "kind": "preserve_conflict",
+    "page_index": 46,
+    "object_id": "text_74c703d403c84ded",
+    "reason": "speech_object_inside_preserve_region"
+   },
+   {
+    "kind": "preserve_conflict",
+    "page_index": 46,
+    "object_id": "text_7e400bd11d66463f",
+    "reason": "speech_object_inside_preserve_region"
+   },
+   {
+    "kind": "dialogue_missing_translation",
+    "page_index": 46,
+    "object_id": "text_b3ace4c17fb648a2",
+    "reason": "bubble dialogue has source text/ink but empty translation (I-T3)"
+   },
+   {
+    "kind": "dialogue_missing_translation",
+    "page_index": 46,
+    "object_id": "text_74c703d403c84ded",
+    "reason": "bubble dialogue has source text/ink but empty translation (I-T3)"
+   },
+   {
+    "kind": "dialogue_missing_translation",
+    "page_index": 46,
+    "object_id": "text_7e400bd11d66463f",
+    "reason": "bubble dialogue has source text/ink but empty translation (I-T3)"
+   },
+   {
+    "kind": "retained_source_ink",
+    "page_index": 46,
+    "object_id": "text_347d1235a7034992",
+    "reason": "retained source ink under rendered translation",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "retained_source_ink",
+    "page_index": 46,
+    "object_id": "text_7c4f708c624041c2",
+    "reason": "retained source ink under rendered translation",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "retained_source_ink",
+    "page_index": 47,
+    "object_id": "text_d53fa4eca2b34047",
+    "reason": "retained source ink under rendered translation",
+    "residue_entries": 2,
+    "residue_reasons": [
+     "retained_source_ink_outside_box"
+    ]
+   },
+   {
+    "kind": "retained_source_ink",
+    "page_index": 47,
+    "object_id": "text_fc39a5ff99ab44a8",
+    "reason": "retained source ink under rendered translation",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "retained_source_ink",
+    "page_index": 49,
+    "object_id": "text_412d36ac6a6e4ef9",
+    "reason": "retained source ink under rendered translation",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "retained_source_ink",
+    "page_index": 50,
+    "object_id": "text_5d8506dd73f442cb",
+    "reason": "retained source ink under rendered translation",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "preserve_conflict",
+    "page_index": 51,
+    "object_id": "text_07e2ef8bddb04490",
+    "reason": "speech_object_inside_preserve_region"
+   },
+   {
+    "kind": "preserve_conflict",
+    "page_index": 51,
+    "object_id": "text_c3bfacc3c3434b09",
+    "reason": "speech_object_inside_preserve_region"
+   },
+   {
+    "kind": "dialogue_missing_translation",
+    "page_index": 51,
+    "object_id": "text_07e2ef8bddb04490",
+    "reason": "bubble dialogue has source text/ink but empty translation (I-T3)"
+   },
+   {
+    "kind": "dialogue_missing_translation",
+    "page_index": 51,
+    "object_id": "text_c3bfacc3c3434b09",
+    "reason": "bubble dialogue has source text/ink but empty translation (I-T3)"
+   },
+   {
+    "kind": "retained_source_ink",
+    "page_index": 51,
+    "object_id": "text_a69b7c8ef5c44ac1",
+    "reason": "retained source ink under rendered translation",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "retained_source_ink",
+    "page_index": 52,
+    "object_id": "text_ab075444728c4e8d",
+    "reason": "retained source ink under rendered translation",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "dialogue_missing_translation",
+    "page_index": 55,
+    "object_id": "text_0ef2766abea14460",
+    "reason": "bubble dialogue has source text/ink but empty translation (I-T3)"
+   },
+   {
+    "kind": "retained_source_ink",
+    "page_index": 57,
+    "object_id": "text_5572d17939d5484e",
+    "reason": "retained source ink under rendered translation",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "preserve_conflict",
+    "page_index": 58,
+    "object_id": "text_f491850d8f424f4e",
+    "reason": "speech_object_inside_preserve_region"
+   },
+   {
+    "kind": "dialogue_missing_translation",
+    "page_index": 58,
+    "object_id": "text_f491850d8f424f4e",
+    "reason": "bubble dialogue has source text/ink but empty translation (I-T3)"
+   },
+   {
+    "kind": "retained_source_ink",
+    "page_index": 59,
+    "object_id": "text_ade1868fbde84666",
+    "reason": "retained source ink under rendered translation",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "retained_source_ink",
+    "page_index": 61,
+    "object_id": "text_39106e6729964f6a",
+    "reason": "retained source ink under rendered translation",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "retained_source_ink",
+    "page_index": 61,
+    "object_id": "text_e2dd0a782fb74977",
+    "reason": "retained source ink under rendered translation",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink_outside_box"
+    ]
+   },
+   {
+    "kind": "retained_source_ink",
+    "page_index": 63,
+    "object_id": "text_cc8fd4cc36e44296",
+    "reason": "retained source ink under rendered translation",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "retained_source_ink",
+    "page_index": 63,
+    "object_id": "text_7494febddd2b41fe",
+    "reason": "retained source ink under rendered translation",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "preserve_conflict",
+    "page_index": 64,
+    "object_id": "text_763b14542e144d7f",
+    "reason": "speech_object_inside_preserve_region"
+   },
+   {
+    "kind": "dialogue_missing_translation",
+    "page_index": 64,
+    "object_id": "text_763b14542e144d7f",
+    "reason": "bubble dialogue has source text/ink but empty translation (I-T3)"
+   },
+   {
+    "kind": "retained_source_ink",
+    "page_index": 64,
+    "object_id": "text_bc7127859a1d4f7e",
+    "reason": "retained source ink under rendered translation",
+    "residue_entries": 1,
+    "residue_reasons": [
+     "retained_source_ink"
+    ]
+   },
+   {
+    "kind": "preserve_conflict",
+    "page_index": 65,
+    "object_id": "text_290a8b57912b4efc",
+    "reason": "speech_object_inside_preserve_region"
+   },
+   {
+    "kind": "preserve_conflict",
+    "page_index": 65,
+    "object_id": "text_ab2c6ae633794158",
+    "reason": "speech_object_inside_preserve_region"
+   },
+   {
+    "kind": "dialogue_missing_translation",
+    "page_index": 65,
+    "object_id": "text_290a8b57912b4efc",
+    "reason": "bubble dialogue has source text/ink but empty translation (I-T3)"
+   },
+   {
+    "kind": "dialogue_missing_translation",
+    "page_index": 65,
+    "object_id": "text_ab2c6ae633794158",
+    "reason": "bubble dialogue has source text/ink but empty translation (I-T3)"
+   }
+  ],
+  "finish_blocked": true,
+  "i_t2_dropped": 1,
+  "overlaps_dropped": 0,
+  "geometry_fragments_dropped": 0,
+  "duplicated_leading_trimmed": 0,
+  "hallucinations_blocked": 0,
+  "intentional_blanks": 119,
+  "blanks_settled": 0,
+  "balloon_objects_merged": 0,
+  "seam_copies": 3,
+  "seam_mirrors_created": 0,
+  "clean_rescue_ai": 0,
+  "clean_rescue_lama": 1,
+  "execution_mode": "reader_first",
+  "routes": {
+   "roles": {
+    "vision": {
+     "provider": "river",
+     "provider_label": "River",
+     "provider_base": "https://api.river.ai/v1",
+     "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "generation": 0,
+     "fallback": null,
+     "fallback_active": false,
+     "circuit_open": false,
+     "circuit_retry_in_s": 0.0,
+     "failure_class": "transient",
+     "consecutive_transient_failures": 0,
+     "last_status": 200,
+     "last_error": ""
+    },
+    "text": {
+     "provider": "river",
+     "provider_label": "River",
+     "provider_base": "https://api.river.ai/v1",
+     "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "generation": 0,
+     "fallback": null,
+     "fallback_active": false,
+     "circuit_open": false,
+     "circuit_retry_in_s": 0.0,
+     "failure_class": "transient",
+     "consecutive_transient_failures": 0,
+     "last_status": 200,
+     "last_error": ""
+    }
+   },
+   "text_explicit": false,
+   "history": []
+  },
+  "secondary_translation_policy": "reader_first_2pass",
+  "polish_policy": "reader_first_chapter_context",
+  "setting": "game",
+  "characters": [
+   {
+    "name": "Slime",
+    "note": "nhân vật chính dạng slime"
+   },
+   {
+    "name": "Queen Squish",
+    "note": "nữ hoàng slime"
+   },
+   {
+    "name": "Viewer",
+    "note": "khán giả xem stream"
+   },
+   {
+    "name": "Blonde Elf",
+    "note": "lính gác elf tóc vàng"
+   },
+   {
+    "name": "Lady Nellin",
+    "note": "tiểu thư elf"
+   },
+   {
+    "name": "Purple-Haired Elf",
+    "note": "elf tóc tím"
+   },
+   {
+    "name": "Elder",
+    "note": "trưởng lão"
+   },
+   {
+    "name": "Noblesse of Fire",
+    "note": "khán giả xem stream"
+   },
+   {
+    "name": "Villager",
+    "note": "dân làng tai dao"
+   },
+   {
+    "name": "Butcher",
+    "note": "người bán thịt trong làng"
+   },
+   {
+    "name": "Slam First Ask Later",
+    "note": "khán giả xem stream"
+   }
+  ],
+  "address": [
+   {
+    "pair": "slime -> all",
+    "pronouns": "em/mọi người"
+   },
+   {
+    "pair": "queen squish -> stream",
+    "pronouns": "ta/các người"
+   },
+   {
+    "pair": "viewer -> stream",
+    "pronouns": "tôi/cả nhà"
+   },
+   {
+    "pair": "blonde elf -> slime",
+    "pronouns": "ta/ngươi"
+   },
+   {
+    "pair": "blonde elf -> lady nellin",
+    "pronouns": "tôi/tiểu thư"
+   },
+   {
+    "pair": "lady nellin -> blonde elf",
+    "pronouns": "tôi/cậu"
+   },
+   {
+    "pair": "lady nellin -> slime",
+    "pronouns": "ta/ngươi"
+   },
+   {
+    "pair": "purple-haired elf -> lady nellin",
+    "pronouns": "tôi/cô"
+   },
+   {
+    "pair": "lady nellin -> purple-haired elf",
+    "pronouns": "tôi/cậu"
+   },
+   {
+    "pair": "elder -> lady nellin",
+    "pronouns": "ta/ngươi"
+   },
+   {
+    "pair": "lady nellin -> elder",
+    "pronouns": "ta/bà"
+   },
+   {
+    "pair": "noblesse of fire -> stream",
+    "pronouns": "tôi/cả nhà"
+   },
+   {
+    "pair": "villager -> lady nellin",
+    "pronouns": "tôi/tiểu thư"
+   },
+   {
+    "pair": "butcher -> nellin",
+    "pronouns": "tôi/tiểu thư"
+   },
+   {
+    "pair": "nellin -> butcher",
+    "pronouns": "tôi/anh"
+   },
+   {
+    "pair": "slime -> nellin",
+    "pronouns": "em/chị"
+   },
+   {
+    "pair": "slam first ask later -> all",
+    "pronouns": "tôi/cả nhà"
+   },
+   {
+    "pair": "viewer -> all",
+    "pronouns": "tôi/cả nhà"
+   }
+  ],
+  "glossary": {
+   "names": [
+    {
+     "source": "Slime",
+     "target": "Slime",
+     "note": "nhân vật chính dạng slime"
+    },
+    {
+     "source": "Queen Squish",
+     "target": "Queen Squish",
+     "note": "nữ hoàng slime"
+    },
+    {
+     "source": "Viewer",
+     "target": "Viewer",
+     "note": "khán giả xem stream"
+    },
+    {
+     "source": "Blonde Elf",
+     "target": "Blonde Elf",
+     "note": "lính gác elf tóc vàng"
+    },
+    {
+     "source": "Lady Nellin",
+     "target": "Lady Nellin",
+     "note": "tiểu thư elf"
+    },
+    {
+     "source": "Purple-Haired Elf",
+     "target": "Purple-Haired Elf",
+     "note": "elf tóc tím"
+    },
+    {
+     "source": "Noblesse of Fire",
+     "target": "Noblesse of Fire",
+     "note": "khán giả xem stream"
+    },
+    {
+     "source": "Butcher",
+     "target": "Butcher",
+     "note": "người bán thịt trong làng"
+    },
+    {
+     "source": "Slam First Ask Later",
+     "target": "Slam First Ask Later",
+     "note": "khán giả xem stream"
+    }
+   ],
+   "terms": [
+    {
+     "source": "knife-ear",
+     "target": "tai dao"
+    },
+    {
+     "source": "den",
+     "target": "hang ổ"
+    },
+    {
+     "source": "stream",
+     "target": "stream"
+    },
+    {
+     "source": "elder",
+     "target": "trưởng lão"
+    }
+   ]
+  },
+  "waterfall": {
+   "blocker_count": 0,
+   "peek_pages": [],
+   "l5_fixes": 0,
+   "l5_fix_samples": [],
+   "stages": {
+    "reader_first": {
+     "session_mode": true,
+     "sheets": 10,
+     "script_lines": 186,
+     "translated": 186,
+     "wall_s": 370.06,
+     "pass1_items": 310,
+     "pass1_read": 310,
+     "pass1_recall": 1.0,
+     "pass1_missing_after_rescue": 0,
+     "pass2_translated": 186,
+     "pass2_missing_after_rescue": 0,
+     "pass2_total": 186,
+     "routes": {
+      "roles": {
+       "vision": {
+        "provider": "river",
+        "provider_label": "River",
+        "provider_base": "https://api.river.ai/v1",
+        "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+        "generation": 0,
+        "fallback": null,
+        "fallback_active": false,
+        "circuit_open": false,
+        "circuit_retry_in_s": 0.0,
+        "failure_class": "transient",
+        "consecutive_transient_failures": 0,
+        "last_status": 200,
+        "last_error": ""
+       },
+       "text": {
+        "provider": "river",
+        "provider_label": "River",
+        "provider_base": "https://api.river.ai/v1",
+        "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+        "generation": 0,
+        "fallback": null,
+        "fallback_active": false,
+        "circuit_open": false,
+        "circuit_retry_in_s": 0.0,
+        "failure_class": "transient",
+        "consecutive_transient_failures": 0,
+        "last_status": 200,
+        "last_error": ""
+       }
+      },
+      "text_explicit": false,
+      "history": []
+     },
+     "pass1_route_lines": 310,
+     "pass2_route_lines": 186,
+     "pass1_cache_mode": "cached",
+     "pass2_cache_mode": "cached",
+     "pass1_compactions": 1,
+     "pass2_compactions": 0,
+     "code_1_flags": [],
+     "pass2_raw_chunks": []
+    }
+   },
+   "routes": {
+    "roles": {
+     "vision": {
+      "provider": "river",
+      "provider_label": "River",
+      "provider_base": "https://api.river.ai/v1",
+      "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+      "generation": 0,
+      "fallback": null,
+      "fallback_active": false,
+      "circuit_open": false,
+      "circuit_retry_in_s": 0.0,
+      "failure_class": "transient",
+      "consecutive_transient_failures": 0,
+      "last_status": 200,
+      "last_error": ""
+     },
+     "text": {
+      "provider": "river",
+      "provider_label": "River",
+      "provider_base": "https://api.river.ai/v1",
+      "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+      "generation": 0,
+      "fallback": null,
+      "fallback_active": false,
+      "circuit_open": false,
+      "circuit_retry_in_s": 0.0,
+      "failure_class": "transient",
+      "consecutive_transient_failures": 0,
+      "last_status": 200,
+      "last_error": ""
+     }
+    },
+    "text_explicit": false,
+    "history": []
+   },
+   "route_provenance_lines": 310
+  },
+  "waterfall_l0": {
+   "raw_objects": 310,
+   "core_dropped": 0,
+   "iou_dropped": 0,
+   "speck_dropped": 0,
+   "kept": 310
+  },
+  "waterfall_blockers": [],
+  "postprocess_tools": {},
+  "prompt_cache": {
+   "prompt_tokens": 75180,
+   "cached_tokens": 12032,
+   "cache_creation_tokens": 0,
+   "hit_pct": 16.0,
+   "calls": 18,
+   "calls_with_hit": 9,
+   "translate": {
+    "calls": 18,
+    "prompt_tokens": 75180,
+    "cached_tokens": 12032,
+    "cache_creation_tokens": 0,
+    "hit_pct": 16.0,
+    "calls_with_hit": 9
+   },
+   "postprocess": {
+    "calls": 0,
+    "prompt_tokens": 0,
+    "cached_tokens": 0,
+    "cache_creation_tokens": 0,
+    "hit_pct": 0.0,
+    "calls_with_hit": 0
+   },
+   "overall": {
+    "calls": 18,
+    "prompt_tokens": 75180,
+    "cached_tokens": 12032,
+    "cache_creation_tokens": 0,
+    "hit_pct": 16.0,
+    "calls_with_hit": 9
+   },
+   "stages": {
+    "translate": {
+     "calls": 18,
+     "prompt_tokens": 75180,
+     "cached_tokens": 12032,
+     "cache_creation_tokens": 0,
+     "hit_pct": 16.0,
+     "calls_with_hit": 9
+    }
+   },
+   "pass1": {
+    "calls": 10,
+    "prompt_tokens": 44478,
+    "cached_tokens": 6656,
+    "cache_creation_tokens": 0,
+    "hit_pct": 15.0,
+    "calls_with_hit": 6
+   },
+   "pass2": {
+    "calls": 8,
+    "prompt_tokens": 30702,
+    "cached_tokens": 5376,
+    "cache_creation_tokens": 0,
+    "hit_pct": 17.5,
+    "calls_with_hit": 3
+   }
+  },
+  "request_ledger": {
+   "requests": 18,
+   "unknown_cost_requests": 18,
+   "known_cost_usd": 0.0,
+   "reserved_unknown_usd": 0.0,
+   "reserved_estimated_usd": 0.0,
+   "unbounded_unknown_requests": 18,
+   "budget_committed_usd": 0.0,
+   "budget_exceeded": false,
+   "total_cost_usd": null,
+   "prompt_cache": {
+    "prompt_tokens": 75180,
+    "cached_tokens": 12032,
+    "cache_creation_tokens": 0,
+    "hit_pct": 16.0,
+    "calls": 18,
+    "calls_with_hit": 9,
+    "translate": {
+     "calls": 18,
+     "prompt_tokens": 75180,
+     "cached_tokens": 12032,
+     "cache_creation_tokens": 0,
+     "hit_pct": 16.0,
+     "calls_with_hit": 9
+    },
+    "postprocess": {
+     "calls": 0,
+     "prompt_tokens": 0,
+     "cached_tokens": 0,
+     "cache_creation_tokens": 0,
+     "hit_pct": 0.0,
+     "calls_with_hit": 0
+    },
+    "overall": {
+     "calls": 18,
+     "prompt_tokens": 75180,
+     "cached_tokens": 12032,
+     "cache_creation_tokens": 0,
+     "hit_pct": 16.0,
+     "calls_with_hit": 9
+    },
+    "stages": {
+     "translate": {
+      "calls": 18,
+      "prompt_tokens": 75180,
+      "cached_tokens": 12032,
+      "cache_creation_tokens": 0,
+      "hit_pct": 16.0,
+      "calls_with_hit": 9
+     }
+    }
+   },
+   "stages": {
+    "translate": {
+     "requests": 18,
+     "unknown_cost_requests": 18,
+     "known_cost_usd": 0.0,
+     "usage": {
+      "prompt_tokens": 75180,
+      "completion_tokens": 64444,
+      "total_tokens": 139624,
+      "prompt_tokens_details": {
+       "cached_tokens": 12032
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 57959
+      }
+     }
+    }
+   },
+   "routes": {
+    "vision:river:deepseek-ai/DeepSeek-V4.1-Flash-1214": {
+     "route_role": "vision",
+     "provider": "river",
+     "provider_base": "https://api.river.ai/v1",
+     "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "requests": 10,
+     "ok_requests": 10,
+     "known_cost_usd": 0.0,
+     "usage": {
+      "prompt_tokens": 44478,
+      "completion_tokens": 34494,
+      "total_tokens": 78972,
+      "prompt_tokens_details": {
+       "cached_tokens": 6656
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 32234
+      }
+     }
+    },
+    "text:river:deepseek-ai/DeepSeek-V4.1-Flash-1214": {
+     "route_role": "text",
+     "provider": "river",
+     "provider_base": "https://api.river.ai/v1",
+     "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "requests": 8,
+     "ok_requests": 8,
+     "known_cost_usd": 0.0,
+     "usage": {
+      "prompt_tokens": 30702,
+      "completion_tokens": 29950,
+      "total_tokens": 60652,
+      "prompt_tokens_details": {
+       "cached_tokens": 5376
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 25725
+      }
+     }
+    }
+   },
+   "attempts": [
+    {
+     "stage": "translate",
+     "lane": "primary",
+     "route_role": "vision",
+     "route_generation": 0,
+     "provider": "river",
+     "provider_base": "https://api.river.ai/v1",
+     "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "routed_provider": "river",
+     "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "attempt": 1,
+     "status": 200,
+     "elapsed_ms": 19576,
+     "finish_reason": "stop",
+     "usage": {
+      "prompt_tokens": 3766,
+      "completion_tokens": 2138,
+      "total_tokens": 5904,
+      "prompt_tokens_details": {
+       "cached_tokens": 0
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 1843
+      }
+     },
+     "cost_usd": null,
+     "cost_source": "unknown",
+     "billing_state": "unbounded_unknown",
+     "reserved_usd": 0.0,
+     "provider_error_code": null,
+     "provider_request_id": null,
+     "retryable": false,
+     "retry_after_s": null,
+     "request_id": 1
+    },
+    {
+     "stage": "translate",
+     "lane": "primary",
+     "route_role": "vision",
+     "route_generation": 0,
+     "provider": "river",
+     "provider_base": "https://api.river.ai/v1",
+     "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "routed_provider": "river",
+     "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "attempt": 1,
+     "status": 200,
+     "elapsed_ms": 9510,
+     "finish_reason": "stop",
+     "usage": {
+      "prompt_tokens": 4080,
+      "completion_tokens": 1325,
+      "total_tokens": 5405,
+      "prompt_tokens_details": {
+       "cached_tokens": 0
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 1124
+      }
+     },
+     "cost_usd": null,
+     "cost_source": "unknown",
+     "billing_state": "unbounded_unknown",
+     "reserved_usd": 0.0,
+     "provider_error_code": null,
+     "provider_request_id": null,
+     "retryable": false,
+     "retry_after_s": null,
+     "request_id": 2
+    },
+    {
+     "stage": "translate",
+     "lane": "primary",
+     "route_role": "vision",
+     "route_generation": 0,
+     "provider": "river",
+     "provider_base": "https://api.river.ai/v1",
+     "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "routed_provider": "river",
+     "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "attempt": 1,
+     "status": 200,
+     "elapsed_ms": 9877,
+     "finish_reason": "stop",
+     "usage": {
+      "prompt_tokens": 3721,
+      "completion_tokens": 1333,
+      "total_tokens": 5054,
+      "prompt_tokens_details": {
+       "cached_tokens": 768
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 1228
+      }
+     },
+     "cost_usd": null,
+     "cost_source": "unknown",
+     "billing_state": "unbounded_unknown",
+     "reserved_usd": 0.0,
+     "provider_error_code": null,
+     "provider_request_id": null,
+     "retryable": false,
+     "retry_after_s": null,
+     "request_id": 3
+    },
+    {
+     "stage": "translate",
+     "lane": "primary",
+     "route_role": "vision",
+     "route_generation": 0,
+     "provider": "river",
+     "provider_base": "https://api.river.ai/v1",
+     "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "routed_provider": "river",
+     "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "attempt": 1,
+     "status": 200,
+     "elapsed_ms": 13475,
+     "finish_reason": "stop",
+     "usage": {
+      "prompt_tokens": 4497,
+      "completion_tokens": 1676,
+      "total_tokens": 6173,
+      "prompt_tokens_details": {
+       "cached_tokens": 768
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 1182
+      }
+     },
+     "cost_usd": null,
+     "cost_source": "unknown",
+     "billing_state": "unbounded_unknown",
+     "reserved_usd": 0.0,
+     "provider_error_code": null,
+     "provider_request_id": null,
+     "retryable": false,
+     "retry_after_s": null,
+     "request_id": 4
+    },
+    {
+     "stage": "translate",
+     "lane": "primary",
+     "route_role": "vision",
+     "route_generation": 0,
+     "provider": "river",
+     "provider_base": "https://api.river.ai/v1",
+     "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "routed_provider": "river",
+     "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "attempt": 1,
+     "status": 200,
+     "elapsed_ms": 28266,
+     "finish_reason": "stop",
+     "usage": {
+      "prompt_tokens": 4894,
+      "completion_tokens": 5669,
+      "total_tokens": 10563,
+      "prompt_tokens_details": {
+       "cached_tokens": 1280
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 5415
+      }
+     },
+     "cost_usd": null,
+     "cost_source": "unknown",
+     "billing_state": "unbounded_unknown",
+     "reserved_usd": 0.0,
+     "provider_error_code": null,
+     "provider_request_id": null,
+     "retryable": false,
+     "retry_after_s": null,
+     "request_id": 5
+    },
+    {
+     "stage": "translate",
+     "lane": "primary",
+     "route_role": "vision",
+     "route_generation": 0,
+     "provider": "river",
+     "provider_base": "https://api.river.ai/v1",
+     "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "routed_provider": "river",
+     "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "attempt": 1,
+     "status": 200,
+     "elapsed_ms": 10825,
+     "finish_reason": "stop",
+     "usage": {
+      "prompt_tokens": 5167,
+      "completion_tokens": 1221,
+      "total_tokens": 6388,
+      "prompt_tokens_details": {
+       "cached_tokens": 0
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 1036
+      }
+     },
+     "cost_usd": null,
+     "cost_source": "unknown",
+     "billing_state": "unbounded_unknown",
+     "reserved_usd": 0.0,
+     "provider_error_code": null,
+     "provider_request_id": null,
+     "retryable": false,
+     "retry_after_s": null,
+     "request_id": 6
+    },
+    {
+     "stage": "translate",
+     "lane": "primary",
+     "route_role": "vision",
+     "route_generation": 0,
+     "provider": "river",
+     "provider_base": "https://api.river.ai/v1",
+     "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "routed_provider": "river",
+     "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "attempt": 1,
+     "status": 200,
+     "elapsed_ms": 28319,
+     "finish_reason": "stop",
+     "usage": {
+      "prompt_tokens": 4293,
+      "completion_tokens": 4804,
+      "total_tokens": 9097,
+      "prompt_tokens_details": {
+       "cached_tokens": 1280
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 4672
+      }
+     },
+     "cost_usd": null,
+     "cost_source": "unknown",
+     "billing_state": "unbounded_unknown",
+     "reserved_usd": 0.0,
+     "provider_error_code": null,
+     "provider_request_id": null,
+     "retryable": false,
+     "retry_after_s": null,
+     "request_id": 7
+    },
+    {
+     "stage": "translate",
+     "lane": "primary",
+     "route_role": "vision",
+     "route_generation": 0,
+     "provider": "river",
+     "provider_base": "https://api.river.ai/v1",
+     "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "routed_provider": "river",
+     "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "attempt": 1,
+     "status": 200,
+     "elapsed_ms": 8090,
+     "finish_reason": "stop",
+     "usage": {
+      "prompt_tokens": 5479,
+      "completion_tokens": 435,
+      "total_tokens": 5914,
+      "prompt_tokens_details": {
+       "cached_tokens": 1792
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 242
+      }
+     },
+     "cost_usd": null,
+     "cost_source": "unknown",
+     "billing_state": "unbounded_unknown",
+     "reserved_usd": 0.0,
+     "provider_error_code": null,
+     "provider_request_id": null,
+     "retryable": false,
+     "retry_after_s": null,
+     "request_id": 8
+    },
+    {
+     "stage": "translate",
+     "lane": "primary",
+     "route_role": "vision",
+     "route_generation": 0,
+     "provider": "river",
+     "provider_base": "https://api.river.ai/v1",
+     "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "routed_provider": "river",
+     "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "attempt": 1,
+     "status": 200,
+     "elapsed_ms": 65077,
+     "finish_reason": "stop",
+     "usage": {
+      "prompt_tokens": 4165,
+      "completion_tokens": 15232,
+      "total_tokens": 19397,
+      "prompt_tokens_details": {
+       "cached_tokens": 768
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 15084
+      }
+     },
+     "cost_usd": null,
+     "cost_source": "unknown",
+     "billing_state": "unbounded_unknown",
+     "reserved_usd": 0.0,
+     "provider_error_code": null,
+     "provider_request_id": null,
+     "retryable": false,
+     "retry_after_s": null,
+     "request_id": 9
+    },
+    {
+     "stage": "translate",
+     "lane": "primary",
+     "route_role": "vision",
+     "route_generation": 0,
+     "provider": "river",
+     "provider_base": "https://api.river.ai/v1",
+     "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "routed_provider": "river",
+     "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "attempt": 1,
+     "status": 200,
+     "elapsed_ms": 7725,
+     "finish_reason": "stop",
+     "usage": {
+      "prompt_tokens": 4416,
+      "completion_tokens": 661,
+      "total_tokens": 5077,
+      "prompt_tokens_details": {
+       "cached_tokens": 0
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 408
+      }
+     },
+     "cost_usd": null,
+     "cost_source": "unknown",
+     "billing_state": "unbounded_unknown",
+     "reserved_usd": 0.0,
+     "provider_error_code": null,
+     "provider_request_id": null,
+     "retryable": false,
+     "retry_after_s": null,
+     "request_id": 10
+    },
+    {
+     "stage": "translate",
+     "lane": "primary",
+     "route_role": "text",
+     "route_generation": 0,
+     "provider": "river",
+     "provider_base": "https://api.river.ai/v1",
+     "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "routed_provider": "river",
+     "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "attempt": 1,
+     "status": 200,
+     "elapsed_ms": 3383,
+     "finish_reason": "stop",
+     "usage": {
+      "prompt_tokens": 1586,
+      "completion_tokens": 273,
+      "total_tokens": 1859,
+      "prompt_tokens_details": {
+       "cached_tokens": 0
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 264
+      }
+     },
+     "cost_usd": null,
+     "cost_source": "unknown",
+     "billing_state": "unbounded_unknown",
+     "reserved_usd": 0.0,
+     "provider_error_code": null,
+     "provider_request_id": null,
+     "retryable": false,
+     "retry_after_s": null,
+     "request_id": 11
+    },
+    {
+     "stage": "translate",
+     "lane": "primary",
+     "route_role": "text",
+     "route_generation": 0,
+     "provider": "river",
+     "provider_base": "https://api.river.ai/v1",
+     "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "routed_provider": "river",
+     "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "attempt": 1,
+     "status": 200,
+     "elapsed_ms": 26805,
+     "finish_reason": "stop",
+     "usage": {
+      "prompt_tokens": 1887,
+      "completion_tokens": 6994,
+      "total_tokens": 8881,
+      "prompt_tokens_details": {
+       "cached_tokens": 0
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 6335
+      }
+     },
+     "cost_usd": null,
+     "cost_source": "unknown",
+     "billing_state": "unbounded_unknown",
+     "reserved_usd": 0.0,
+     "provider_error_code": null,
+     "provider_request_id": null,
+     "retryable": false,
+     "retry_after_s": null,
+     "request_id": 12
+    },
+    {
+     "stage": "translate",
+     "lane": "primary",
+     "route_role": "text",
+     "route_generation": 0,
+     "provider": "river",
+     "provider_base": "https://api.river.ai/v1",
+     "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "routed_provider": "river",
+     "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "attempt": 1,
+     "status": 200,
+     "elapsed_ms": 35993,
+     "finish_reason": "stop",
+     "usage": {
+      "prompt_tokens": 2857,
+      "completion_tokens": 9257,
+      "total_tokens": 12114,
+      "prompt_tokens_details": {
+       "cached_tokens": 0
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 8620
+      }
+     },
+     "cost_usd": null,
+     "cost_source": "unknown",
+     "billing_state": "unbounded_unknown",
+     "reserved_usd": 0.0,
+     "provider_error_code": null,
+     "provider_request_id": null,
+     "retryable": false,
+     "retry_after_s": null,
+     "request_id": 13
+    },
+    {
+     "stage": "translate",
+     "lane": "primary",
+     "route_role": "text",
+     "route_generation": 0,
+     "provider": "river",
+     "provider_base": "https://api.river.ai/v1",
+     "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "routed_provider": "river",
+     "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "attempt": 1,
+     "status": 200,
+     "elapsed_ms": 10334,
+     "finish_reason": "stop",
+     "usage": {
+      "prompt_tokens": 3563,
+      "completion_tokens": 1867,
+      "total_tokens": 5430,
+      "prompt_tokens_details": {
+       "cached_tokens": 1024
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 1193
+      }
+     },
+     "cost_usd": null,
+     "cost_source": "unknown",
+     "billing_state": "unbounded_unknown",
+     "reserved_usd": 0.0,
+     "provider_error_code": null,
+     "provider_request_id": null,
+     "retryable": false,
+     "retry_after_s": null,
+     "request_id": 14
+    },
+    {
+     "stage": "translate",
+     "lane": "primary",
+     "route_role": "text",
+     "route_generation": 0,
+     "provider": "river",
+     "provider_base": "https://api.river.ai/v1",
+     "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "routed_provider": "river",
+     "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "attempt": 1,
+     "status": 200,
+     "elapsed_ms": 13650,
+     "finish_reason": "stop",
+     "usage": {
+      "prompt_tokens": 4137,
+      "completion_tokens": 2731,
+      "total_tokens": 6868,
+      "prompt_tokens_details": {
+       "cached_tokens": 1792
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 1812
+      }
+     },
+     "cost_usd": null,
+     "cost_source": "unknown",
+     "billing_state": "unbounded_unknown",
+     "reserved_usd": 0.0,
+     "provider_error_code": null,
+     "provider_request_id": null,
+     "retryable": false,
+     "retry_after_s": null,
+     "request_id": 15
+    },
+    {
+     "stage": "translate",
+     "lane": "primary",
+     "route_role": "text",
+     "route_generation": 0,
+     "provider": "river",
+     "provider_base": "https://api.river.ai/v1",
+     "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "routed_provider": "river",
+     "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "attempt": 1,
+     "status": 200,
+     "elapsed_ms": 17028,
+     "finish_reason": "stop",
+     "usage": {
+      "prompt_tokens": 5158,
+      "completion_tokens": 3937,
+      "total_tokens": 9095,
+      "prompt_tokens_details": {
+       "cached_tokens": 0
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 3206
+      }
+     },
+     "cost_usd": null,
+     "cost_source": "unknown",
+     "billing_state": "unbounded_unknown",
+     "reserved_usd": 0.0,
+     "provider_error_code": null,
+     "provider_request_id": null,
+     "retryable": false,
+     "retry_after_s": null,
+     "request_id": 16
+    },
+    {
+     "stage": "translate",
+     "lane": "primary",
+     "route_role": "text",
+     "route_generation": 0,
+     "provider": "river",
+     "provider_base": "https://api.river.ai/v1",
+     "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "routed_provider": "river",
+     "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "attempt": 1,
+     "status": 200,
+     "elapsed_ms": 17711,
+     "finish_reason": "stop",
+     "usage": {
+      "prompt_tokens": 5841,
+      "completion_tokens": 4037,
+      "total_tokens": 9878,
+      "prompt_tokens_details": {
+       "cached_tokens": 0
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 3506
+      }
+     },
+     "cost_usd": null,
+     "cost_source": "unknown",
+     "billing_state": "unbounded_unknown",
+     "reserved_usd": 0.0,
+     "provider_error_code": null,
+     "provider_request_id": null,
+     "retryable": false,
+     "retry_after_s": null,
+     "request_id": 17
+    },
+    {
+     "stage": "translate",
+     "lane": "primary",
+     "route_role": "text",
+     "route_generation": 0,
+     "provider": "river",
+     "provider_base": "https://api.river.ai/v1",
+     "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "routed_provider": "river",
+     "routed_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "response_model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+     "attempt": 1,
+     "status": 200,
+     "elapsed_ms": 5650,
+     "finish_reason": "stop",
+     "usage": {
+      "prompt_tokens": 5673,
+      "completion_tokens": 854,
+      "total_tokens": 6527,
+      "prompt_tokens_details": {
+       "cached_tokens": 2560
+      },
+      "completion_tokens_details": {
+       "reasoning_tokens": 789
+      }
+     },
+     "cost_usd": null,
+     "cost_source": "unknown",
+     "billing_state": "unbounded_unknown",
+     "reserved_usd": 0.0,
+     "provider_error_code": null,
+     "provider_request_id": null,
+     "retryable": false,
+     "retry_after_s": null,
+     "request_id": 18
+    }
+   ],
+   "limits": {
+    "budget_usd": 0.3,
+    "total": 100,
+    "tracks_cost": false,
+    "enforce_budget": false,
+    "recovery_total": 132
+   },
+   "carried_over_requests": 0,
+   "lane_requests": {
+    "primary": 18,
+    "recovery": 0
+   },
+   "denied_requests": {},
+   "admitted_requests": 18,
+   "remaining_requests": 82,
+   "remaining_recovery_requests": 132,
+   "closed": true
+  },
+  "review_sheets": 0,
+  "review_strategy": "seam_only_fast",
+  "series_memory_deferred": "Chưa học bộ nhớ truyện: 52 blocker editorial và 0 lỗi layout; 0 lát chưa kiểm tra coverage, 0 lát chưa phục hồi xong.",
+  "chapter_budget_exceeded": false,
+  "budget_warning": false,
+  "qc_error_count": 0,
+  "render_error_count": 0,
+  "chapter_local_qc_pending": [],
+  "chapter_recovery_pending": [],
+  "chapter_requests_remaining": 82,
+  "chapter_requests_used": 18,
+  "chapter_unchecked_slices": [],
+  "manifest": "data/processed/9bbd076f/manifest.json",
+  "seam_repaints_applied": 3,
+  "render_checkpoint": {
+   "hits": 0,
+   "adopted": 0,
+   "misses": 66,
+   "saved": 66
+  },
+  "blocker_ledger": [
+   {
+    "page_index": 0,
+    "object_id": "text_8740e39121fe4446",
+    "box_id": null,
+    "root_kind": "missing_translation",
+    "kinds": [
+     "dialogue_missing_translation"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "bubble dialogue has source text/ink but empty translation (I-T3)"
+    ],
+    "object_ids": [
+     "text_8740e39121fe4446"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 0,
+    "object_id": "text_a9a8d6798f1f439c",
+    "box_id": null,
+    "root_kind": "missing_translation",
+    "kinds": [
+     "dialogue_missing_translation"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "bubble dialogue has source text/ink but empty translation (I-T3)"
+    ],
+    "object_ids": [
+     "text_a9a8d6798f1f439c"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 0,
+    "object_id": "text_e816d96bdcb74501",
+    "box_id": null,
+    "root_kind": "missing_translation",
+    "kinds": [
+     "dialogue_missing_translation"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "bubble dialogue has source text/ink but empty translation (I-T3)"
+    ],
+    "object_ids": [
+     "text_e816d96bdcb74501"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 0,
+    "object_id": "text_8740e39121fe4446",
+    "box_id": null,
+    "root_kind": "preserve_conflict",
+    "kinds": [
+     "preserve_conflict"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "speech_object_inside_preserve_region"
+    ],
+    "object_ids": [
+     "text_8740e39121fe4446"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 0,
+    "object_id": "text_a9a8d6798f1f439c",
+    "box_id": null,
+    "root_kind": "preserve_conflict",
+    "kinds": [
+     "preserve_conflict"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "speech_object_inside_preserve_region"
+    ],
+    "object_ids": [
+     "text_a9a8d6798f1f439c"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 0,
+    "object_id": "text_e816d96bdcb74501",
+    "box_id": null,
+    "root_kind": "preserve_conflict",
+    "kinds": [
+     "preserve_conflict"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "speech_object_inside_preserve_region"
+    ],
+    "object_ids": [
+     "text_e816d96bdcb74501"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 1,
+    "object_id": null,
+    "box_id": null,
+    "root_kind": "coverage_unchecked",
+    "kinds": [
+     "content_heavy_zero_box"
+    ],
+    "sources": [
+     "editorial"
+    ],
+    "reasons": [
+     "content-heavy page detected zero text boxes; coverage unchecked, requires review for missed source text"
+    ],
+    "object_ids": [],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 2,
+    "object_id": "text_c1b032ce37bf4c6d",
+    "box_id": "box_c1b032ce37bf4c6d",
+    "root_kind": "retained_ink",
+    "kinds": [
+     "post_inpaint_text_residue",
+     "retained_source_ink"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "retained source ink remains unresolved after clean",
+     "retained source ink under rendered translation"
+    ],
+    "object_ids": [
+     "text_c1b032ce37bf4c6d"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 3,
+    "object_id": "text_6fe6a142ae0849dc",
+    "box_id": null,
+    "root_kind": "missing_translation",
+    "kinds": [
+     "dialogue_missing_translation"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "bubble dialogue has source text/ink but empty translation (I-T3)"
+    ],
+    "object_ids": [
+     "text_6fe6a142ae0849dc"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 3,
+    "object_id": "text_6fe6a142ae0849dc",
+    "box_id": null,
+    "root_kind": "preserve_conflict",
+    "kinds": [
+     "preserve_conflict"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "speech_object_inside_preserve_region"
+    ],
+    "object_ids": [
+     "text_6fe6a142ae0849dc"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 3,
+    "object_id": "text_3a343e8f34564e66",
+    "box_id": "box_3a343e8f34564e66",
+    "root_kind": "retained_ink",
+    "kinds": [
+     "post_inpaint_text_residue",
+     "retained_source_ink"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "retained source ink remains unresolved after clean",
+     "retained source ink under rendered translation"
+    ],
+    "object_ids": [
+     "text_3a343e8f34564e66"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 4,
+    "object_id": "text_09014c04b74e4eeb",
+    "box_id": null,
+    "root_kind": "missing_translation",
+    "kinds": [
+     "dialogue_missing_translation"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "bubble dialogue has source text/ink but empty translation (I-T3)"
+    ],
+    "object_ids": [
+     "text_09014c04b74e4eeb"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 4,
+    "object_id": "text_09014c04b74e4eeb",
+    "box_id": null,
+    "root_kind": "preserve_conflict",
+    "kinds": [
+     "preserve_conflict"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "speech_object_inside_preserve_region"
+    ],
+    "object_ids": [
+     "text_09014c04b74e4eeb"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 4,
+    "object_id": "text_fcd3931819be4d8e",
+    "box_id": "box_fcd3931819be4d8e",
+    "root_kind": "retained_ink",
+    "kinds": [
+     "post_inpaint_text_residue",
+     "retained_source_ink"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "retained source ink remains unresolved after clean",
+     "retained source ink under rendered translation"
+    ],
+    "object_ids": [
+     "text_fcd3931819be4d8e"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 5,
+    "object_id": "text_ecc5ebfda7624dec",
+    "box_id": "box_ecc5ebfda7624dec",
+    "root_kind": "retained_ink",
+    "kinds": [
+     "post_inpaint_text_residue",
+     "retained_source_ink"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "retained source ink remains unresolved after clean",
+     "retained source ink under rendered translation"
+    ],
+    "object_ids": [
+     "text_ecc5ebfda7624dec"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 6,
+    "object_id": "text_199dfe6ae72b4447",
+    "box_id": "box_199dfe6ae72b4447",
+    "root_kind": "retained_ink",
+    "kinds": [
+     "post_inpaint_text_residue",
+     "retained_source_ink"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "retained source ink remains unresolved after clean",
+     "retained source ink under rendered translation"
+    ],
+    "object_ids": [
+     "text_199dfe6ae72b4447"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 6,
+    "object_id": "text_2b92ecfae5bf46f1",
+    "box_id": "box_2b92ecfae5bf46f1",
+    "root_kind": "retained_ink",
+    "kinds": [
+     "post_inpaint_text_residue",
+     "retained_source_ink"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "retained source ink remains unresolved after clean",
+     "retained source ink under rendered translation"
+    ],
+    "object_ids": [
+     "text_2b92ecfae5bf46f1"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 6,
+    "object_id": "text_31447dba610f4615",
+    "box_id": "box_31447dba610f4615",
+    "root_kind": "retained_ink",
+    "kinds": [
+     "post_inpaint_text_residue",
+     "retained_source_ink"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "retained source ink remains unresolved after clean",
+     "retained source ink under rendered translation"
+    ],
+    "object_ids": [
+     "text_31447dba610f4615"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 6,
+    "object_id": "text_3a1ba507608c453b",
+    "box_id": "box_3a1ba507608c453b",
+    "root_kind": "retained_ink",
+    "kinds": [
+     "post_inpaint_text_residue",
+     "retained_source_ink"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "retained source ink remains unresolved after clean",
+     "retained source ink under rendered translation"
+    ],
+    "object_ids": [
+     "text_3a1ba507608c453b"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 6,
+    "object_id": "text_f79c62517c0641b0",
+    "box_id": "box_f79c62517c0641b0",
+    "root_kind": "retained_ink",
+    "kinds": [
+     "post_inpaint_text_residue",
+     "retained_source_ink"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "retained source ink remains unresolved after clean",
+     "retained source ink under rendered translation"
+    ],
+    "object_ids": [
+     "text_f79c62517c0641b0"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 7,
+    "object_id": "text_0eb01e2d8d9c41c1",
+    "box_id": null,
+    "root_kind": "missing_translation",
+    "kinds": [
+     "dialogue_missing_translation"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "bubble dialogue has source text/ink but empty translation (I-T3)"
+    ],
+    "object_ids": [
+     "text_0eb01e2d8d9c41c1"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 7,
+    "object_id": "text_8145e1eaebd648b2",
+    "box_id": null,
+    "root_kind": "missing_translation",
+    "kinds": [
+     "dialogue_missing_translation"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "bubble dialogue has source text/ink but empty translation (I-T3)"
+    ],
+    "object_ids": [
+     "text_8145e1eaebd648b2"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 7,
+    "object_id": "text_8145e1eaebd648b2",
+    "box_id": null,
+    "root_kind": "preserve_conflict",
+    "kinds": [
+     "preserve_conflict"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "speech_object_inside_preserve_region"
+    ],
+    "object_ids": [
+     "text_8145e1eaebd648b2"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 7,
+    "object_id": "text_0eb01e2d8d9c41c1",
+    "box_id": null,
+    "root_kind": "story_object_missing_ocr",
+    "kinds": [
+     "story_object_missing_ocr"
+    ],
+    "sources": [
+     "editorial"
+    ],
+    "reasons": [
+     "active story object has neither OCR source nor translation"
+    ],
+    "object_ids": [
+     "text_0eb01e2d8d9c41c1"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 8,
+    "object_id": "text_e3a2043fd241442e",
+    "box_id": null,
+    "root_kind": "missing_translation",
+    "kinds": [
+     "dialogue_missing_translation"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "bubble dialogue has source text/ink but empty translation (I-T3)"
+    ],
+    "object_ids": [
+     "text_e3a2043fd241442e"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 8,
+    "object_id": "text_e3a2043fd241442e",
+    "box_id": null,
+    "root_kind": "preserve_conflict",
+    "kinds": [
+     "preserve_conflict"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "speech_object_inside_preserve_region"
+    ],
+    "object_ids": [
+     "text_e3a2043fd241442e"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 8,
+    "object_id": "text_8200a508280f4981",
+    "box_id": "box_8200a508280f4981",
+    "root_kind": "retained_ink",
+    "kinds": [
+     "post_inpaint_text_residue",
+     "retained_source_ink"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "retained source ink remains unresolved after clean",
+     "retained source ink under rendered translation"
+    ],
+    "object_ids": [
+     "text_8200a508280f4981"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 8,
+    "object_id": "text_9b4d12dcb50d41e8",
+    "box_id": "box_9b4d12dcb50d41e8",
+    "root_kind": "retained_ink",
+    "kinds": [
+     "post_inpaint_text_residue",
+     "retained_source_ink"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "retained source ink remains unresolved after clean",
+     "retained source ink under rendered translation"
+    ],
+    "object_ids": [
+     "text_9b4d12dcb50d41e8"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 10,
+    "object_id": "text_ace7313a358a4a4e",
+    "box_id": null,
+    "root_kind": "missing_translation",
+    "kinds": [
+     "dialogue_missing_translation"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "bubble dialogue has source text/ink but empty translation (I-T3)"
+    ],
+    "object_ids": [
+     "text_ace7313a358a4a4e"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 10,
+    "object_id": "text_ace7313a358a4a4e",
+    "box_id": null,
+    "root_kind": "preserve_conflict",
+    "kinds": [
+     "preserve_conflict"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "speech_object_inside_preserve_region"
+    ],
+    "object_ids": [
+     "text_ace7313a358a4a4e"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 13,
+    "object_id": "text_c196f8b427cf438f",
+    "box_id": null,
+    "root_kind": "missing_translation",
+    "kinds": [
+     "dialogue_missing_translation"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "bubble dialogue has source text/ink but empty translation (I-T3)"
+    ],
+    "object_ids": [
+     "text_c196f8b427cf438f"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 13,
+    "object_id": "text_c196f8b427cf438f",
+    "box_id": null,
+    "root_kind": "preserve_conflict",
+    "kinds": [
+     "preserve_conflict"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "speech_object_inside_preserve_region"
+    ],
+    "object_ids": [
+     "text_c196f8b427cf438f"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 15,
+    "object_id": "text_59ad17cbbc2a4a2c",
+    "box_id": null,
+    "root_kind": "missing_translation",
+    "kinds": [
+     "dialogue_missing_translation"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "bubble dialogue has source text/ink but empty translation (I-T3)"
+    ],
+    "object_ids": [
+     "text_59ad17cbbc2a4a2c"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 15,
+    "object_id": "text_59ad17cbbc2a4a2c",
+    "box_id": null,
+    "root_kind": "preserve_conflict",
+    "kinds": [
+     "preserve_conflict"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "speech_object_inside_preserve_region"
+    ],
+    "object_ids": [
+     "text_59ad17cbbc2a4a2c"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 15,
+    "object_id": "text_703a5c93dfe44f4e",
+    "box_id": "box_703a5c93dfe44f4e",
+    "root_kind": "retained_ink",
+    "kinds": [
+     "post_inpaint_text_residue",
+     "retained_source_ink"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "retained source ink remains unresolved after clean",
+     "retained source ink under rendered translation"
+    ],
+    "object_ids": [
+     "text_703a5c93dfe44f4e"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 16,
+    "object_id": "text_301d8bf7271a441d",
+    "box_id": null,
+    "root_kind": "missing_translation",
+    "kinds": [
+     "dialogue_missing_translation"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "bubble dialogue has source text/ink but empty translation (I-T3)"
+    ],
+    "object_ids": [
+     "text_301d8bf7271a441d"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 16,
+    "object_id": "text_301d8bf7271a441d",
+    "box_id": null,
+    "root_kind": "preserve_conflict",
+    "kinds": [
+     "preserve_conflict"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "speech_object_inside_preserve_region"
+    ],
+    "object_ids": [
+     "text_301d8bf7271a441d"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 16,
+    "object_id": "text_4166cd61a23f4aa4",
+    "box_id": "box_4166cd61a23f4aa4",
+    "root_kind": "retained_ink",
+    "kinds": [
+     "post_inpaint_text_residue",
+     "retained_source_ink"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "retained source ink remains unresolved after clean",
+     "retained source ink under rendered translation"
+    ],
+    "object_ids": [
+     "text_4166cd61a23f4aa4"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 16,
+    "object_id": "text_6e80692b1a4d4726",
+    "box_id": "box_6e80692b1a4d4726",
+    "root_kind": "retained_ink",
+    "kinds": [
+     "post_inpaint_text_residue",
+     "retained_source_ink"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "retained source ink remains unresolved after clean",
+     "retained source ink under rendered translation"
+    ],
+    "object_ids": [
+     "text_6e80692b1a4d4726"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 17,
+    "object_id": "text_9b854f982fcc4f2f",
+    "box_id": "box_9b854f982fcc4f2f",
+    "root_kind": "retained_ink",
+    "kinds": [
+     "post_inpaint_text_residue",
+     "retained_source_ink"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "retained source ink remains unresolved after clean",
+     "retained source ink under rendered translation"
+    ],
+    "object_ids": [
+     "text_9b854f982fcc4f2f"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 18,
+    "object_id": "text_247e30ece52c402b",
+    "box_id": "box_247e30ece52c402b",
+    "root_kind": "retained_ink",
+    "kinds": [
+     "post_inpaint_text_residue",
+     "retained_source_ink"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "retained source ink remains unresolved after clean",
+     "retained source ink under rendered translation"
+    ],
+    "object_ids": [
+     "text_247e30ece52c402b"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 19,
+    "object_id": "text_13ed09dd8ce74779",
+    "box_id": null,
+    "root_kind": "missing_translation",
+    "kinds": [
+     "dialogue_missing_translation"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "bubble dialogue has source text/ink but empty translation (I-T3)"
+    ],
+    "object_ids": [
+     "text_13ed09dd8ce74779"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 19,
+    "object_id": "text_8b1f96f373d041ab",
+    "box_id": null,
+    "root_kind": "missing_translation",
+    "kinds": [
+     "dialogue_missing_translation"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "bubble dialogue has source text/ink but empty translation (I-T3)"
+    ],
+    "object_ids": [
+     "text_8b1f96f373d041ab"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 19,
+    "object_id": "text_13ed09dd8ce74779",
+    "box_id": null,
+    "root_kind": "preserve_conflict",
+    "kinds": [
+     "preserve_conflict"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "speech_object_inside_preserve_region"
+    ],
+    "object_ids": [
+     "text_13ed09dd8ce74779"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 19,
+    "object_id": "text_8b1f96f373d041ab",
+    "box_id": null,
+    "root_kind": "preserve_conflict",
+    "kinds": [
+     "preserve_conflict"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "speech_object_inside_preserve_region"
+    ],
+    "object_ids": [
+     "text_8b1f96f373d041ab"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 19,
+    "object_id": "text_f5abd31c563248cc",
+    "box_id": "box_f5abd31c563248cc",
+    "root_kind": "retained_ink",
+    "kinds": [
+     "post_inpaint_text_residue",
+     "retained_source_ink"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "retained source ink remains unresolved after clean",
+     "retained source ink under rendered translation"
+    ],
+    "object_ids": [
+     "text_f5abd31c563248cc"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 20,
+    "object_id": "text_e6289f79e3314f8d",
+    "box_id": null,
+    "root_kind": "missing_translation",
+    "kinds": [
+     "dialogue_missing_translation"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "bubble dialogue has source text/ink but empty translation (I-T3)"
+    ],
+    "object_ids": [
+     "text_e6289f79e3314f8d"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 20,
+    "object_id": "text_e6289f79e3314f8d",
+    "box_id": null,
+    "root_kind": "preserve_conflict",
+    "kinds": [
+     "preserve_conflict"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "speech_object_inside_preserve_region"
+    ],
+    "object_ids": [
+     "text_e6289f79e3314f8d"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 20,
+    "object_id": "text_11c3184796834459",
+    "box_id": "box_11c3184796834459",
+    "root_kind": "retained_ink",
+    "kinds": [
+     "post_inpaint_text_residue",
+     "retained_source_ink"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "retained source ink remains unresolved after clean",
+     "retained source ink under rendered translation"
+    ],
+    "object_ids": [
+     "text_11c3184796834459"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 20,
+    "object_id": "text_406d22a7c7c9465b",
+    "box_id": "box_406d22a7c7c9465b",
+    "root_kind": "retained_ink",
+    "kinds": [
+     "post_inpaint_text_residue",
+     "retained_source_ink"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "retained source ink remains unresolved after clean",
+     "retained source ink under rendered translation"
+    ],
+    "object_ids": [
+     "text_406d22a7c7c9465b"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 20,
+    "object_id": "text_d19e1e9ae7e241d6",
+    "box_id": "box_d19e1e9ae7e241d6",
+    "root_kind": "retained_ink",
+    "kinds": [
+     "post_inpaint_text_residue",
+     "retained_source_ink"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "retained source ink remains unresolved after clean",
+     "retained source ink under rendered translation"
+    ],
+    "object_ids": [
+     "text_d19e1e9ae7e241d6"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 21,
+    "object_id": "text_c88ff347a7064f01",
+    "box_id": null,
+    "root_kind": "missing_translation",
+    "kinds": [
+     "dialogue_missing_translation"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "bubble dialogue has source text/ink but empty translation (I-T3)"
+    ],
+    "object_ids": [
+     "text_c88ff347a7064f01"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 21,
+    "object_id": "text_c88ff347a7064f01",
+    "box_id": null,
+    "root_kind": "preserve_conflict",
+    "kinds": [
+     "preserve_conflict"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "speech_object_inside_preserve_region"
+    ],
+    "object_ids": [
+     "text_c88ff347a7064f01"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 23,
+    "object_id": "text_ecf29952e0fc4bde",
+    "box_id": "box_ecf29952e0fc4bde",
+    "root_kind": "retained_ink",
+    "kinds": [
+     "post_inpaint_text_residue",
+     "retained_source_ink"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "retained source ink remains unresolved after clean",
+     "retained source ink under rendered translation"
+    ],
+    "object_ids": [
+     "text_ecf29952e0fc4bde"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 26,
+    "object_id": "text_17f4c9fc28de489a",
+    "box_id": null,
+    "root_kind": "missing_translation",
+    "kinds": [
+     "dialogue_missing_translation"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "bubble dialogue has source text/ink but empty translation (I-T3)"
+    ],
+    "object_ids": [
+     "text_17f4c9fc28de489a"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 26,
+    "object_id": "text_17f4c9fc28de489a",
+    "box_id": null,
+    "root_kind": "preserve_conflict",
+    "kinds": [
+     "preserve_conflict"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "speech_object_inside_preserve_region"
+    ],
+    "object_ids": [
+     "text_17f4c9fc28de489a"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 28,
+    "object_id": "text_2a577ee036604b0a",
+    "box_id": "box_2a577ee036604b0a",
+    "root_kind": "retained_ink",
+    "kinds": [
+     "post_inpaint_text_residue",
+     "retained_source_ink"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "retained source ink remains unresolved after clean",
+     "retained source ink under rendered translation"
+    ],
+    "object_ids": [
+     "text_2a577ee036604b0a"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 29,
+    "object_id": "text_0341ba89a1c54041",
+    "box_id": null,
+    "root_kind": "missing_translation",
+    "kinds": [
+     "dialogue_missing_translation"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "bubble dialogue has source text/ink but empty translation (I-T3)"
+    ],
+    "object_ids": [
+     "text_0341ba89a1c54041"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 29,
+    "object_id": "text_76eed6d0be7b43c2",
+    "box_id": null,
+    "root_kind": "missing_translation",
+    "kinds": [
+     "dialogue_missing_translation"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "bubble dialogue has source text/ink but empty translation (I-T3)"
+    ],
+    "object_ids": [
+     "text_76eed6d0be7b43c2"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 29,
+    "object_id": "text_0341ba89a1c54041",
+    "box_id": null,
+    "root_kind": "preserve_conflict",
+    "kinds": [
+     "preserve_conflict"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "speech_object_inside_preserve_region"
+    ],
+    "object_ids": [
+     "text_0341ba89a1c54041"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 29,
+    "object_id": "text_76eed6d0be7b43c2",
+    "box_id": null,
+    "root_kind": "preserve_conflict",
+    "kinds": [
+     "preserve_conflict"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "speech_object_inside_preserve_region"
+    ],
+    "object_ids": [
+     "text_76eed6d0be7b43c2"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 29,
+    "object_id": "text_ae5f03bc2f2844c4",
+    "box_id": "box_ae5f03bc2f2844c4",
+    "root_kind": "retained_ink",
+    "kinds": [
+     "post_inpaint_text_residue",
+     "retained_source_ink"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "retained source ink remains unresolved after clean",
+     "retained source ink under rendered translation"
+    ],
+    "object_ids": [
+     "text_ae5f03bc2f2844c4"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 29,
+    "object_id": "text_efb8a610f4124718",
+    "box_id": "box_efb8a610f4124718",
+    "root_kind": "retained_ink",
+    "kinds": [
+     "post_inpaint_text_residue",
+     "retained_source_ink"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "retained source ink remains unresolved after clean",
+     "retained source ink under rendered translation"
+    ],
+    "object_ids": [
+     "text_efb8a610f4124718"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 31,
+    "object_id": "text_3acce926609e480e",
+    "box_id": null,
+    "root_kind": "missing_translation",
+    "kinds": [
+     "dialogue_missing_translation"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "bubble dialogue has source text/ink but empty translation (I-T3)"
+    ],
+    "object_ids": [
+     "text_3acce926609e480e"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 31,
+    "object_id": "text_775f642ee3434c5b",
+    "box_id": null,
+    "root_kind": "missing_translation",
+    "kinds": [
+     "dialogue_missing_translation"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "bubble dialogue has source text/ink but empty translation (I-T3)"
+    ],
+    "object_ids": [
+     "text_775f642ee3434c5b"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 31,
+    "object_id": "text_a98bca095a22461d",
+    "box_id": null,
+    "root_kind": "missing_translation",
+    "kinds": [
+     "dialogue_missing_translation"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "bubble dialogue has source text/ink but empty translation (I-T3)"
+    ],
+    "object_ids": [
+     "text_a98bca095a22461d"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 31,
+    "object_id": "text_3acce926609e480e",
+    "box_id": null,
+    "root_kind": "preserve_conflict",
+    "kinds": [
+     "preserve_conflict"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "speech_object_inside_preserve_region"
+    ],
+    "object_ids": [
+     "text_3acce926609e480e"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 31,
+    "object_id": "text_775f642ee3434c5b",
+    "box_id": null,
+    "root_kind": "preserve_conflict",
+    "kinds": [
+     "preserve_conflict"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "speech_object_inside_preserve_region"
+    ],
+    "object_ids": [
+     "text_775f642ee3434c5b"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 31,
+    "object_id": "text_a98bca095a22461d",
+    "box_id": null,
+    "root_kind": "preserve_conflict",
+    "kinds": [
+     "preserve_conflict"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "speech_object_inside_preserve_region"
+    ],
+    "object_ids": [
+     "text_a98bca095a22461d"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 31,
+    "object_id": "text_2dabc4b15f604a65",
+    "box_id": "box_2dabc4b15f604a65",
+    "root_kind": "retained_ink",
+    "kinds": [
+     "post_inpaint_text_residue",
+     "retained_source_ink"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "retained source ink remains unresolved after clean",
+     "retained source ink under rendered translation"
+    ],
+    "object_ids": [
+     "text_2dabc4b15f604a65"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 32,
+    "object_id": "text_34643cf264614ec5",
+    "box_id": null,
+    "root_kind": "missing_translation",
+    "kinds": [
+     "dialogue_missing_translation"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "bubble dialogue has source text/ink but empty translation (I-T3)"
+    ],
+    "object_ids": [
+     "text_34643cf264614ec5"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 32,
+    "object_id": "text_69701974f71a40cf",
+    "box_id": null,
+    "root_kind": "missing_translation",
+    "kinds": [
+     "dialogue_missing_translation"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "bubble dialogue has source text/ink but empty translation (I-T3)"
+    ],
+    "object_ids": [
+     "text_69701974f71a40cf"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 32,
+    "object_id": "text_e25f132ff4604295",
+    "box_id": null,
+    "root_kind": "missing_translation",
+    "kinds": [
+     "dialogue_missing_translation"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "bubble dialogue has source text/ink but empty translation (I-T3)"
+    ],
+    "object_ids": [
+     "text_e25f132ff4604295"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 32,
+    "object_id": "text_34643cf264614ec5",
+    "box_id": null,
+    "root_kind": "preserve_conflict",
+    "kinds": [
+     "preserve_conflict"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "speech_object_inside_preserve_region"
+    ],
+    "object_ids": [
+     "text_34643cf264614ec5"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 32,
+    "object_id": "text_69701974f71a40cf",
+    "box_id": null,
+    "root_kind": "preserve_conflict",
+    "kinds": [
+     "preserve_conflict"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "speech_object_inside_preserve_region"
+    ],
+    "object_ids": [
+     "text_69701974f71a40cf"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 32,
+    "object_id": "text_e25f132ff4604295",
+    "box_id": null,
+    "root_kind": "preserve_conflict",
+    "kinds": [
+     "preserve_conflict"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "speech_object_inside_preserve_region"
+    ],
+    "object_ids": [
+     "text_e25f132ff4604295"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 33,
+    "object_id": "text_d2c700ddfd22473c",
+    "box_id": null,
+    "root_kind": "missing_translation",
+    "kinds": [
+     "dialogue_missing_translation"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "bubble dialogue has source text/ink but empty translation (I-T3)"
+    ],
+    "object_ids": [
+     "text_d2c700ddfd22473c"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 33,
+    "object_id": "text_d2c700ddfd22473c",
+    "box_id": null,
+    "root_kind": "preserve_conflict",
+    "kinds": [
+     "preserve_conflict"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "speech_object_inside_preserve_region"
+    ],
+    "object_ids": [
+     "text_d2c700ddfd22473c"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 33,
+    "object_id": "text_07a61020b0f54ebf",
+    "box_id": "box_07a61020b0f54ebf",
+    "root_kind": "retained_ink",
+    "kinds": [
+     "post_inpaint_text_residue",
+     "retained_source_ink"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "retained source ink remains unresolved after clean",
+     "retained source ink under rendered translation"
+    ],
+    "object_ids": [
+     "text_07a61020b0f54ebf"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 34,
+    "object_id": "text_21712b39582e4483",
+    "box_id": null,
+    "root_kind": "missing_translation",
+    "kinds": [
+     "dialogue_missing_translation"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "bubble dialogue has source text/ink but empty translation (I-T3)"
+    ],
+    "object_ids": [
+     "text_21712b39582e4483"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 34,
+    "object_id": "text_21712b39582e4483",
+    "box_id": null,
+    "root_kind": "preserve_conflict",
+    "kinds": [
+     "preserve_conflict"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "speech_object_inside_preserve_region"
+    ],
+    "object_ids": [
+     "text_21712b39582e4483"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 36,
+    "object_id": "text_70af195e01924979",
+    "box_id": null,
+    "root_kind": "missing_translation",
+    "kinds": [
+     "dialogue_missing_translation"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "bubble dialogue has source text/ink but empty translation (I-T3)"
+    ],
+    "object_ids": [
+     "text_70af195e01924979"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 36,
+    "object_id": "text_70af195e01924979",
+    "box_id": null,
+    "root_kind": "story_object_missing_ocr",
+    "kinds": [
+     "story_object_missing_ocr"
+    ],
+    "sources": [
+     "editorial"
+    ],
+    "reasons": [
+     "active story object has neither OCR source nor translation"
+    ],
+    "object_ids": [
+     "text_70af195e01924979"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 37,
+    "object_id": "text_adad10e4272742ae",
+    "box_id": null,
+    "root_kind": "missing_translation",
+    "kinds": [
+     "dialogue_missing_translation"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "bubble dialogue has source text/ink but empty translation (I-T3)"
+    ],
+    "object_ids": [
+     "text_adad10e4272742ae"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 37,
+    "object_id": "text_adad10e4272742ae",
+    "box_id": null,
+    "root_kind": "preserve_conflict",
+    "kinds": [
+     "preserve_conflict"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "speech_object_inside_preserve_region"
+    ],
+    "object_ids": [
+     "text_adad10e4272742ae"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 37,
+    "object_id": "text_379e40f0443e4f4c",
+    "box_id": "box_379e40f0443e4f4c",
+    "root_kind": "retained_ink",
+    "kinds": [
+     "post_inpaint_text_residue",
+     "retained_source_ink"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "retained source ink remains unresolved after clean",
+     "retained source ink under rendered translation"
+    ],
+    "object_ids": [
+     "text_379e40f0443e4f4c"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 38,
+    "object_id": "text_995af6b1d23b489a",
+    "box_id": "box_995af6b1d23b489a",
+    "root_kind": "retained_ink",
+    "kinds": [
+     "post_inpaint_text_residue",
+     "retained_source_ink"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "retained source ink remains unresolved after clean",
+     "retained source ink under rendered translation"
+    ],
+    "object_ids": [
+     "text_995af6b1d23b489a"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 39,
+    "object_id": "text_e14f194f76be48d5",
+    "box_id": null,
+    "root_kind": "missing_translation",
+    "kinds": [
+     "dialogue_missing_translation"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "bubble dialogue has source text/ink but empty translation (I-T3)"
+    ],
+    "object_ids": [
+     "text_e14f194f76be48d5"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 39,
+    "object_id": "text_e14f194f76be48d5",
+    "box_id": null,
+    "root_kind": "preserve_conflict",
+    "kinds": [
+     "preserve_conflict"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "speech_object_inside_preserve_region"
+    ],
+    "object_ids": [
+     "text_e14f194f76be48d5"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 39,
+    "object_id": "text_db15cb18640a4c3a",
+    "box_id": "box_db15cb18640a4c3a",
+    "root_kind": "retained_ink",
+    "kinds": [
+     "post_inpaint_text_residue",
+     "retained_source_ink"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "retained source ink remains unresolved after clean",
+     "retained source ink under rendered translation"
+    ],
+    "object_ids": [
+     "text_db15cb18640a4c3a"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 41,
+    "object_id": "text_30b931076e154014",
+    "box_id": null,
+    "root_kind": "missing_translation",
+    "kinds": [
+     "dialogue_missing_translation"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "bubble dialogue has source text/ink but empty translation (I-T3)"
+    ],
+    "object_ids": [
+     "text_30b931076e154014"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 41,
+    "object_id": "text_30b931076e154014",
+    "box_id": null,
+    "root_kind": "preserve_conflict",
+    "kinds": [
+     "preserve_conflict"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "speech_object_inside_preserve_region"
+    ],
+    "object_ids": [
+     "text_30b931076e154014"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 42,
+    "object_id": "text_fa42c4903c3c4cbf",
+    "box_id": null,
+    "root_kind": "missing_translation",
+    "kinds": [
+     "dialogue_missing_translation"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "bubble dialogue has source text/ink but empty translation (I-T3)"
+    ],
+    "object_ids": [
+     "text_fa42c4903c3c4cbf"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 42,
+    "object_id": "text_fa42c4903c3c4cbf",
+    "box_id": null,
+    "root_kind": "story_object_missing_ocr",
+    "kinds": [
+     "story_object_missing_ocr"
+    ],
+    "sources": [
+     "editorial"
+    ],
+    "reasons": [
+     "active story object has neither OCR source nor translation"
+    ],
+    "object_ids": [
+     "text_fa42c4903c3c4cbf"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 44,
+    "object_id": "text_721ec2f44b6942fa",
+    "box_id": "box_721ec2f44b6942fa",
+    "root_kind": "retained_ink",
+    "kinds": [
+     "post_inpaint_text_residue",
+     "retained_source_ink"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "retained source ink remains unresolved after clean",
+     "retained source ink under rendered translation"
+    ],
+    "object_ids": [
+     "text_721ec2f44b6942fa"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 45,
+    "object_id": "text_d6b6a8015c66483d",
+    "box_id": "box_d6b6a8015c66483d",
+    "root_kind": "retained_ink",
+    "kinds": [
+     "post_inpaint_text_residue",
+     "retained_source_ink"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "retained source ink remains unresolved after clean",
+     "retained source ink under rendered translation"
+    ],
+    "object_ids": [
+     "text_d6b6a8015c66483d"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 46,
+    "object_id": "text_74c703d403c84ded",
+    "box_id": null,
+    "root_kind": "missing_translation",
+    "kinds": [
+     "dialogue_missing_translation"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "bubble dialogue has source text/ink but empty translation (I-T3)"
+    ],
+    "object_ids": [
+     "text_74c703d403c84ded"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 46,
+    "object_id": "text_7e400bd11d66463f",
+    "box_id": null,
+    "root_kind": "missing_translation",
+    "kinds": [
+     "dialogue_missing_translation"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "bubble dialogue has source text/ink but empty translation (I-T3)"
+    ],
+    "object_ids": [
+     "text_7e400bd11d66463f"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 46,
+    "object_id": "text_b3ace4c17fb648a2",
+    "box_id": null,
+    "root_kind": "missing_translation",
+    "kinds": [
+     "dialogue_missing_translation"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "bubble dialogue has source text/ink but empty translation (I-T3)"
+    ],
+    "object_ids": [
+     "text_b3ace4c17fb648a2"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 46,
+    "object_id": "text_74c703d403c84ded",
+    "box_id": null,
+    "root_kind": "preserve_conflict",
+    "kinds": [
+     "preserve_conflict"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "speech_object_inside_preserve_region"
+    ],
+    "object_ids": [
+     "text_74c703d403c84ded"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 46,
+    "object_id": "text_7e400bd11d66463f",
+    "box_id": null,
+    "root_kind": "preserve_conflict",
+    "kinds": [
+     "preserve_conflict"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "speech_object_inside_preserve_region"
+    ],
+    "object_ids": [
+     "text_7e400bd11d66463f"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 46,
+    "object_id": "text_b3ace4c17fb648a2",
+    "box_id": null,
+    "root_kind": "preserve_conflict",
+    "kinds": [
+     "preserve_conflict"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "speech_object_inside_preserve_region"
+    ],
+    "object_ids": [
+     "text_b3ace4c17fb648a2"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 46,
+    "object_id": "text_347d1235a7034992",
+    "box_id": "box_347d1235a7034992",
+    "root_kind": "retained_ink",
+    "kinds": [
+     "post_inpaint_text_residue",
+     "retained_source_ink"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "retained source ink remains unresolved after clean",
+     "retained source ink under rendered translation"
+    ],
+    "object_ids": [
+     "text_347d1235a7034992"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 46,
+    "object_id": "text_7c4f708c624041c2",
+    "box_id": "box_7c4f708c624041c2",
+    "root_kind": "retained_ink",
+    "kinds": [
+     "post_inpaint_text_residue",
+     "retained_source_ink"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "retained source ink remains unresolved after clean",
+     "retained source ink under rendered translation"
+    ],
+    "object_ids": [
+     "text_7c4f708c624041c2"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 47,
+    "object_id": "text_d53fa4eca2b34047",
+    "box_id": "box_d53fa4eca2b34047",
+    "root_kind": "retained_ink",
+    "kinds": [
+     "post_inpaint_text_residue",
+     "retained_source_ink"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "retained source ink remains unresolved after clean",
+     "retained source ink under rendered translation"
+    ],
+    "object_ids": [
+     "text_d53fa4eca2b34047"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 47,
+    "object_id": "text_fc39a5ff99ab44a8",
+    "box_id": "box_fc39a5ff99ab44a8",
+    "root_kind": "retained_ink",
+    "kinds": [
+     "post_inpaint_text_residue",
+     "retained_source_ink"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "retained source ink remains unresolved after clean",
+     "retained source ink under rendered translation"
+    ],
+    "object_ids": [
+     "text_fc39a5ff99ab44a8"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 49,
+    "object_id": "text_412d36ac6a6e4ef9",
+    "box_id": "box_412d36ac6a6e4ef9",
+    "root_kind": "retained_ink",
+    "kinds": [
+     "post_inpaint_text_residue",
+     "retained_source_ink"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "retained source ink remains unresolved after clean",
+     "retained source ink under rendered translation"
+    ],
+    "object_ids": [
+     "text_412d36ac6a6e4ef9"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 50,
+    "object_id": "text_5d8506dd73f442cb",
+    "box_id": "box_5d8506dd73f442cb",
+    "root_kind": "retained_ink",
+    "kinds": [
+     "post_inpaint_text_residue",
+     "retained_source_ink"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "retained source ink remains unresolved after clean",
+     "retained source ink under rendered translation"
+    ],
+    "object_ids": [
+     "text_5d8506dd73f442cb"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 51,
+    "object_id": "text_07e2ef8bddb04490",
+    "box_id": null,
+    "root_kind": "missing_translation",
+    "kinds": [
+     "dialogue_missing_translation"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "bubble dialogue has source text/ink but empty translation (I-T3)"
+    ],
+    "object_ids": [
+     "text_07e2ef8bddb04490"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 51,
+    "object_id": "text_c3bfacc3c3434b09",
+    "box_id": null,
+    "root_kind": "missing_translation",
+    "kinds": [
+     "dialogue_missing_translation"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "bubble dialogue has source text/ink but empty translation (I-T3)"
+    ],
+    "object_ids": [
+     "text_c3bfacc3c3434b09"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 51,
+    "object_id": "text_07e2ef8bddb04490",
+    "box_id": null,
+    "root_kind": "preserve_conflict",
+    "kinds": [
+     "preserve_conflict"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "speech_object_inside_preserve_region"
+    ],
+    "object_ids": [
+     "text_07e2ef8bddb04490"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 51,
+    "object_id": "text_c3bfacc3c3434b09",
+    "box_id": null,
+    "root_kind": "preserve_conflict",
+    "kinds": [
+     "preserve_conflict"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "speech_object_inside_preserve_region"
+    ],
+    "object_ids": [
+     "text_c3bfacc3c3434b09"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 51,
+    "object_id": "text_a69b7c8ef5c44ac1",
+    "box_id": "box_a69b7c8ef5c44ac1",
+    "root_kind": "retained_ink",
+    "kinds": [
+     "post_inpaint_text_residue",
+     "retained_source_ink"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "retained source ink remains unresolved after clean",
+     "retained source ink under rendered translation"
+    ],
+    "object_ids": [
+     "text_a69b7c8ef5c44ac1"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 52,
+    "object_id": "text_ab075444728c4e8d",
+    "box_id": "box_ab075444728c4e8d",
+    "root_kind": "retained_ink",
+    "kinds": [
+     "post_inpaint_text_residue",
+     "retained_source_ink"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "retained source ink remains unresolved after clean",
+     "retained source ink under rendered translation"
+    ],
+    "object_ids": [
+     "text_ab075444728c4e8d"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 55,
+    "object_id": "text_0ef2766abea14460",
+    "box_id": null,
+    "root_kind": "missing_translation",
+    "kinds": [
+     "dialogue_missing_translation"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "bubble dialogue has source text/ink but empty translation (I-T3)"
+    ],
+    "object_ids": [
+     "text_0ef2766abea14460"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 55,
+    "object_id": "text_0ef2766abea14460",
+    "box_id": null,
+    "root_kind": "story_object_missing_ocr",
+    "kinds": [
+     "story_object_missing_ocr"
+    ],
+    "sources": [
+     "editorial"
+    ],
+    "reasons": [
+     "active story object has neither OCR source nor translation"
+    ],
+    "object_ids": [
+     "text_0ef2766abea14460"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 57,
+    "object_id": "text_5572d17939d5484e",
+    "box_id": "box_5572d17939d5484e",
+    "root_kind": "retained_ink",
+    "kinds": [
+     "post_inpaint_text_residue",
+     "retained_source_ink"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "retained source ink remains unresolved after clean",
+     "retained source ink under rendered translation"
+    ],
+    "object_ids": [
+     "text_5572d17939d5484e"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 58,
+    "object_id": "text_f491850d8f424f4e",
+    "box_id": null,
+    "root_kind": "missing_translation",
+    "kinds": [
+     "dialogue_missing_translation"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "bubble dialogue has source text/ink but empty translation (I-T3)"
+    ],
+    "object_ids": [
+     "text_f491850d8f424f4e"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 58,
+    "object_id": "text_f491850d8f424f4e",
+    "box_id": null,
+    "root_kind": "preserve_conflict",
+    "kinds": [
+     "preserve_conflict"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "speech_object_inside_preserve_region"
+    ],
+    "object_ids": [
+     "text_f491850d8f424f4e"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 59,
+    "object_id": "text_ade1868fbde84666",
+    "box_id": "box_ade1868fbde84666",
+    "root_kind": "retained_ink",
+    "kinds": [
+     "post_inpaint_text_residue",
+     "retained_source_ink"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "retained source ink remains unresolved after clean",
+     "retained source ink under rendered translation"
+    ],
+    "object_ids": [
+     "text_ade1868fbde84666"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 61,
+    "object_id": "text_39106e6729964f6a",
+    "box_id": "box_39106e6729964f6a",
+    "root_kind": "retained_ink",
+    "kinds": [
+     "post_inpaint_text_residue",
+     "retained_source_ink"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "retained source ink remains unresolved after clean",
+     "retained source ink under rendered translation"
+    ],
+    "object_ids": [
+     "text_39106e6729964f6a"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 61,
+    "object_id": "text_e2dd0a782fb74977",
+    "box_id": "box_e2dd0a782fb74977",
+    "root_kind": "retained_ink",
+    "kinds": [
+     "post_inpaint_text_residue",
+     "retained_source_ink"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "retained source ink remains unresolved after clean",
+     "retained source ink under rendered translation"
+    ],
+    "object_ids": [
+     "text_e2dd0a782fb74977"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 62,
+    "object_id": null,
+    "box_id": null,
+    "root_kind": "coverage_unchecked",
+    "kinds": [
+     "content_heavy_zero_box"
+    ],
+    "sources": [
+     "editorial"
+    ],
+    "reasons": [
+     "content-heavy page detected zero text boxes; coverage unchecked, requires review for missed source text"
+    ],
+    "object_ids": [],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 63,
+    "object_id": "text_7494febddd2b41fe",
+    "box_id": "box_7494febddd2b41fe",
+    "root_kind": "retained_ink",
+    "kinds": [
+     "post_inpaint_text_residue",
+     "retained_source_ink"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "retained source ink remains unresolved after clean",
+     "retained source ink under rendered translation"
+    ],
+    "object_ids": [
+     "text_7494febddd2b41fe"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 63,
+    "object_id": "text_cc8fd4cc36e44296",
+    "box_id": "box_cc8fd4cc36e44296",
+    "root_kind": "retained_ink",
+    "kinds": [
+     "post_inpaint_text_residue",
+     "retained_source_ink"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "retained source ink remains unresolved after clean",
+     "retained source ink under rendered translation"
+    ],
+    "object_ids": [
+     "text_cc8fd4cc36e44296"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 64,
+    "object_id": "text_763b14542e144d7f",
+    "box_id": null,
+    "root_kind": "missing_translation",
+    "kinds": [
+     "dialogue_missing_translation"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "bubble dialogue has source text/ink but empty translation (I-T3)"
+    ],
+    "object_ids": [
+     "text_763b14542e144d7f"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 64,
+    "object_id": "text_763b14542e144d7f",
+    "box_id": null,
+    "root_kind": "preserve_conflict",
+    "kinds": [
+     "preserve_conflict"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "speech_object_inside_preserve_region"
+    ],
+    "object_ids": [
+     "text_763b14542e144d7f"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 64,
+    "object_id": "text_bc7127859a1d4f7e",
+    "box_id": "box_bc7127859a1d4f7e",
+    "root_kind": "retained_ink",
+    "kinds": [
+     "post_inpaint_text_residue",
+     "retained_source_ink"
+    ],
+    "sources": [
+     "editorial",
+     "finish"
+    ],
+    "reasons": [
+     "retained source ink remains unresolved after clean",
+     "retained source ink under rendered translation"
+    ],
+    "object_ids": [
+     "text_bc7127859a1d4f7e"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 65,
+    "object_id": "text_290a8b57912b4efc",
+    "box_id": null,
+    "root_kind": "missing_translation",
+    "kinds": [
+     "dialogue_missing_translation"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "bubble dialogue has source text/ink but empty translation (I-T3)"
+    ],
+    "object_ids": [
+     "text_290a8b57912b4efc"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 65,
+    "object_id": "text_ab2c6ae633794158",
+    "box_id": null,
+    "root_kind": "missing_translation",
+    "kinds": [
+     "dialogue_missing_translation"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "bubble dialogue has source text/ink but empty translation (I-T3)"
+    ],
+    "object_ids": [
+     "text_ab2c6ae633794158"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 65,
+    "object_id": "text_290a8b57912b4efc",
+    "box_id": null,
+    "root_kind": "preserve_conflict",
+    "kinds": [
+     "preserve_conflict"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "speech_object_inside_preserve_region"
+    ],
+    "object_ids": [
+     "text_290a8b57912b4efc"
+    ],
+    "severity": "blocker"
+   },
+   {
+    "page_index": 65,
+    "object_id": "text_ab2c6ae633794158",
+    "box_id": null,
+    "root_kind": "preserve_conflict",
+    "kinds": [
+     "preserve_conflict"
+    ],
+    "sources": [
+     "finish"
+    ],
+    "reasons": [
+     "speech_object_inside_preserve_region"
+    ],
+    "object_ids": [
+     "text_ab2c6ae633794158"
+    ],
+    "severity": "blocker"
+   }
+  ],
+  "unique_blocker_count": 132,
+  "policy_pending_count": 0,
+  "qc_queue_count": 0,
+  "blockers_by_root_kind": {
+   "coverage_unchecked": 2,
+   "missing_translation": 42,
+   "preserve_conflict": 38,
+   "retained_ink": 46,
+   "story_object_missing_ocr": 4
+  }
+ },
+ "created_at": 1798746092.519734,
+ "updated_at": 1798747730.0180113
+}

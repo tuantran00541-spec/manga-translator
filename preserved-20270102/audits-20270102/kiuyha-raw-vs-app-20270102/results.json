@@ -1,0 +1,2384 @@
+[
+ {
+  "slug": "monster-ch14-p033",
+  "series": "Monster",
+  "chapter": 14,
+  "chapter_id": "fdc50c60",
+  "page": 33,
+  "reason": "content_heavy_zero_box",
+  "path": "/home/hatch/workspace/manga-main/data/raw/fdc50c60/sliced/001_32.png",
+  "w": 900,
+  "h": 1630,
+  "raw25": [],
+  "raw10_count": 0,
+  "low_extra": [],
+  "app": [],
+  "manifest_count": 0,
+  "raw_not_in_app": [],
+  "app_not_in_raw": [],
+  "t_raw": 0.39,
+  "t_app": 1.06,
+  "stitch_core": {
+   "source_y1": 76260,
+   "source_y2": 77890,
+   "core_y1": 0,
+   "core_y2": 1630,
+   "core_source_y1": 76260,
+   "core_source_y2": 77890,
+   "unsafe_before": false,
+   "unsafe_after": false,
+   "source_height": 173114
+  },
+  "detection_issues": [
+   "content_heavy_zero_box"
+  ]
+ },
+ {
+  "slug": "monster-ch14-p048",
+  "series": "Monster",
+  "chapter": 14,
+  "chapter_id": "fdc50c60",
+  "page": 48,
+  "reason": "content_heavy_zero_box",
+  "path": "/home/hatch/workspace/manga-main/data/raw/fdc50c60/sliced/001_47.png",
+  "w": 900,
+  "h": 5256,
+  "raw25": [],
+  "raw10_count": 0,
+  "low_extra": [],
+  "app": [],
+  "manifest_count": 0,
+  "raw_not_in_app": [],
+  "app_not_in_raw": [],
+  "t_raw": 0.22,
+  "t_app": 3.72,
+  "stitch_core": {
+   "source_y1": 111267,
+   "source_y2": 116523,
+   "core_y1": 0,
+   "core_y2": 5256,
+   "core_source_y1": 111267,
+   "core_source_y2": 116523,
+   "unsafe_before": false,
+   "unsafe_after": false,
+   "source_height": 173114
+  },
+  "detection_issues": [
+   "content_heavy_zero_box"
+  ]
+ },
+ {
+  "slug": "monster-ch14-p041",
+  "series": "Monster",
+  "chapter": 14,
+  "chapter_id": "fdc50c60",
+  "page": 41,
+  "reason": "eye: SFX DROOP con EN (SFX preserve, khong tinh sot)",
+  "path": "/home/hatch/workspace/manga-main/data/raw/fdc50c60/sliced/001_40.png",
+  "w": 900,
+  "h": 2040,
+  "raw25": [
+   [
+    261,
+    600,
+    469,
+    783,
+    0.539
+   ],
+   [
+    186,
+    263,
+    612,
+    601,
+    0.464
+   ]
+  ],
+  "raw10_count": 2,
+  "low_extra": [],
+  "app": [
+   [
+    258,
+    600,
+    468,
+    786,
+    0.56
+   ],
+   [
+    186,
+    245,
+    612,
+    601,
+    0.48
+   ]
+  ],
+  "manifest_count": 2,
+  "raw_not_in_app": [],
+  "app_not_in_raw": [],
+  "t_raw": 0.8,
+  "t_app": 0.63,
+  "stitch_core": {
+   "source_y1": 94052,
+   "source_y2": 96092,
+   "core_y1": 0,
+   "core_y2": 2040,
+   "core_source_y1": 94052,
+   "core_source_y2": 96092,
+   "unsafe_before": false,
+   "unsafe_after": false,
+   "source_height": 173114
+  },
+  "detection_issues": [
+   "unverified_regions"
+  ]
+ },
+ {
+  "slug": "monster-ch14-p066",
+  "series": "Monster",
+  "chapter": 14,
+  "chapter_id": "fdc50c60",
+  "page": 66,
+  "reason": "eye: double-text I'M GOING...",
+  "path": "/home/hatch/workspace/manga-main/data/raw/fdc50c60/sliced/001_65.png",
+  "w": 900,
+  "h": 3396,
+  "raw25": [
+   [
+    149,
+    1939,
+    738,
+    2157,
+    0.561
+   ],
+   [
+    301,
+    398,
+    658,
+    607,
+    0.526
+   ],
+   [
+    7,
+    1879,
+    237,
+    1923,
+    0.487
+   ],
+   [
+    756,
+    621,
+    872,
+    673,
+    0.469
+   ],
+   [
+    84,
+    2192,
+    800,
+    2361,
+    0.44
+   ],
+   [
+    781,
+    2602,
+    873,
+    2631,
+    0.398
+   ],
+   [
+    810,
+    2389,
+    870,
+    2459,
+    0.341
+   ],
+   [
+    565,
+    984,
+    856,
+    1648,
+    0.309
+   ],
+   [
+    813,
+    2491,
+    871,
+    2523,
+    0.308
+   ],
+   [
+    188,
+    3110,
+    714,
+    3263,
+    0.301
+   ]
+  ],
+  "raw10_count": 13,
+  "low_extra": [
+   [
+    712,
+    2390,
+    780,
+    2427,
+    0.1919327825307846
+   ],
+   [
+    164,
+    2894,
+    868,
+    3131,
+    0.19072401523590088
+   ],
+   [
+    716,
+    2487,
+    776,
+    2527,
+    0.18242552876472473
+   ]
+  ],
+  "app": [
+   [
+    156,
+    1936,
+    740,
+    2156,
+    0.615
+   ],
+   [
+    80,
+    2188,
+    820,
+    2368,
+    0.601
+   ],
+   [
+    297,
+    516,
+    651,
+    604,
+    0.522
+   ],
+   [
+    5,
+    1876,
+    241,
+    1923,
+    0.519
+   ],
+   [
+    791,
+    2607,
+    872,
+    2633,
+    0.497
+   ],
+   [
+    756,
+    623,
+    867,
+    675,
+    0.452
+   ],
+   [
+    195,
+    3129,
+    715,
+    3261,
+    0.446
+   ],
+   [
+    571,
+    985,
+    861,
+    1311,
+    0.413
+   ],
+   [
+    113,
+    2984,
+    861,
+    3163,
+    0.34
+   ],
+   [
+    271,
+    2904,
+    697,
+    3021,
+    0.31
+   ],
+   [
+    807,
+    2389,
+    873,
+    2461,
+    0.304
+   ],
+   [
+    814,
+    2493,
+    869,
+    2526,
+    0.289
+   ],
+   [
+    717,
+    2487,
+    779,
+    2526,
+    0.221
+   ],
+   [
+    713,
+    2389,
+    781,
+    2430,
+    0.204
+   ]
+  ],
+  "manifest_count": 14,
+  "raw_not_in_app": [],
+  "app_not_in_raw": [
+   [
+    113,
+    2984,
+    861,
+    3163,
+    0.33982762694358826
+   ],
+   [
+    271,
+    2904,
+    697,
+    3021,
+    0.30985841155052185
+   ],
+   [
+    717,
+    2487,
+    779,
+    2526,
+    0.22135066986083984
+   ],
+   [
+    713,
+    2389,
+    781,
+    2430,
+    0.20434190332889557
+   ]
+  ],
+  "t_raw": 0.3,
+  "t_app": 1.77,
+  "stitch_core": {
+   "source_y1": 169718,
+   "source_y2": 173114,
+   "core_y1": 0,
+   "core_y2": 3396,
+   "core_source_y1": 169718,
+   "core_source_y2": 173114,
+   "unsafe_before": false,
+   "unsafe_after": false,
+   "source_height": 173114
+  },
+  "detection_issues": []
+ },
+ {
+  "slug": "monster-ch15-p016",
+  "series": "Monster",
+  "chapter": 15,
+  "chapter_id": "509d54d4",
+  "page": 16,
+  "reason": "content_heavy_zero_box",
+  "path": "/home/hatch/workspace/manga-main/data/raw/509d54d4/sliced/001_15.png",
+  "w": 900,
+  "h": 1240,
+  "raw25": [],
+  "raw10_count": 0,
+  "low_extra": [],
+  "app": [],
+  "manifest_count": 0,
+  "raw_not_in_app": [],
+  "app_not_in_raw": [],
+  "t_raw": 0.28,
+  "t_app": 0.93,
+  "stitch_core": {
+   "source_y1": 36845,
+   "source_y2": 38085,
+   "core_y1": 0,
+   "core_y2": 1240,
+   "core_source_y1": 36845,
+   "core_source_y2": 38085,
+   "unsafe_before": false,
+   "unsafe_after": false,
+   "source_height": 147665
+  },
+  "detection_issues": [
+   "content_heavy_zero_box"
+  ]
+ },
+ {
+  "slug": "monster-ch16-p065",
+  "series": "Monster",
+  "chapter": 16,
+  "chapter_id": "fca97479",
+  "page": 65,
+  "reason": "content_heavy_zero_box",
+  "path": "/home/hatch/workspace/manga-main/data/raw/fca97479/sliced/001_64.png",
+  "w": 900,
+  "h": 1643,
+  "raw25": [],
+  "raw10_count": 0,
+  "low_extra": [],
+  "app": [],
+  "manifest_count": 0,
+  "raw_not_in_app": [],
+  "app_not_in_raw": [],
+  "t_raw": 0.21,
+  "t_app": 0.97,
+  "stitch_core": {
+   "source_y1": 154546,
+   "source_y2": 156189,
+   "core_y1": 0,
+   "core_y2": 1643,
+   "core_source_y1": 154546,
+   "core_source_y2": 156189,
+   "unsafe_before": false,
+   "unsafe_after": false,
+   "source_height": 166873
+  },
+  "detection_issues": [
+   "content_heavy_zero_box"
+  ]
+ },
+ {
+  "slug": "monster-ch16-p035",
+  "series": "Monster",
+  "chapter": 16,
+  "chapter_id": "fca97479",
+  "page": 35,
+  "reason": "eye: hop trong mat chu",
+  "path": "/home/hatch/workspace/manga-main/data/raw/fca97479/sliced/001_34.png",
+  "w": 900,
+  "h": 1013,
+  "raw25": [],
+  "raw10_count": 0,
+  "low_extra": [],
+  "app": [],
+  "manifest_count": 0,
+  "raw_not_in_app": [],
+  "app_not_in_raw": [],
+  "t_raw": 0.19,
+  "t_app": 0.91,
+  "stitch_core": {
+   "source_y1": 79810,
+   "source_y2": 80823,
+   "core_y1": 0,
+   "core_y2": 1013,
+   "core_source_y1": 79810,
+   "core_source_y2": 80823,
+   "unsafe_before": false,
+   "unsafe_after": false,
+   "source_height": 166873
+  },
+  "detection_issues": []
+ },
+ {
+  "slug": "monster-ch16-p008",
+  "series": "Monster",
+  "chapter": 16,
+  "chapter_id": "fca97479",
+  "page": 8,
+  "reason": "eye: SFX FLINCH con EN (SFX preserve)",
+  "path": "/home/hatch/workspace/manga-main/data/raw/fca97479/sliced/001_07.png",
+  "w": 900,
+  "h": 2040,
+  "raw25": [
+   [
+    280,
+    290,
+    652,
+    377,
+    0.442
+   ],
+   [
+    2,
+    1772,
+    235,
+    1816,
+    0.422
+   ],
+   [
+    298,
+    916,
+    472,
+    1070,
+    0.342
+   ],
+   [
+    662,
+    675,
+    896,
+    838,
+    0.303
+   ]
+  ],
+  "raw10_count": 5,
+  "low_extra": [
+   [
+    484,
+    776,
+    533,
+    800,
+    0.12592275440692902
+   ]
+  ],
+  "app": [
+   [
+    9,
+    1773,
+    232,
+    1814,
+    0.46
+   ],
+   [
+    280,
+    290,
+    652,
+    377,
+    0.442
+   ],
+   [
+    298,
+    916,
+    472,
+    1070,
+    0.342
+   ],
+   [
+    662,
+    675,
+    896,
+    838,
+    0.303
+   ],
+   [
+    484,
+    776,
+    533,
+    800,
+    0.126
+   ]
+  ],
+  "manifest_count": 5,
+  "raw_not_in_app": [],
+  "app_not_in_raw": [
+   [
+    484,
+    776,
+    533,
+    800,
+    0.12592275440692902
+   ]
+  ],
+  "t_raw": 0.2,
+  "t_app": 0.7,
+  "stitch_core": {
+   "source_y1": 17499,
+   "source_y2": 19539,
+   "core_y1": 0,
+   "core_y2": 2040,
+   "core_source_y1": 17499,
+   "core_source_y2": 19539,
+   "unsafe_before": false,
+   "unsafe_after": false,
+   "source_height": 166873
+  },
+  "detection_issues": []
+ },
+ {
+  "slug": "pick-ch1-p029",
+  "series": "Pick",
+  "chapter": 1,
+  "chapter_id": "fe0c03d9",
+  "page": 29,
+  "reason": "content_heavy_zero_box",
+  "path": "/home/hatch/workspace/manga-main/data/raw/fe0c03d9/sliced/000_29.png",
+  "w": 800,
+  "h": 2040,
+  "raw25": [],
+  "raw10_count": 0,
+  "low_extra": [],
+  "app": [],
+  "manifest_count": 0,
+  "raw_not_in_app": [],
+  "app_not_in_raw": [],
+  "t_raw": 0.18,
+  "t_app": 1.01,
+  "stitch_core": {
+   "source_y1": 73327,
+   "source_y2": 75367,
+   "core_y1": 0,
+   "core_y2": 2040,
+   "core_source_y1": 73327,
+   "core_source_y2": 75367,
+   "unsafe_before": false,
+   "unsafe_after": false,
+   "source_height": 157408
+  },
+  "detection_issues": [
+   "content_heavy_zero_box"
+  ]
+ },
+ {
+  "slug": "pick-ch1-p032",
+  "series": "Pick",
+  "chapter": 1,
+  "chapter_id": "fe0c03d9",
+  "page": 32,
+  "reason": "eye: label [CRUDE WOODEN SHIELD] con EN",
+  "path": "/home/hatch/workspace/manga-main/data/raw/fe0c03d9/sliced/000_32.png",
+  "w": 800,
+  "h": 1860,
+  "raw25": [
+   [
+    459,
+    332,
+    744,
+    553,
+    0.567
+   ],
+   [
+    496,
+    766,
+    786,
+    1020,
+    0.55
+   ],
+   [
+    17,
+    1489,
+    495,
+    1640,
+    0.54
+   ],
+   [
+    183,
+    862,
+    403,
+    1033,
+    0.523
+   ],
+   [
+    316,
+    581,
+    682,
+    856,
+    0.489
+   ]
+  ],
+  "raw10_count": 7,
+  "low_extra": [
+   [
+    700,
+    1032,
+    738,
+    1103,
+    0.1276526302099228
+   ],
+   [
+    719,
+    1185,
+    777,
+    1237,
+    0.11436852067708969
+   ]
+  ],
+  "app": [
+   [
+    459,
+    332,
+    744,
+    553,
+    0.567
+   ],
+   [
+    490,
+    770,
+    786,
+    1010,
+    0.55
+   ],
+   [
+    17,
+    1489,
+    495,
+    1640,
+    0.54
+   ],
+   [
+    183,
+    862,
+    403,
+    1033,
+    0.523
+   ],
+   [
+    316,
+    581,
+    682,
+    856,
+    0.489
+   ],
+   [
+    422,
+    1104,
+    578,
+    1364,
+    0.15
+   ],
+   [
+    700,
+    1032,
+    738,
+    1103,
+    0.128
+   ],
+   [
+    714,
+    1178,
+    782,
+    1244,
+    0.124
+   ]
+  ],
+  "manifest_count": 8,
+  "raw_not_in_app": [],
+  "app_not_in_raw": [
+   [
+    422,
+    1104,
+    578,
+    1364,
+    0.15002880990505219
+   ],
+   [
+    700,
+    1032,
+    738,
+    1103,
+    0.1276526302099228
+   ],
+   [
+    714,
+    1178,
+    782,
+    1244,
+    0.12421299517154694
+   ]
+  ],
+  "t_raw": 0.22,
+  "t_app": 0.69,
+  "stitch_core": {
+   "source_y1": 79355,
+   "source_y2": 81215,
+   "core_y1": 0,
+   "core_y2": 1860,
+   "core_source_y1": 79355,
+   "core_source_y2": 81215,
+   "unsafe_before": false,
+   "unsafe_after": false,
+   "source_height": 157408
+  },
+  "detection_issues": [
+   "unverified_regions",
+   "deferred_regions"
+  ]
+ },
+ {
+  "slug": "pick-ch2-p018",
+  "series": "Pick",
+  "chapter": 2,
+  "chapter_id": "6a673560",
+  "page": 18,
+  "reason": "eye: double-text nhe",
+  "path": "/home/hatch/workspace/manga-main/data/raw/6a673560/sliced/000_18.png",
+  "w": 800,
+  "h": 3287,
+  "raw25": [
+   [
+    313,
+    674,
+    708,
+    839,
+    0.608
+   ],
+   [
+    96,
+    285,
+    628,
+    412,
+    0.592
+   ],
+   [
+    174,
+    1722,
+    596,
+    1848,
+    0.571
+   ],
+   [
+    0,
+    784,
+    320,
+    1233,
+    0.373
+   ],
+   [
+    444,
+    1961,
+    744,
+    2420,
+    0.321
+   ]
+  ],
+  "raw10_count": 8,
+  "low_extra": [
+   [
+    489,
+    1262,
+    748,
+    1566,
+    0.23651622235774994
+   ],
+   [
+    10,
+    2941,
+    291,
+    3000,
+    0.17441026866436005
+   ],
+   [
+    311,
+    2474,
+    546,
+    2938,
+    0.117572121322155
+   ]
+  ],
+  "app": [
+   [
+    312,
+    727,
+    702,
+    837,
+    0.622
+   ],
+   [
+    172,
+    1720,
+    594,
+    1844,
+    0.569
+   ],
+   [
+    82,
+    303,
+    628,
+    405,
+    0.517
+   ],
+   [
+    444,
+    1965,
+    727,
+    2406,
+    0.455
+   ],
+   [
+    0,
+    794,
+    311,
+    1206,
+    0.435
+   ],
+   [
+    479,
+    1265,
+    726,
+    1568,
+    0.415
+   ],
+   [
+    20,
+    2941,
+    307,
+    3005,
+    0.286
+   ],
+   [
+    331,
+    2723,
+    531,
+    2936,
+    0.161
+   ],
+   [
+    346,
+    2483,
+    484,
+    2650,
+    0.123
+   ]
+  ],
+  "manifest_count": 9,
+  "raw_not_in_app": [],
+  "app_not_in_raw": [
+   [
+    479,
+    1265,
+    726,
+    1568,
+    0.4148988127708435
+   ],
+   [
+    20,
+    2941,
+    307,
+    3005,
+    0.28616923093795776
+   ],
+   [
+    331,
+    2723,
+    531,
+    2936,
+    0.16132023930549622
+   ],
+   [
+    346,
+    2483,
+    484,
+    2650,
+    0.1233656108379364
+   ]
+  ],
+  "t_raw": 0.26,
+  "t_app": 3.11,
+  "stitch_core": {
+   "source_y1": 43667,
+   "source_y2": 46954,
+   "core_y1": 0,
+   "core_y2": 3287,
+   "core_source_y1": 43667,
+   "core_source_y2": 46954,
+   "unsafe_before": false,
+   "unsafe_after": false,
+   "source_height": 179037
+  },
+  "detection_issues": [
+   "unverified_regions"
+  ]
+ },
+ {
+  "slug": "pick-ch11-p017",
+  "series": "Pick",
+  "chapter": 11,
+  "chapter_id": "4aa38653",
+  "page": 17,
+  "reason": "content_heavy_zero_box",
+  "path": "/home/hatch/workspace/manga-main/data/raw/4aa38653/sliced/000_17.png",
+  "w": 800,
+  "h": 2400,
+  "raw25": [],
+  "raw10_count": 0,
+  "low_extra": [],
+  "app": [],
+  "manifest_count": 0,
+  "raw_not_in_app": [],
+  "app_not_in_raw": [],
+  "t_raw": 0.24,
+  "t_app": 2.47,
+  "stitch_core": {
+   "source_y1": 37664,
+   "source_y2": 40064,
+   "core_y1": 0,
+   "core_y2": 2400,
+   "core_source_y1": 37664,
+   "core_source_y2": 40064,
+   "unsafe_before": false,
+   "unsafe_after": false,
+   "source_height": 105487
+  },
+  "detection_issues": [
+   "content_heavy_zero_box"
+  ]
+ },
+ {
+  "slug": "pick-ch15-p001",
+  "series": "Pick",
+  "chapter": 15,
+  "chapter_id": "0f45a080",
+  "page": 1,
+  "reason": "content_heavy_zero_box",
+  "path": "/home/hatch/workspace/manga-main/data/raw/0f45a080/sliced/000_01.png",
+  "w": 800,
+  "h": 2529,
+  "raw25": [
+   [
+    20,
+    2103,
+    322,
+    2425,
+    0.26
+   ]
+  ],
+  "raw10_count": 1,
+  "low_extra": [],
+  "app": [],
+  "manifest_count": 0,
+  "raw_not_in_app": [
+   [
+    20,
+    2103,
+    322,
+    2425,
+    0.2598256468772888
+   ]
+  ],
+  "app_not_in_raw": [],
+  "t_raw": 0.22,
+  "t_app": 1.06,
+  "stitch_core": {
+   "source_y1": 2220,
+   "source_y2": 4749,
+   "core_y1": 0,
+   "core_y2": 2529,
+   "core_source_y1": 2220,
+   "core_source_y2": 4749,
+   "unsafe_before": false,
+   "unsafe_after": false,
+   "source_height": 125420
+  },
+  "detection_issues": [
+   "content_heavy_zero_box"
+  ]
+ },
+ {
+  "slug": "pick-ch23-p038",
+  "series": "Pick",
+  "chapter": 23,
+  "chapter_id": "37e3c258",
+  "page": 38,
+  "reason": "chapter_coverage_unchecked",
+  "path": "/home/hatch/workspace/manga-main/data/raw/37e3c258/sliced/004_34.png",
+  "w": 800,
+  "h": 2040,
+  "raw25": [
+   [
+    258,
+    1409,
+    570,
+    1493,
+    0.387
+   ],
+   [
+    155,
+    1696,
+    250,
+    1732,
+    0.378
+   ],
+   [
+    282,
+    1685,
+    707,
+    1739,
+    0.275
+   ],
+   [
+    199,
+    1740,
+    620,
+    1814,
+    0.274
+   ]
+  ],
+  "raw10_count": 6,
+  "low_extra": [
+   [
+    345,
+    1483,
+    473,
+    1535,
+    0.15102779865264893
+   ],
+   [
+    689,
+    1786,
+    792,
+    1898,
+    0.10818894952535629
+   ]
+  ],
+  "app": [
+   [
+    250,
+    1409,
+    561,
+    1535,
+    0.468
+   ],
+   [
+    151,
+    1695,
+    250,
+    1731,
+    0.355
+   ],
+   [
+    194,
+    1734,
+    663,
+    1821,
+    0.221
+   ],
+   [
+    267,
+    1685,
+    725,
+    1738,
+    0.16
+   ],
+   [
+    679,
+    1779,
+    794,
+    1897,
+    0.114
+   ]
+  ],
+  "manifest_count": 5,
+  "raw_not_in_app": [],
+  "app_not_in_raw": [
+   [
+    679,
+    1779,
+    794,
+    1897,
+    0.11436852067708969
+   ]
+  ],
+  "t_raw": 0.21,
+  "t_app": 0.74,
+  "stitch_core": {
+   "source_y1": 102899,
+   "source_y2": 104939,
+   "core_y1": 0,
+   "core_y2": 2040,
+   "core_source_y1": 102899,
+   "core_source_y2": 104939,
+   "unsafe_before": false,
+   "unsafe_after": false,
+   "source_height": 131096
+  },
+  "detection_issues": []
+ },
+ {
+  "slug": "pick-ch5-p044",
+  "series": "Pick",
+  "chapter": 5,
+  "chapter_id": "216db077",
+  "page": 44,
+  "reason": "content_heavy_zero_box",
+  "path": "/home/hatch/workspace/manga-main/data/raw/216db077/sliced/000_44.png",
+  "w": 800,
+  "h": 1776,
+  "raw25": [],
+  "raw10_count": 0,
+  "low_extra": [],
+  "app": [],
+  "manifest_count": 0,
+  "raw_not_in_app": [],
+  "app_not_in_raw": [],
+  "t_raw": 0.22,
+  "t_app": 1.05,
+  "stitch_core": {
+   "source_y1": 98564,
+   "source_y2": 100340,
+   "core_y1": 0,
+   "core_y2": 1776,
+   "core_source_y1": 98564,
+   "core_source_y2": 100340,
+   "unsafe_before": false,
+   "unsafe_after": false,
+   "source_height": 126490
+  },
+  "detection_issues": [
+   "content_heavy_zero_box"
+  ]
+ },
+ {
+  "slug": "pick-ch8-p025",
+  "series": "Pick",
+  "chapter": 8,
+  "chapter_id": "6366c536",
+  "page": 25,
+  "reason": "content_heavy_zero_box",
+  "path": "/home/hatch/workspace/manga-main/data/raw/6366c536/sliced/000_25.png",
+  "w": 800,
+  "h": 1722,
+  "raw25": [],
+  "raw10_count": 0,
+  "low_extra": [],
+  "app": [],
+  "manifest_count": 0,
+  "raw_not_in_app": [],
+  "app_not_in_raw": [],
+  "t_raw": 0.22,
+  "t_app": 2.29,
+  "stitch_core": {
+   "source_y1": 58567,
+   "source_y2": 60289,
+   "core_y1": 0,
+   "core_y2": 1722,
+   "core_source_y1": 58567,
+   "core_source_y2": 60289,
+   "unsafe_before": false,
+   "unsafe_after": false,
+   "source_height": 106659
+  },
+  "detection_issues": [
+   "content_heavy_zero_box"
+  ]
+ },
+ {
+  "slug": "pick-ch26-p021",
+  "series": "Pick",
+  "chapter": 26,
+  "chapter_id": "7ed7ad10",
+  "page": 21,
+  "reason": "5 missing_translation tren lat",
+  "path": "/home/hatch/workspace/manga-main/data/raw/7ed7ad10/sliced/001_20.png",
+  "w": 800,
+  "h": 3594,
+  "raw25": [
+   [
+    140,
+    2873,
+    653,
+    3295,
+    0.565
+   ],
+   [
+    160,
+    303,
+    635,
+    659,
+    0.552
+   ],
+   [
+    338,
+    1175,
+    777,
+    1508,
+    0.549
+   ],
+   [
+    195,
+    1239,
+    316,
+    1288,
+    0.281
+   ]
+  ],
+  "raw10_count": 9,
+  "low_extra": [
+   [
+    660,
+    919,
+    763,
+    954,
+    0.2267836183309555
+   ],
+   [
+    35,
+    1225,
+    152,
+    1284,
+    0.2267836183309555
+   ],
+   [
+    40,
+    905,
+    152,
+    951,
+    0.22000709176063538
+   ],
+   [
+    332,
+    914,
+    468,
+    956,
+    0.18359360098838806
+   ],
+   [
+    139,
+    1957,
+    245,
+    2081,
+    0.11920291930437088
+   ]
+  ],
+  "app": [
+   [
+    330,
+    1176,
+    773,
+    1501,
+    0.587
+   ],
+   [
+    126,
+    2877,
+    656,
+    3297,
+    0.554
+   ],
+   [
+    146,
+    316,
+    638,
+    663,
+    0.544
+   ],
+   [
+    216,
+    927,
+    280,
+    947,
+    0.482
+   ],
+   [
+    50,
+    1249,
+    138,
+    1274,
+    0.479
+   ],
+   [
+    217,
+    1248,
+    273,
+    1275,
+    0.447
+   ],
+   [
+    370,
+    924,
+    433,
+    947,
+    0.434
+   ],
+   [
+    56,
+    927,
+    141,
+    948,
+    0.401
+   ],
+   [
+    674,
+    925,
+    732,
+    949,
+    0.401
+   ],
+   [
+    517,
+    926,
+    594,
+    949,
+    0.396
+   ],
+   [
+    137,
+    1959,
+    246,
+    2083,
+    0.202
+   ],
+   [
+    578,
+    1640,
+    616,
+    1676,
+    0.118
+   ],
+   [
+    481,
+    2132,
+    611,
+    2309,
+    0.108
+   ],
+   [
+    672,
+    1096,
+    718,
+    1170,
+    0.108
+   ]
+  ],
+  "manifest_count": 14,
+  "raw_not_in_app": [],
+  "app_not_in_raw": [
+   [
+    216,
+    927,
+    280,
+    947,
+    0.4824291169643402
+   ],
+   [
+    50,
+    1249,
+    138,
+    1274,
+    0.4792599678039551
+   ],
+   [
+    370,
+    924,
+    433,
+    947,
+    0.4339814782142639
+   ],
+   [
+    56,
+    927,
+    141,
+    948,
+    0.4012185335159302
+   ],
+   [
+    674,
+    925,
+    732,
+    949,
+    0.4007493853569031
+   ],
+   [
+    517,
+    926,
+    594,
+    949,
+    0.39606818556785583
+   ],
+   [
+    137,
+    1959,
+    246,
+    2083,
+    0.2018132209777832
+   ],
+   [
+    578,
+    1640,
+    616,
+    1676,
+    0.117572121322155
+   ],
+   [
+    481,
+    2132,
+    611,
+    2309,
+    0.10818894952535629
+   ],
+   [
+    672,
+    1096,
+    718,
+    1170,
+    0.10818894952535629
+   ]
+  ],
+  "t_raw": 0.21,
+  "t_app": 1.25,
+  "stitch_core": {
+   "source_y1": 48872,
+   "source_y2": 52466,
+   "core_y1": 0,
+   "core_y2": 3594,
+   "core_source_y1": 48872,
+   "core_source_y2": 52466,
+   "unsafe_before": false,
+   "unsafe_after": false,
+   "source_height": 156779
+  },
+  "detection_issues": []
+ },
+ {
+  "slug": "pick-ch1-p051",
+  "series": "Pick",
+  "chapter": 1,
+  "chapter_id": "fe0c03d9",
+  "page": 51,
+  "reason": "5 missing_translation tren lat",
+  "path": "/home/hatch/workspace/manga-main/data/raw/fe0c03d9/sliced/000_51.png",
+  "w": 800,
+  "h": 5930,
+  "raw25": [
+   [
+    502,
+    164,
+    754,
+    311,
+    0.523
+   ],
+   [
+    318,
+    847,
+    554,
+    966,
+    0.492
+   ],
+   [
+    57,
+    3976,
+    527,
+    4081,
+    0.487
+   ],
+   [
+    264,
+    4274,
+    699,
+    4386,
+    0.474
+   ],
+   [
+    443,
+    1142,
+    623,
+    1244,
+    0.469
+   ],
+   [
+    534,
+    4959,
+    713,
+    5023,
+    0.432
+   ],
+   [
+    540,
+    3073,
+    724,
+    3178,
+    0.424
+   ],
+   [
+    72,
+    2285,
+    313,
+    2439,
+    0.416
+   ],
+   [
+    125,
+    4578,
+    573,
+    4689,
+    0.391
+   ],
+   [
+    7,
+    1849,
+    369,
+    2084,
+    0.349
+   ],
+   [
+    251,
+    2582,
+    698,
+    2689,
+    0.349
+   ],
+   [
+    620,
+    5645,
+    780,
+    5871,
+    0.349
+   ],
+   [
+    194,
+    5760,
+    314,
+    5809,
+    0.333
+   ]
+  ],
+  "raw10_count": 15,
+  "low_extra": [
+   [
+    270,
+    5307,
+    437,
+    5562,
+    0.20689404010772705
+   ],
+   [
+    34,
+    4775,
+    262,
+    5167,
+    0.18952107429504395
+   ]
+  ],
+  "app": [
+   [
+    168,
+    5699,
+    346,
+    5874,
+    0.57
+   ],
+   [
+    118,
+    4582,
+    576,
+    4690,
+    0.562
+   ],
+   [
+    272,
+    788,
+    596,
+    1024,
+    0.545
+   ],
+   [
+    72,
+    3976,
+    538,
+    4084,
+    0.545
+   ],
+   [
+    254,
+    4278,
+    720,
+    4380,
+    0.543
+   ],
+   [
+    228,
+    2584,
+    698,
+    2688,
+    0.54
+   ],
+   [
+    460,
+    116,
+    800,
+    360,
+    0.54
+   ],
+   [
+    498,
+    3015,
+    775,
+    3220,
+    0.535
+   ],
+   [
+    387,
+    1086,
+    669,
+    1303,
+    0.526
+   ],
+   [
+    14,
+    2206,
+    384,
+    2502,
+    0.517
+   ],
+   [
+    492,
+    4888,
+    742,
+    5097,
+    0.499
+   ],
+   [
+    8,
+    1825,
+    382,
+    2084,
+    0.412
+   ],
+   [
+    187,
+    4310,
+    780,
+    4462,
+    0.33
+   ],
+   [
+    269,
+    5311,
+    433,
+    5559,
+    0.258
+   ],
+   [
+    474,
+    3731,
+    588,
+    3763,
+    0.194
+   ],
+   [
+    613,
+    5645,
+    773,
+    5882,
+    0.158
+   ],
+   [
+    37,
+    4765,
+    255,
+    5111,
+    0.151
+   ]
+  ],
+  "manifest_count": 16,
+  "raw_not_in_app": [],
+  "app_not_in_raw": [
+   [
+    269,
+    5311,
+    433,
+    5559,
+    0.25832599401474
+   ],
+   [
+    474,
+    3731,
+    588,
+    3763,
+    0.19436781108379364
+   ],
+   [
+    37,
+    4765,
+    255,
+    5111,
+    0.15102779865264893
+   ]
+  ],
+  "t_raw": 0.29,
+  "t_app": 5.1,
+  "stitch_core": {
+   "source_y1": 118921,
+   "source_y2": 124851,
+   "core_y1": 768,
+   "core_y2": 5930,
+   "core_source_y1": 119689,
+   "core_source_y2": 124851,
+   "unsafe_before": true,
+   "unsafe_after": false,
+   "source_height": 157408
+  },
+  "detection_issues": [
+   "unverified_regions"
+  ]
+ },
+ {
+  "slug": "pick-ch7-p020",
+  "series": "Pick",
+  "chapter": 7,
+  "chapter_id": "6b89a614",
+  "page": 20,
+  "reason": "5 missing_translation + coverage_unchecked",
+  "path": "/home/hatch/workspace/manga-main/data/raw/6b89a614/sliced/000_20.png",
+  "w": 800,
+  "h": 2400,
+  "raw25": [
+   [
+    52,
+    653,
+    413,
+    881,
+    0.615
+   ],
+   [
+    425,
+    1992,
+    744,
+    2138,
+    0.551
+   ],
+   [
+    272,
+    306,
+    527,
+    410,
+    0.468
+   ],
+   [
+    466,
+    1800,
+    647,
+    1899,
+    0.464
+   ],
+   [
+    170,
+    1897,
+    419,
+    2004,
+    0.46
+   ],
+   [
+    346,
+    1108,
+    468,
+    1146,
+    0.41
+   ],
+   [
+    198,
+    1348,
+    316,
+    1407,
+    0.349
+   ],
+   [
+    540,
+    1056,
+    690,
+    1137,
+    0.252
+   ]
+  ],
+  "raw10_count": 8,
+  "low_extra": [],
+  "app": [
+   [
+    55,
+    645,
+    406,
+    878,
+    0.616
+   ],
+   [
+    426,
+    1994,
+    738,
+    2136,
+    0.563
+   ],
+   [
+    268,
+    305,
+    522,
+    412,
+    0.54
+   ],
+   [
+    170,
+    1900,
+    413,
+    2010,
+    0.429
+   ],
+   [
+    464,
+    1800,
+    646,
+    1899,
+    0.423
+   ],
+   [
+    200,
+    1347,
+    313,
+    1405,
+    0.412
+   ],
+   [
+    526,
+    1048,
+    698,
+    1140,
+    0.41
+   ],
+   [
+    32,
+    780,
+    451,
+    906,
+    0.402
+   ],
+   [
+    348,
+    1110,
+    465,
+    1144,
+    0.39
+   ]
+  ],
+  "manifest_count": 9,
+  "raw_not_in_app": [],
+  "app_not_in_raw": [],
+  "t_raw": 0.52,
+  "t_app": 1.11,
+  "stitch_core": {
+   "source_y1": 55270,
+   "source_y2": 57670,
+   "core_y1": 0,
+   "core_y2": 2400,
+   "core_source_y1": 55270,
+   "core_source_y2": 57670,
+   "unsafe_before": false,
+   "unsafe_after": false,
+   "source_height": 114179
+  },
+  "detection_issues": [
+   "unverified_regions"
+  ]
+ },
+ {
+  "slug": "monster-ch14-p006",
+  "series": "Monster",
+  "chapter": 14,
+  "chapter_id": "fdc50c60",
+  "page": 6,
+  "reason": "4 missing_translation, UI stream",
+  "path": "/home/hatch/workspace/manga-main/data/raw/fdc50c60/sliced/001_05.png",
+  "w": 900,
+  "h": 3505,
+  "raw25": [
+   [
+    0,
+    884,
+    374,
+    1490,
+    0.544
+   ],
+   [
+    188,
+    619,
+    718,
+    817,
+    0.52
+   ],
+   [
+    543,
+    2101,
+    863,
+    2744,
+    0.505
+   ],
+   [
+    747,
+    1120,
+    881,
+    1172,
+    0.466
+   ],
+   [
+    432,
+    2882,
+    867,
+    2949,
+    0.351
+   ],
+   [
+    139,
+    1806,
+    376,
+    1992,
+    0.333
+   ]
+  ],
+  "raw10_count": 6,
+  "low_extra": [],
+  "app": [
+   [
+    0,
+    875,
+    374,
+    1490,
+    0.608
+   ],
+   [
+    179,
+    613,
+    714,
+    809,
+    0.547
+   ],
+   [
+    420,
+    2886,
+    882,
+    2964,
+    0.336
+   ],
+   [
+    763,
+    1123,
+    862,
+    1168,
+    0.317
+   ],
+   [
+    665,
+    1798,
+    848,
+    1955,
+    0.257
+   ],
+   [
+    516,
+    2001,
+    898,
+    2800,
+    0.216
+   ],
+   [
+    135,
+    1801,
+    374,
+    1984,
+    0.193
+   ],
+   [
+    374,
+    1887,
+    661,
+    2068,
+    0.116
+   ]
+  ],
+  "manifest_count": 8,
+  "raw_not_in_app": [],
+  "app_not_in_raw": [
+   [
+    665,
+    1798,
+    848,
+    1955,
+    0.2568320035934448
+   ],
+   [
+    374,
+    1887,
+    661,
+    2068,
+    0.11596070975065231
+   ]
+  ],
+  "t_raw": 0.33,
+  "t_app": 1.63,
+  "stitch_core": {
+   "source_y1": 12095,
+   "source_y2": 15600,
+   "core_y1": 0,
+   "core_y2": 3505,
+   "core_source_y1": 12095,
+   "core_source_y2": 15600,
+   "unsafe_before": false,
+   "unsafe_after": false,
+   "source_height": 173114
+  },
+  "detection_issues": []
+ },
+ {
+  "slug": "pick-ch18-p001",
+  "series": "Pick",
+  "chapter": 18,
+  "chapter_id": "f4d0ce2f",
+  "page": 1,
+  "reason": "4 missing_translation tren lat",
+  "path": "/home/hatch/workspace/manga-main/data/raw/f4d0ce2f/sliced/000_01.png",
+  "w": 800,
+  "h": 3054,
+  "raw25": [
+   [
+    276,
+    2448,
+    558,
+    2746,
+    0.405
+   ],
+   [
+    0,
+    1689,
+    480,
+    2137,
+    0.385
+   ]
+  ],
+  "raw10_count": 2,
+  "low_extra": [],
+  "app": [
+   [
+    264,
+    2435,
+    554,
+    2749,
+    0.39
+   ],
+   [
+    5,
+    1699,
+    214,
+    1955,
+    0.232
+   ],
+   [
+    183,
+    1773,
+    357,
+    2138,
+    0.204
+   ],
+   [
+    6,
+    494,
+    216,
+    656,
+    0.196
+   ],
+   [
+    236,
+    534,
+    358,
+    626,
+    0.105
+   ]
+  ],
+  "manifest_count": 5,
+  "raw_not_in_app": [],
+  "app_not_in_raw": [
+   [
+    6,
+    494,
+    216,
+    656,
+    0.19559408724308014
+   ],
+   [
+    236,
+    534,
+    358,
+    626,
+    0.10521053522825241
+   ]
+  ],
+  "t_raw": 0.34,
+  "t_app": 1.49,
+  "stitch_core": {
+   "source_y1": 3366,
+   "source_y2": 6420,
+   "core_y1": 0,
+   "core_y2": 3054,
+   "core_source_y1": 3366,
+   "core_source_y2": 6420,
+   "unsafe_before": false,
+   "unsafe_after": false,
+   "source_height": 115801
+  },
+  "detection_issues": []
+ },
+ {
+  "slug": "pick-ch5-p031",
+  "series": "Pick",
+  "chapter": 5,
+  "chapter_id": "216db077",
+  "page": 31,
+  "reason": "4 missing_translation tren lat",
+  "path": "/home/hatch/workspace/manga-main/data/raw/216db077/sliced/000_31.png",
+  "w": 800,
+  "h": 3106,
+  "raw25": [
+   [
+    379,
+    896,
+    777,
+    1174,
+    0.532
+   ],
+   [
+    163,
+    2648,
+    531,
+    2906,
+    0.518
+   ],
+   [
+    379,
+    2291,
+    707,
+    2522,
+    0.502
+   ],
+   [
+    18,
+    213,
+    383,
+    479,
+    0.479
+   ],
+   [
+    234,
+    1938,
+    499,
+    2256,
+    0.4
+   ]
+  ],
+  "raw10_count": 8,
+  "low_extra": [
+   [
+    537,
+    658,
+    710,
+    895,
+    0.22270013391971588
+   ],
+   [
+    143,
+    1271,
+    385,
+    1692,
+    0.15921741724014282
+   ],
+   [
+    332,
+    386,
+    489,
+    556,
+    0.103748619556427
+   ]
+  ],
+  "app": [
+   [
+    363,
+    895,
+    770,
+    1185,
+    0.547
+   ],
+   [
+    6,
+    206,
+    365,
+    476,
+    0.546
+   ],
+   [
+    160,
+    2640,
+    524,
+    2908,
+    0.532
+   ],
+   [
+    365,
+    2293,
+    709,
+    2535,
+    0.519
+   ],
+   [
+    191,
+    1488,
+    388,
+    1741,
+    0.358
+   ],
+   [
+    241,
+    1954,
+    369,
+    2131,
+    0.325
+   ],
+   [
+    538,
+    656,
+    712,
+    906,
+    0.248
+   ],
+   [
+    324,
+    334,
+    489,
+    564,
+    0.231
+   ],
+   [
+    339,
+    2064,
+    493,
+    2254,
+    0.211
+   ]
+  ],
+  "manifest_count": 9,
+  "raw_not_in_app": [],
+  "app_not_in_raw": [
+   [
+    191,
+    1488,
+    388,
+    1741,
+    0.3575674891471863
+   ],
+   [
+    538,
+    656,
+    712,
+    906,
+    0.24798743426799774
+   ],
+   [
+    324,
+    334,
+    489,
+    564,
+    0.230919748544693
+   ]
+  ],
+  "t_raw": 0.39,
+  "t_app": 1.55,
+  "stitch_core": {
+   "source_y1": 66350,
+   "source_y2": 69456,
+   "core_y1": 0,
+   "core_y2": 3106,
+   "core_source_y1": 66350,
+   "core_source_y2": 69456,
+   "unsafe_before": false,
+   "unsafe_after": false,
+   "source_height": 126490
+  },
+  "detection_issues": [
+   "unverified_regions"
+  ]
+ }
+]

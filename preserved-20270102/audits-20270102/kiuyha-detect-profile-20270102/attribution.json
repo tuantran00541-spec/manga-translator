@@ -1,0 +1,127 @@
+{
+ "calls": {
+  "_coarse_boxes": 31,
+  "page_boxes": 22,
+  "_rotated_boxes": 20,
+  "_braille_ui_boxes": 36
+ },
+ "time": {
+  "_coarse_boxes": 3.847,
+  "page_boxes": 2.687,
+  "_rotated_boxes": 2.479,
+  "_braille_ui_boxes": 4.358
+ },
+ "per_slice": {
+  "warmup": {
+   "_coarse_boxes": 6,
+   "page_boxes": 4,
+   "_rotated_boxes": 4,
+   "_braille_ui_boxes": 10
+  },
+  "monster-ch14-p033": {
+   "_coarse_boxes": 1,
+   "page_boxes": 1,
+   "_rotated_boxes": 2
+  },
+  "monster-ch14-p048": {
+   "_coarse_boxes": 2,
+   "page_boxes": 1,
+   "_rotated_boxes": 2,
+   "_braille_ui_boxes": 8
+  },
+  "monster-ch14-p041": {
+   "_coarse_boxes": 1,
+   "page_boxes": 1
+  },
+  "monster-ch14-p066": {
+   "_coarse_boxes": 2,
+   "page_boxes": 1,
+   "_braille_ui_boxes": 2
+  },
+  "monster-ch15-p016": {
+   "_coarse_boxes": 1,
+   "page_boxes": 1,
+   "_rotated_boxes": 2
+  },
+  "monster-ch16-p065": {
+   "_coarse_boxes": 1,
+   "page_boxes": 1,
+   "_rotated_boxes": 2
+  },
+  "monster-ch16-p035": {
+   "_coarse_boxes": 1,
+   "page_boxes": 1,
+   "_rotated_boxes": 2
+  },
+  "monster-ch16-p008": {
+   "_coarse_boxes": 1,
+   "page_boxes": 1
+  },
+  "pick-ch1-p029": {
+   "_coarse_boxes": 1,
+   "page_boxes": 1,
+   "_rotated_boxes": 2
+  },
+  "pick-ch1-p032": {
+   "_coarse_boxes": 1,
+   "page_boxes": 1
+  },
+  "pick-ch2-p018": {
+   "_coarse_boxes": 2,
+   "page_boxes": 1,
+   "_braille_ui_boxes": 8
+  },
+  "pick-ch11-p017": {
+   "_coarse_boxes": 1,
+   "page_boxes": 1,
+   "_rotated_boxes": 2,
+   "_braille_ui_boxes": 6
+  },
+  "pick-ch15-p001": {
+   "_coarse_boxes": 1,
+   "page_boxes": 1,
+   "_rotated_boxes": 2
+  },
+  "pick-ch23-p038": {
+   "_coarse_boxes": 1,
+   "page_boxes": 1
+  },
+  "pick-ch5-p044": {
+   "_coarse_boxes": 1,
+   "page_boxes": 1,
+   "_rotated_boxes": 2
+  },
+  "pick-ch8-p025": {
+   "_coarse_boxes": 1,
+   "page_boxes": 1,
+   "_rotated_boxes": 2,
+   "_braille_ui_boxes": 6
+  },
+  "pick-ch26-p021": {
+   "_coarse_boxes": 2,
+   "page_boxes": 1
+  },
+  "pick-ch1-p051": {
+   "_coarse_boxes": 3,
+   "page_boxes": 1,
+   "_braille_ui_boxes": 6
+  },
+  "pick-ch7-p020": {
+   "_coarse_boxes": 1,
+   "page_boxes": 1
+  },
+  "monster-ch14-p006": {
+   "_coarse_boxes": 2,
+   "page_boxes": 1
+  },
+  "pick-ch18-p001": {
+   "_coarse_boxes": 2,
+   "page_boxes": 1
+  },
+  "pick-ch5-p031": {
+   "_coarse_boxes": 2,
+   "page_boxes": 1
+  }
+ },
+ "total_s": 16.827
+}
