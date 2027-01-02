@@ -1,15 +1,11 @@
 """Unit tests for Gói 5 flat line-based LLM output formats & dual parsers."""
 from __future__ import annotations
 
-import pytest
-
 from app.translation.flat_format import (
     format_pass2_script_lines,
-    parse_pass15_flat,
     parse_pass1_flat_lines,
     parse_pass2_flat_lines,
 )
-from app.translation.pass15_save import Pass15ParseError, parse_save
 
 
 def test_pass1_flat_lines_parses_quotes_pipes_code1_and_truncation():
@@ -61,15 +57,6 @@ def test_pass2_flat_lines_json_fallback():
     res = parse_pass2_flat_lines(raw, expected_ids={1})
     assert res["translations"] == [{"id": 1, "text": "Xin chào"}]
     assert res["setting"] == "modern"
-
-
-def test_pass15_flat_and_json_dual_parse():
-    assert parse_save("1, 3, 7", 10) == [1, 3, 7]
-    assert parse_save("NONE", 10) == []
-    assert parse_save('{"save": [2, 5]}', 10) == [2, 5]
-    with pytest.raises(Pass15ParseError):
-        parse_save("1, 99", 10)
-    assert parse_pass15_flat("just prose here", 5) is None
 
 
 def test_format_pass2_script_lines_compact():

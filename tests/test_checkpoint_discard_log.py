@@ -5,7 +5,7 @@ waterfall_state.json, resume re-read Pass 1 from turn 1 with no log line
 explaining which fingerprint mismatched, so the re-prefill cost was
 invisible to the operator.
 """
-from app.translation.reader_first import checkpoint_discard_reason
+from app.translation.session_cache import checkpoint_discard_reason
 
 
 def _state(rows=7):

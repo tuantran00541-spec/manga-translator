@@ -917,3 +917,12 @@
 .agent-metrics-bar {
   font-variant-numeric: tabular-nums;
 }
+
+/* Mobile tap-target accessibility for Review compact toolbar */
+@media (max-width: 720px) {
+  .review-document-toolbar-compact .ui-btn,
+  .review-document-toolbar-compact .ui-btn-compact {
+    min-height: 36px;
+    height: auto;
+  }
+}

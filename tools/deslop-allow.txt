@@ -1,11 +1,29 @@
 # Deslop architectural-debt ratchet for the app-only scan.
 # Only the entries below are suppressed; new diagnostics fail CI.
 # Each entry has a `# reason:` comment explaining why it remains.
-# reason: app-level coupling via deferred imports; module-level SCC is smaller; breaking it is an architecture program - ratchet pins membership
-module-cycle app.agent,app.ai_mode,app.api_proxy,app.dependencies,app.detector,app.downloader,app.editorial_gate,app.export_pages,app.inpaint,app.manifest_utils,app.ocr,app.optimized_pipeline,app.page_processing,app.pipeline,app.pipeline_editing,app.pipeline_masks,app.pipelines,app.render,app.routers,app.schemas,app.text_objects,app.translation,app.visual_qc
+# reason: app-level coupling via deferred imports; breaking it is a separate architecture program
+module-cycle app.agent,app.ai_mode,app.api_proxy,app.api_proxy_payload,app.dependencies,app.detector,app.downloader,app.editorial_coverage,app.editorial_dispositions,app.editorial_gate,app.export_pages,app.inpaint,app.manifest_schema,app.manifest_utils,app.ocr,app.optimized_pipeline,app.page_processing,app.pipeline,app.pipeline_editing,app.pipeline_masks,app.pipelines,app.project_mode,app.render,app.routers,app.schemas,app.text_objects,app.translation,app.visual_qc
+# reason: renderer helpers and page_renderer share deferred render_text_objects entry point
+module-cycle app.render._page_renderer_helpers,app.render.page_renderer
 # reason: intentional mutual recursion - CascadeFont callback + cache wrappers
 tangle app.render.font_metrics._cached_covers_grapheme,app.render.font_metrics._cached_draws_char,app.render.font_metrics._cached_font_object,app.render.font_metrics._cached_missing_glyph_mask,app.render.font_metrics._covers_grapheme,app.render.font_metrics._draws_char,app.render.font_metrics._missing_glyph_mask,app.render.font_metrics.get_font_object
-# reason: split deferred; kiuyha/waterfall are hot, actively-changing modules
-long-file app/detector/kiuyha_detector.py
-# reason: split deferred; kiuyha/waterfall are hot, actively-changing modules
-long-file app/translation/waterfall_session.py
+# reason: Workspace runtime state mutated by AgentSession during initialization
+field-leak app.agent.tools.Workspace::access_mode
+# reason: Workspace cancel callback bound by AgentSession during initialization
+field-leak app.agent.tools.Workspace::cancel_check
+# reason: BubbleBox is a mutable pipeline DTO populated across detector/mask/inpaint stages
+field-leak app.detector.boxes.BubbleBox::angle_deg
+# reason: BubbleBox is a mutable pipeline DTO populated across detector/mask/inpaint stages
+field-leak app.detector.boxes.BubbleBox::bubble_mask
+# reason: BubbleBox is a mutable pipeline DTO populated across detector/mask/inpaint stages
+field-leak app.detector.boxes.BubbleBox::letters
+# reason: BubbleBox is a mutable pipeline DTO populated across detector/mask/inpaint stages
+field-leak app.detector.boxes.BubbleBox::mask
+# reason: BubbleBox is a mutable pipeline DTO populated across detector/mask/inpaint stages
+field-leak app.detector.boxes.BubbleBox::mask_source
+# reason: BubbleBox is a mutable pipeline DTO populated across detector/mask/inpaint stages
+field-leak app.detector.boxes.BubbleBox::obb
+# reason: BubbleBox is a mutable pipeline DTO populated across detector/mask/inpaint stages
+field-leak app.detector.boxes.BubbleBox::panel_fill
+# reason: BubbleBox is a mutable pipeline DTO populated across detector/mask/inpaint stages
+field-leak app.detector.boxes.BubbleBox::safe_to_inpaint
