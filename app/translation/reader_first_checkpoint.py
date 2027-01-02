@@ -140,9 +140,18 @@ def init_reader_first_checkpoint(
         and setting_ok
         and genre_ok
     )
+    # Item 57: Pass 1 reads raw pixels/text and does NOT depend on auto-inferred
+    # setting/genre. When base content matches, ALWAYS keep Pass 1 rows across restarts
+    # and only reset Pass 2 state on setting/genre drift.
+    pass1_reusable = (
+        isinstance(checkpoint_state, dict)
+        and checkpoint_state.get("version") == WATERFALL_CHECKPOINT_VERSION
+        and base_ok
+        and bool(checkpoint_state.get("pass1_by_seq"))
+    )
     discard = checkpoint_discard_reason(
         checkpoint_state,
-        state_fresh=state_fresh,
+        state_fresh=state_fresh or pass1_reusable,
         pass1_ok=pass1_ok,
         full_fp_match=full_fp_match,
         pass2_route_ok=pass2_route_ok,
@@ -155,11 +164,32 @@ def init_reader_first_checkpoint(
             "Reader-First checkpoint Pass 1 discarded (re-read required): {}",
             discard,
         )
-    state = copy.deepcopy(checkpoint_state) if state_fresh else {
-        "version": WATERFALL_CHECKPOINT_VERSION,
-        "fingerprint": fp,
-        "mode": "reader_first",
-    }
+    if state_fresh:
+        state = copy.deepcopy(checkpoint_state)
+    elif pass1_reusable:
+        state = {
+            "version": WATERFALL_CHECKPOINT_VERSION,
+            "fingerprint": fp,
+            "mode": "reader_first",
+            "pass1_done": bool(checkpoint_state.get("pass1_done")),
+            "pass1_by_seq": copy.deepcopy(checkpoint_state.get("pass1_by_seq") or {}),
+            "pass1_route_by_seq": copy.deepcopy(checkpoint_state.get("pass1_route_by_seq") or {}),
+            "pass1_session_turns": copy.deepcopy(checkpoint_state.get("pass1_session_turns") or []),
+        }
+        logger.info(
+            "Reader-First checkpoint kept {} Pass 1 rows despite setting/genre drift (setting_ok={} genre_ok={})",
+            len(state["pass1_by_seq"]),
+            setting_ok,
+            genre_ok,
+        )
+    else:
+        state = {
+            "version": WATERFALL_CHECKPOINT_VERSION,
+            "fingerprint": fp,
+            "mode": "reader_first",
+        }
+    if discard is not None:
+        state["_checkpoint_discard"] = discard
     if state_fresh and not pass1_ok:
         logger.info(
             "Reader-First vision lane changed on resume; keeping {} "
@@ -173,7 +203,7 @@ def init_reader_first_checkpoint(
     state["pass2_fingerprint"] = pass2_fp
     state.setdefault("input_setting", existing_setting)
     state.setdefault("input_genre", str(genre or "").strip())
-    return state, state_fresh, pass1_ok, pass2_route_ok
+    return state, state_fresh, pass1_ok or pass1_reusable, pass2_route_ok
 
 
 def build_pass2_script_lines(items: list[WaterfallItem]) -> list[dict[str, Any]]:

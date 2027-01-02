@@ -289,7 +289,8 @@ class ReaderFirstClient(Pass1Mixin, Pass2Mixin, LLMTransport):
                 ocr_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="rf_ocr")
                 ocr_future = ocr_pool.submit(_run_bg_ocr)
 
-        pass1_cache_monitor = _StageCacheMonitor("pass1")
+        _p1_cache_key = f"{getattr(self.provider, 'id', '')}:{self.model}:pass1"
+        pass1_cache_monitor = _StageCacheMonitor("pass1", cache_key=_p1_cache_key)
         pass1_compactions = 0
         if not state.get("pass1_done"):
             if self.session_mode:
@@ -307,10 +308,15 @@ class ReaderFirstClient(Pass1Mixin, Pass2Mixin, LLMTransport):
                 sys_session = self._build_pass1_system_prompt(session=True)
                 epoch_start_turn = 1
                 epoch_cast_registry = ""
-                for t_idx, (page_group, loaded_imgs) in enumerate(packed_turns, start=1):
+                try:
+                    p1_conc = max(1, min(4, int(os.environ.get("MANGA_PASS1_CONCURRENCY", "2"))))
+                except ValueError:
+                    p1_conc = 2
+
+                def _prepare_turn(t_idx: int, page_group: list[int], loaded_imgs: dict):
                     group_items = [it for pi in page_group for it in pages_map[pi]]
                     if group_items and all(it.seq in pass1_by_seq for it in group_items):
-                        continue
+                        return None
                     page_units: list[tuple[str, list[WaterfallItem]]] = []
                     for pi in page_group:
                         im = loaded_imgs.get(pi)
@@ -321,97 +327,179 @@ class ReaderFirstClient(Pass1Mixin, Pass2Mixin, LLMTransport):
                         p_items = pages_map[pi]
                         tile = _draw_annotated_tile(im, p_items, pi + 1)
                         page_units.append((_encode_png_b64(tile), p_items))
-                    # Release raw images for this group as soon as PNG tiles are built.
                     loaded_imgs.clear()
                     if not page_units:
-                        continue
-                    # Partial-turn resume: drop any stale transcript for a turn about to be re-read.
-                    archived_session_turns = [
-                        rec for rec in archived_session_turns
-                        if rec.get("turn") != t_idx
-                        and not str(rec.get("user") or "").startswith(f"Reading turn {t_idx}/")
-                    ]
+                        return None
+                    return t_idx, group_items, page_units
 
-                    transcript_packet = ""
-                    cast_registry_for_tail = ""
-                    if archived_session_turns:
-                        if pass1_cache_monitor.is_no_cache:
-                            # No-cache provider (e.g. Luna): tiny rolling window + cast registry.
-                            window = archived_session_turns[-NO_CACHE_KEEP_TURNS:]
-                            cast_line = _cast_registry_line(pass1_by_seq)
-                            transcript_packet = _build_pass1_transcript_packet(
-                                window, cast_registry=cast_line,
-                            )
-                        else:
-                            # Cache-active/probing (e.g. River): Chaos append-only epoch packet.
-                            if t_idx - epoch_start_turn >= SESSION_EPOCH_TURNS:
-                                epoch_start_turn = t_idx
-                                epoch_cast_registry = _cast_registry_line(pass1_by_seq)
-                                pass1_compactions += 1
-                            window = _pass1_history_window(
-                                archived_session_turns, t_idx, epoch_start=epoch_start_turn,
-                            )
-                            candidate_packet = _build_pass1_transcript_packet(
-                                window, cast_registry=epoch_cast_registry,
-                            )
-                            if len(candidate_packet) > PASS1_COMPACT_CHARS and len(window) > SESSION_EPOCH_SEED_TURNS:
-                                epoch_start_turn = t_idx
-                                epoch_cast_registry = _cast_registry_line(pass1_by_seq)
-                                pass1_compactions += 1
-                                window = archived_session_turns[-SESSION_EPOCH_SEED_TURNS:]
+                idx_pos = 0
+                while idx_pos < total_turns:
+                    # Item 48: parallelize turns when vision lane is known no-cache
+                    # (0% image cache hit on provider -> no KV prefix lost, ~2x wall speedup).
+                    wave_size = p1_conc if (pass1_cache_monitor.is_no_cache and p1_conc > 1) else 1
+                    wave_specs = []
+                    while idx_pos < total_turns and len(wave_specs) < wave_size:
+                        t_idx = idx_pos + 1
+                        pg, limgs = packed_turns[idx_pos]
+                        idx_pos += 1
+                        prep = _prepare_turn(t_idx, pg, limgs)
+                        if prep is not None:
+                            wave_specs.append(prep)
+                    if not wave_specs:
+                        continue
+
+                    if len(wave_specs) == 1:
+                        t_idx, group_items, page_units = wave_specs[0]
+                        archived_session_turns = [
+                            rec for rec in archived_session_turns
+                            if rec.get("turn") != t_idx
+                            and not str(rec.get("user") or "").startswith(f"Reading turn {t_idx}/")
+                        ]
+                        transcript_packet = ""
+                        cast_registry_for_tail = ""
+                        if archived_session_turns:
+                            if pass1_cache_monitor.is_no_cache:
+                                window = archived_session_turns[-NO_CACHE_KEEP_TURNS:]
+                                cast_line = _cast_registry_line(pass1_by_seq)
                                 transcript_packet = _build_pass1_transcript_packet(
-                                    window, cast_registry=epoch_cast_registry,
+                                    window, cast_registry=cast_line,
                                 )
                             else:
-                                transcript_packet = candidate_packet
+                                if t_idx - epoch_start_turn >= SESSION_EPOCH_TURNS:
+                                    epoch_start_turn = t_idx
+                                    epoch_cast_registry = _cast_registry_line(pass1_by_seq)
+                                    pass1_compactions += 1
+                                window = _pass1_history_window(
+                                    archived_session_turns, t_idx, epoch_start=epoch_start_turn,
+                                )
+                                candidate_packet = _build_pass1_transcript_packet(
+                                    window, cast_registry=epoch_cast_registry,
+                                )
+                                if len(candidate_packet) > PASS1_COMPACT_CHARS and len(window) > SESSION_EPOCH_SEED_TURNS:
+                                    epoch_start_turn = t_idx
+                                    epoch_cast_registry = _cast_registry_line(pass1_by_seq)
+                                    pass1_compactions += 1
+                                    window = archived_session_turns[-SESSION_EPOCH_SEED_TURNS:]
+                                    transcript_packet = _build_pass1_transcript_packet(
+                                        window, cast_registry=epoch_cast_registry,
+                                    )
+                                else:
+                                    transcript_packet = candidate_packet
 
-                    session_history: list[dict[str, Any]] = [{"role": "system", "content": sys_session}]
-                    prefix_chars = len(sys_session) + len(transcript_packet)
-                    try:
-                        rows, u_txt, a_txt, usage, route_info = self._read_session_turn(
-                            page_units,
-                            turn_idx=t_idx,
-                            total_turns=total_turns,
-                            session_history=session_history,
-                            cast_registry=cast_registry_for_tail,
-                            transcript_packet=transcript_packet,
+                        session_history: list[dict[str, Any]] = [{"role": "system", "content": sys_session}]
+                        prefix_chars = len(sys_session) + len(transcript_packet)
+                        try:
+                            rows, u_txt, a_txt, usage, route_info = self._read_session_turn(
+                                page_units,
+                                turn_idx=t_idx,
+                                total_turns=total_turns,
+                                session_history=session_history,
+                                cast_registry=cast_registry_for_tail,
+                                transcript_packet=transcript_packet,
+                            )
+                            if usage:
+                                pass1_usage_records.append(usage)
+                                pass1_cache_monitor.record(usage, prefix_chars=prefix_chars)
+                            turn_allowed_ids = {it.seq for it in group_items}
+                            for row in rows:
+                                if isinstance(row, dict) and "id" in row:
+                                    try:
+                                        seq = int(row["id"])
+                                        if seq not in turn_allowed_ids:
+                                            logger.warning(
+                                                "Reader-First Pass 1 session turn {} ignored out-of-turn id={}",
+                                                t_idx, seq,
+                                            )
+                                            continue
+                                        pass1_by_seq[seq] = row
+                                        if route_info:
+                                            pass1_route_by_seq[seq] = route_info
+                                    except (TypeError, ValueError):
+                                        pass
+                            archived_session_turns.append({
+                                "user": f"{u_txt} [{len(page_units)} pages read and archived]",
+                                "assistant": a_txt,
+                                "turn": t_idx,
+                            })
+                        except Exception as exc:
+                            errors.append(f"Reader-First Session Pass 1 turn {t_idx}: {str(exc)[:180]}")
+                        state["pass1_done"] = False
+                        state["pass1_by_seq"] = {str(k): v for k, v in pass1_by_seq.items()}
+                        state["pass1_route_by_seq"] = {str(k): v for k, v in pass1_route_by_seq.items()}
+                        state["pass1_session_turns"] = archived_session_turns[-SESSION_MAX_ARCHIVED_TURNS:]
+                        self._save_state(state)
+                        self._emit_progress(
+                            t_idx,
+                            total_turns + 1,
+                            f"Reader-First Session · {t_idx}/{total_turns} lượt",
                         )
-                        if usage:
-                            pass1_usage_records.append(usage)
-                            pass1_cache_monitor.record(usage, prefix_chars=prefix_chars)
-                        turn_allowed_ids = {it.seq for it in group_items}
-                        for row in rows:
-                            if isinstance(row, dict) and "id" in row:
+                    else:
+                        wave_turn_ids = {spec[0] for spec in wave_specs}
+                        archived_session_turns = [
+                            rec for rec in archived_session_turns
+                            if rec.get("turn") not in wave_turn_ids
+                        ]
+                        shared_window = archived_session_turns[-NO_CACHE_KEEP_TURNS:] if archived_session_turns else []
+                        shared_cast = _cast_registry_line(pass1_by_seq)
+                        shared_packet = (
+                            _build_pass1_transcript_packet(shared_window, cast_registry=shared_cast)
+                            if shared_window
+                            else ""
+                        )
+                        prefix_chars = len(sys_session) + len(shared_packet)
+
+                        def _run_wave_turn(spec):
+                            t_i, g_items, p_units = spec
+                            hist = [{"role": "system", "content": sys_session}]
+                            res = self._read_session_turn(
+                                p_units,
+                                turn_idx=t_i,
+                                total_turns=total_turns,
+                                session_history=hist,
+                                cast_registry="",
+                                transcript_packet=shared_packet,
+                            )
+                            return t_i, g_items, len(p_units), res
+
+                        with ThreadPoolExecutor(max_workers=len(wave_specs), thread_name_prefix="rf_p1") as p1_pool:
+                            futs = [p1_pool.submit(_run_wave_turn, sp) for sp in wave_specs]
+                            for sp, fut in zip(wave_specs, futs):
+                                t_i = sp[0]
                                 try:
-                                    seq = int(row["id"])
-                                    if seq not in turn_allowed_ids:
-                                        logger.warning(
-                                            "Reader-First Pass 1 session turn {} ignored out-of-turn id={}",
-                                            t_idx, seq,
-                                        )
-                                        continue
-                                    pass1_by_seq[seq] = row
-                                    if route_info:
-                                        pass1_route_by_seq[seq] = route_info
-                                except (TypeError, ValueError):
-                                    pass
-                        archived_session_turns.append({
-                            "user": f"{u_txt} [{len(page_units)} pages read and archived]",
-                            "assistant": a_txt,
-                            "turn": t_idx,
-                        })
-                    except Exception as exc:
-                        errors.append(f"Reader-First Session Pass 1 turn {t_idx}: {str(exc)[:180]}")
-                    state["pass1_done"] = False
-                    state["pass1_by_seq"] = {str(k): v for k, v in pass1_by_seq.items()}
-                    state["pass1_route_by_seq"] = {str(k): v for k, v in pass1_route_by_seq.items()}
-                    state["pass1_session_turns"] = archived_session_turns[-SESSION_MAX_ARCHIVED_TURNS:]
-                    self._save_state(state)
-                    self._emit_progress(
-                        t_idx,
-                        total_turns + 1,
-                        f"Reader-First Session · {t_idx}/{total_turns} lượt",
-                    )
+                                    t_i, g_items, n_pages, (rows, u_txt, a_txt, usage, route_info) = fut.result()
+                                    if usage:
+                                        pass1_usage_records.append(usage)
+                                        pass1_cache_monitor.record(usage, prefix_chars=prefix_chars)
+                                    turn_allowed_ids = {it.seq for it in g_items}
+                                    for row in rows:
+                                        if isinstance(row, dict) and "id" in row:
+                                            try:
+                                                seq = int(row["id"])
+                                                if seq not in turn_allowed_ids:
+                                                    continue
+                                                pass1_by_seq[seq] = row
+                                                if route_info:
+                                                    pass1_route_by_seq[seq] = route_info
+                                            except (TypeError, ValueError):
+                                                pass
+                                    archived_session_turns.append({
+                                        "user": f"{u_txt} [{n_pages} pages read and archived]",
+                                        "assistant": a_txt,
+                                        "turn": t_i,
+                                    })
+                                except Exception as exc:
+                                    errors.append(f"Reader-First Session Pass 1 turn {t_i}: {str(exc)[:180]}")
+                        state["pass1_done"] = False
+                        state["pass1_by_seq"] = {str(k): v for k, v in pass1_by_seq.items()}
+                        state["pass1_route_by_seq"] = {str(k): v for k, v in pass1_route_by_seq.items()}
+                        state["pass1_session_turns"] = archived_session_turns[-SESSION_MAX_ARCHIVED_TURNS:]
+                        self._save_state(state)
+                        last_t = max(wave_turn_ids)
+                        self._emit_progress(
+                            last_t,
+                            total_turns + 1,
+                            f"Reader-First Session · {last_t}/{total_turns} lượt",
+                        )
             else:
                 self._emit_progress(0, max(1, len(ordered_pages)), "Reader-First Pass 1: đang đọc trang truyện...")
                 rtl = self.reading_order == "rtl_ttb"
@@ -553,7 +641,7 @@ class ReaderFirstClient(Pass1Mixin, Pass2Mixin, LLMTransport):
 
         if ocr_future is not None:
             try:
-                ocr_future.result(timeout=8.0)
+                ocr_future.result(timeout=2.0)
             except Exception:
                 pass
             finally:
@@ -561,6 +649,7 @@ class ReaderFirstClient(Pass1Mixin, Pass2Mixin, LLMTransport):
         if ocr_pool is not None:
             ocr_pool.shutdown(wait=False)
         _merge_bg_ocr()
+        ocr_promoted_count = sum(1 for it in items if it.seq in ocr_results and not (it.seq in pass1_by_seq and str((pass1_by_seq[it.seq] or {}).get("src") or "").strip()))
 
         # Pass 2: Full-chapter translation in 1+ text calls
         known_characters: dict[str, str] = dict(series_characters or {})
@@ -650,6 +739,10 @@ class ReaderFirstClient(Pass1Mixin, Pass2Mixin, LLMTransport):
         if clean_title and clean_title.lower() not in pass2_story_notes.lower():
             pass2_story_notes = f"Title: {clean_title}" + (f"\n{pass2_story_notes}" if pass2_story_notes else "")
 
+        semantic_cache_hits = 0
+        semantic_cache_misses = 0
+        pass2_rescue_rounds: dict[str, dict[str, int]] = {}
+        self._leak_repair_stats = {"calls": 0, "ids_attempted": 0, "ids_repaired": 0}
         if script_lines:
             if (
                 str(comic_format or "").strip().lower() == "manhwa"
@@ -771,9 +864,12 @@ class ReaderFirstClient(Pass1Mixin, Pass2Mixin, LLMTransport):
                                 self.target_lang,
                                 allowed_terms=_cache_allowed or None):
                             trans_by_id[seq] = hit["translation"]
+                            semantic_cache_hits += 1
                             route = hit.get("route")
                             if isinstance(route, dict) and route.get("model"):
                                 pass2_route_by_id[seq] = route
+                        else:
+                            semantic_cache_misses += 1
                 except Exception:
                     pass
 
@@ -790,7 +886,7 @@ class ReaderFirstClient(Pass1Mixin, Pass2Mixin, LLMTransport):
                     max(2, len(sheet_batches) + 1),
                     f"Reader-First Pass 2: đang dịch {len(script_lines)} câu...",
                 )
-            self._pass2_cache_monitor = _StageCacheMonitor("pass2")
+            self._pass2_cache_monitor = _StageCacheMonitor("pass2", cache_key=f"{_p2_model_id}:pass2")
             self._pass2_state = {
                 "frozen_system": "",
                 "entries": [],
@@ -896,8 +992,11 @@ class ReaderFirstClient(Pass1Mixin, Pass2Mixin, LLMTransport):
                 missed_lines = [line for line in script_lines if line["id"] not in trans_by_id]
                 if not missed_lines:
                     break
+                r_stat = pass2_rescue_rounds.setdefault(str(rescue_size), {"attempted": 0, "recovered": 0, "calls": 0})
+                r_stat["attempted"] += len(missed_lines)
                 for rstart in range(0, len(missed_lines), rescue_size):
                     rchunk = missed_lines[rstart : rstart + rescue_size]
+                    r_stat["calls"] += 1
                     try:
                         rescue_res, rescue_usages = self._translate_script_chunk(
                             rchunk,
@@ -908,11 +1007,13 @@ class ReaderFirstClient(Pass1Mixin, Pass2Mixin, LLMTransport):
                             known_glossary=known_glossary,
                             genre=genre,
                             comic_format=comic_format,
+                            slim_rescue=True,
                         )
                         pass2_usage_records.extend(rescue_usages)
                         rchunk_ids = {line["id"] for line in rchunk}
                         raw_rescue = _parse_translations(rescue_res)
                         parsed_rescue = {k: v for k, v in raw_rescue.items() if k in rchunk_ids}
+                        r_stat["recovered"] += len(parsed_rescue)
                         trans_by_id.update(parsed_rescue)
                         route_info = self._last_route_info()
                         if route_info:
@@ -1030,6 +1131,15 @@ class ReaderFirstClient(Pass1Mixin, Pass2Mixin, LLMTransport):
                     "pass2_cache_mode": getattr(getattr(self, "_pass2_cache_monitor", None), "mode", "unknown"),
                     "pass1_compactions": pass1_compactions,
                     "pass2_compactions": int((getattr(self, "_pass2_state", None) or {}).get("compactions") or 0),
+                    "telemetry": {
+                        "glossary_enforced_lines": len(_enforced_changed),
+                        "ocr_promoted_lines": ocr_promoted_count,
+                        "semantic_cache_hits": semantic_cache_hits,
+                        "semantic_cache_misses": semantic_cache_misses,
+                        "pass2_rescue_rounds": pass2_rescue_rounds,
+                        "pass2_leak_repair": dict(getattr(self, "_leak_repair_stats", {}) or {}),
+                        "checkpoint_discard": state.get("_checkpoint_discard"),
+                    },
                     "code_1_flags": list(getattr(self, "_code_1_flags", [])),
                     "pass2_raw_chunks": list(getattr(self, "_pass2_raw_chunks", [])),
                 }

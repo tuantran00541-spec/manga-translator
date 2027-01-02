@@ -129,13 +129,23 @@ class Pass2Mixin:
         src_val = str(line.get("src") or "")
         ocr_val = str(line.get("ocr") or "").strip()
         combined_src = f"{src_val}\n[ocr:{ocr_val}]" if ocr_val else src_val
+        kind_l = str(line.get("kind") or "").strip().lower()
+        spk_s = str(line.get("spk") or "").strip()
+        to_s = str(line.get("to") or "").strip()
+        # Item 56: short repeated UI/system labels without speaker/addressee
+        # do not depend on per-chapter story_notes, allowing cross-chapter hits.
+        effective_ctx = (
+            "ui-static"
+            if kind_l in ("ui", "system", "sign", "label") and len(src_val.strip()) <= 40 and spk_s in ("", "?") and to_s in ("", "?")
+            else ctx_digest
+        )
         return translation_cache_key(
             target_lang=self.target_lang,
             source_text=combined_src,
-            kind=str(line.get("kind") or ""),
-            spk=str(line.get("spk") or ""),
-            to=str(line.get("to") or ""),
-            context_digest=ctx_digest,
+            kind=kind_l,
+            spk=spk_s,
+            to=to_s,
+            context_digest=effective_ctx,
             max_chars=line.get("max_chars"),
             prompt_version=self._pass2_prompt_version(genre, comic_format),
             model=model_id,
@@ -279,6 +289,7 @@ class Pass2Mixin:
         history: list[dict[str, Any]] | None = None,
         genre: str | None = None,
         comic_format: str | None = None,
+        slim_rescue: bool = False,
     ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
         self._check_cancel()
         stable = getattr(self, "_stable_pass2_context", None)
@@ -385,7 +396,7 @@ class Pass2Mixin:
                 p2_state["frozen_system"] = frozen_sys
             context_line = f"context = {json.dumps(context_block, ensure_ascii=False)}"
 
-            entries: list[dict[str, Any]] = list(p2_state.get("entries") or [])
+            entries: list[dict[str, Any]] = [] if slim_rescue else list(p2_state.get("entries") or [])
             history_packet = ""
             if entries:
                 import sys as _sys
@@ -536,14 +547,29 @@ class Pass2Mixin:
             _bad_ids = [line["id"] for line in _bad_lines]
             logger.warning(
                 "Reader-First Pass 2 leak/truncation repair for ids {}", _bad_ids)
-            repair_messages = [*messages, {"role": "user", "content": (
-                "Some translations above are incomplete or still contain "
-                f"untranslated source language: ids {_bad_ids}. "
-                "Reply ONLY with top-level JSON {\"translations\": [{\"id\": <id>, "
-                "\"text\": \"<complete translation>\"}]} for ONLY those ids. "
-                "Translate EVERY word of the source, keep glossary terms "
-                "exactly, no source-language words left."
-            )}]
+            _lr_stats = getattr(self, "_leak_repair_stats", None)
+            if not isinstance(_lr_stats, dict):
+                _lr_stats = self._leak_repair_stats = {"calls": 0, "ids_attempted": 0, "ids_repaired": 0}
+            _lr_stats["calls"] += 1
+            _lr_stats["ids_attempted"] += len(_bad_ids)
+            # Item 52: send slim repair payload containing only system prompt + bad lines
+            # instead of re-sending full conversation history and all 30 chunk lines.
+            bad_items_text = "\n".join(
+                f"- id={line['id']} | src={line.get('src') or ''} | prev={_parsed_now.get(line['id'], '')}"
+                for line in _bad_lines
+            )
+            sys_msgs = [m for m in messages if m.get("role") in ("system", "developer")][:1]
+            repair_messages = [
+                *sys_msgs,
+                {"role": "user", "content": (
+                    f"Fix these incomplete or source-language-leaking translations (target: {self.target_lang_name}):\n"
+                    f"{bad_items_text}\n"
+                    "Reply ONLY with top-level JSON {\"translations\": [{\"id\": <id>, "
+                    "\"text\": \"<complete translation>\"}]} for ONLY those ids. "
+                    "Translate EVERY word of the source, keep glossary terms "
+                    "exactly, no source-language words left."
+                )},
+            ]
             accepted: dict[int, str] = {}
             try:
                 data3, _raw3, usage3, _ = self._call_chat_json(
@@ -562,6 +588,7 @@ class Pass2Mixin:
                         allowed_terms=_allowed_terms or None,
                     )
                 }
+                _lr_stats["ids_repaired"] += len(accepted)
                 if usage3:
                     _usages.append(usage3)
             except Exception:

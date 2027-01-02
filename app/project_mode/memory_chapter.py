@@ -412,9 +412,23 @@ def summarize_with_model(
     The extract fallback is last resort only and is logged/reported in
     meta["fallback_reason"]; it never silently replaces a rescuable call.
     """
+    import os
     from app.logging_config import logger
 
-    sample = "\n".join(texts)[:12000]
+    # Item 55: shrink summary sample (12k -> 6k) and throttle LLM summary calls
+    # to every N chapters (default 3; set MANGA_MEMORY_SUMMARY_EVERY_N=1 for every chapter).
+    try:
+        every_n = max(1, int(os.environ.get("MANGA_MEMORY_SUMMARY_EVERY_N", "3")))
+    except ValueError:
+        every_n = 3
+    if every_n > 1:
+        num_m = re.search(r"(\d+)", str(chapter_label or ""))
+        if num_m and int(num_m.group(1)) % every_n != 0:
+            return fallback_summary(chapter_label, texts), False, {
+                "fallback_reason": f"throttled_every_{every_n}",
+            }
+
+    sample = "\n".join(texts)[:6000]
     if not sample.strip():
         return fallback_summary(chapter_label, texts), False, {"fallback_reason": "no dialogue"}
     if cancel_check is not None and cancel_check():

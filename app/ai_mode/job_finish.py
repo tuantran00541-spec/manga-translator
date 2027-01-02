@@ -210,6 +210,22 @@ class AIModeFinishMixin:
                     f"{len(self.report.get('chapter_unchecked_slices') or [])} lát chưa kiểm tra coverage, "
                     f"{len(self.report.get('chapter_recovery_pending') or [])} lát chưa phục hồi xong."
                 )
+                # Item 54: still settle low-risk genre & setting even when blockers defer
+                # high-risk glossary/characters/address learning.
+                if key and (manifest.get("genre") or manifest.get("setting")):
+                    _g_val = str(manifest.get("genre") or "").strip()
+                    _s_val = str(manifest.get("setting") or "").strip()
+                    try:
+                        def _learn_meta(current: dict) -> dict:
+                            out = dict(current)
+                            if _g_val and not out.get("genre"):
+                                out["genre"] = _g_val
+                            if _s_val and not out.get("setting"):
+                                out["setting"] = _s_val
+                            return out
+                        series_memory.update(key, _learn_meta)
+                    except Exception:
+                        pass
             elif key and self._memory is not None:
                 snapshot = self._memory.snapshot(settled=False)
                 glossary = self.report.get("glossary") or {}

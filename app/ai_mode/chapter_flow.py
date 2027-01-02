@@ -347,8 +347,6 @@ class ChapterFlowMixin:
         from app.translation.genre_menus import parse_genre, select_genre
 
         manifest_genre = parse_genre(cur_manifest.get("genre")) or parse_genre(series.get("genre"))
-        if manifest_genre == "generic-webtoon":
-            manifest_genre = None
         comic_format = str(cur_manifest.get("comic_format") or getattr(self.settings, "comic_format", "manhwa") or "manhwa")
         saved_state = await asyncio.to_thread(load_waterfall_state, self.job.chapter_id)
 
@@ -537,12 +535,28 @@ class ChapterFlowMixin:
             if parse_setting(wf_res.setting) and parse_setting(latest.get("setting")) is None:
                 latest["setting"] = parse_setting(wf_res.setting)
             resolved_wf_genre = parse_genre(getattr(wf_res, "genre", ""))
-            if parse_genre(latest.get("genre")) in (None, "generic-webtoon"):
+            if parse_genre(latest.get("genre")) is None:
                 latest["genre"] = resolved_wf_genre or select_genre(
                     parse_setting(latest.get("setting")) or existing_setting,
                     manifest_genre,
                     comic_format,
                 )
+            # Items 33 & 54: persist low-risk series genre/setting immediately so later
+            # chapters never re-classify or flip genre even if finish blockers defer glossary.
+            if key and (latest.get("genre") or latest.get("setting")):
+                _g_persist = str(latest.get("genre") or "").strip()
+                _s_persist = str(latest.get("setting") or "").strip()
+                try:
+                    def _learn_genre_setting(current: dict) -> dict:
+                        updated = dict(current)
+                        if _g_persist and not updated.get("genre"):
+                            updated["genre"] = _g_persist
+                        if _s_persist and not updated.get("setting"):
+                            updated["setting"] = _s_persist
+                        return updated
+                    series_memory.update(key, _learn_genre_setting)
+                except Exception:
+                    pass
             if wf_res.director:
                 latest["cast_bible"] = {
                     k: wf_res.director[k]

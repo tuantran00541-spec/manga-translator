@@ -284,24 +284,76 @@ def genre_drift_acceptable(state: dict[str, Any], genre: str | None) -> bool:
 
 
 
-class _StageCacheMonitor:
-    """Detects whether the active provider honours prefix KV-cache for a stage.
+_STAGE_CACHE_MODE_LOCK = threading.Lock()
+_STAGE_CACHE_MODE_TTL_S = 7 * 24 * 3600.0
 
-    Cache-active providers (e.g. River) benefit from append-only epoch blocks.
-    No-cache providers (e.g. Luna, cached_tokens==0 across repeated non-trivial
-    prefixes) would pay O(T^2) real tokens on long histories, so after
-    NO_CACHE_MISS_STREAK consecutive misses the stage switches to a tiny
-    rolling window.
+
+def _stage_cache_mode_path():
+    from app.config import cache_dir
+    return cache_dir() / "stage_cache_modes.json"
+
+
+def _load_persisted_cache_mode(cache_key: str) -> str:
+    if not cache_key:
+        return ""
+    try:
+        path = _stage_cache_mode_path()
+        if not path.is_file():
+            return ""
+        with _STAGE_CACHE_MODE_LOCK:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        entry = data.get(cache_key) if isinstance(data, dict) else None
+        if not isinstance(entry, dict):
+            return ""
+        if time.time() - float(entry.get("ts") or 0.0) > _STAGE_CACHE_MODE_TTL_S:
+            return ""
+        mode = str(entry.get("mode") or "")
+        return mode if mode in ("cached", "no_cache") else ""
+    except Exception:
+        return ""
+
+
+def _save_persisted_cache_mode(cache_key: str, mode: str) -> None:
+    if not cache_key or mode not in ("cached", "no_cache"):
+        return
+    try:
+        path = _stage_cache_mode_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with _STAGE_CACHE_MODE_LOCK:
+            data = {}
+            if path.is_file():
+                try:
+                    loaded = json.loads(path.read_text(encoding="utf-8"))
+                    if isinstance(loaded, dict):
+                        data = loaded
+                except Exception:
+                    data = {}
+            prev = data.get(cache_key)
+            if isinstance(prev, dict) and prev.get("mode") == mode and time.time() - float(prev.get("ts") or 0.0) < 3600.0:
+                return
+            data[cache_key] = {"mode": mode, "ts": time.time()}
+            tmp = path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+            tmp.replace(path)
+    except Exception:
+        pass
+
+
+class _StageCacheMonitor:
+    """Detects whether the active provider honours prefix KV-cache for a stage
+    and persists the detected mode per (provider, model, stage).
     """
 
-    def __init__(self, stage: str) -> None:
+    def __init__(self, stage: str, *, cache_key: str = "") -> None:
         self.stage = stage
-        override = os.getenv("MANGA_CACHE_MODE", "auto").strip().lower()
+        self._cache_key = str(cache_key or "").strip()
+        override = os.getenv("MANGA_CACHE_MODE", os.getenv("MANGA_PROMPT_CACHE_MODE", "auto")).strip().lower()
         self._override = override if override in ("cached", "no_cache") else ""
         self.hits = 0
         self.miss_streak = 0
         self.calls = 0
-        self.mode = self._override or "unknown"
+        persisted = _load_persisted_cache_mode(self._cache_key) if not self._override else ""
+        self.mode = self._override or persisted or "unknown"
 
     @property
     def is_no_cache(self) -> bool:
@@ -317,6 +369,7 @@ class _StageCacheMonitor:
             self.hits += 1
             self.miss_streak = 0
             self.mode = "cached"
+            _save_persisted_cache_mode(self._cache_key, "cached")
             return
         # Call #1 of a stage is always a cold write (populating KV cache),
         # so cached_tok == 0 on call #1 must not count toward miss_streak.
@@ -332,6 +385,7 @@ class _StageCacheMonitor:
                         self.miss_streak,
                     )
                 self.mode = "no_cache"
+                _save_persisted_cache_mode(self._cache_key, "no_cache")
 
 
 
