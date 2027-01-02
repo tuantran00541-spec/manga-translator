@@ -72,8 +72,8 @@ def test_unified_read_web_routing_and_taint(tmp_path: Path) -> None:
     names = {sp["name"] for sp in s.specs()}
     assert "read" in names and "web_fetch" not in names and "web_search" not in names
 
-    ws._tool_web_search = lambda query, count=8, recency="": f"SEARCH:{query}:{recency}:{count}"
-    ws._tool_web_fetch = lambda url, max_chars=32000, offset=0, find="": f"FETCH:{url}:{offset}:{find}"
+    ws._web_search = lambda query, count=8, recency="": f"SEARCH:{query}:{recency}:{count}"
+    ws._web_fetch = lambda url, max_chars=32000, offset=0, find="": f"FETCH:{url}:{offset}:{find}"
 
     s.set_access_mode("read_only")
     out1, ok1 = s._run_call({"id": "w1", "name": "read", "args": {"q": "web manga news recent:week count:4"}})
