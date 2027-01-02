@@ -39,9 +39,7 @@ class ChapterProcessingJob:
     failed_indices: list[int] = field(default_factory=list)
     current_batch: list[int] = field(default_factory=list)
     errors: list[dict] = field(default_factory=list)
-    screen: Callable | None = field(default=None, repr=False)
     cancel_check: Callable[[], bool] | None = field(default=None, repr=False)
-    pass15_save_filter: Callable | None = field(default=None, repr=False)
     created_at: float = field(default_factory=time.time)
     updated_at: float = field(default_factory=time.time)
 
@@ -70,9 +68,7 @@ class ChapterProcessingJobManager:
         *,
         page_indices: list[int],
         workers: int,
-        screen: Callable | None = None,
         cancel_check: Callable[[], bool] | None = None,
-        pass15_save_filter: Callable | None = None,
     ) -> dict:
         planned = list(dict.fromkeys(int(index) for index in page_indices))
         if not planned:
@@ -97,8 +93,7 @@ class ChapterProcessingJobManager:
                 chapter_id=chapter_id,
                 page_indices=planned,
                 workers=max(1, min(8, int(workers))),
-                screen=screen, cancel_check=cancel_check,
-                pass15_save_filter=pass15_save_filter,
+                cancel_check=cancel_check,
             )
             self._jobs[job.job_id] = job
             self._latest_by_chapter[chapter_id] = job.job_id
@@ -188,9 +183,7 @@ class ChapterProcessingJobManager:
                 list(job.page_indices),
                 job.workers,
                 on_page_done,
-                **({"screen": job.screen} if job.screen is not None else {}),
                 **({"cancel_check": job.cancel_check} if job.cancel_check is not None else {}),
-                **({"pass15_save_filter": job.pass15_save_filter} if job.pass15_save_filter is not None else {}),
             )
             # Partial outcome (4A): process_pages returns the manifest
             # with last_processing_run.failed_pages instead of raising

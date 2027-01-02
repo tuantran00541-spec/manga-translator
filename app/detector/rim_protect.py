@@ -503,21 +503,6 @@ def bubble_border_protect_mask(
     return protected
 
 
-def protect_bubble_borders(
-    mask: np.ndarray,
-    boxes: list[BubbleBox],
-    crop_img: np.ndarray | None,
-    *,
-    enabled: bool,
-) -> np.ndarray:
-    """Zero mask pixels that would paint over verified bubble outline ink."""
-    if not enabled or crop_img is None or not np.any(mask > 127):
-        return mask
-    protected = bubble_border_protect_mask(mask.shape[:2], boxes, crop_img)
-    if protected is not None and np.any(protected):
-        mask = mask.copy()
-        mask[protected] = 0
-    return mask
 
 
 def manual_mask_protect_mask(

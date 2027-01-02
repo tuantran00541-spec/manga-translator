@@ -104,29 +104,6 @@ def cleanup_retained_stats_rs(
         return None
 
 
-def cleanup_residual_mask_rs(
-    before: np.ndarray,
-    after: np.ndarray,
-    fg_raw: np.ndarray,
-    fg_clean: np.ndarray,
-) -> tuple[np.ndarray, int] | None:
-    if not use_rs():
-        return None
-    b_c = _as_u8_bgr(before)
-    a_c = _as_u8_bgr(after)
-    fr_u8 = _as_u8_mask(fg_raw)
-    fc_u8 = _as_u8_mask(fg_clean)
-    if b_c is None or a_c is None or fr_u8 is None or fc_u8 is None:
-        return None
-    if b_c.shape != a_c.shape or fr_u8.shape != fc_u8.shape or b_c.shape[:2] != fr_u8.shape:
-        return None
-    h, w = fr_u8.shape
-    try:
-        raw_bytes, cnt = _rs.cleanup_residual_mask(b_c, a_c, fr_u8, fc_u8, int(h), int(w))
-        arr = np.frombuffer(raw_bytes, dtype=np.uint8).reshape(h, w).astype(bool)
-        return arr, int(cnt)
-    except Exception:
-        return None
 
 
 def smart_fill_surface_native(

@@ -522,12 +522,10 @@ class PageProcessingMixin:
         stitch_core: dict | None = None,
         supplemental_detections: list[BubbleBox] | None = None,
         seam_context_unavailable: bool = False,
-        screen=None,
         defer_chapter_ai: bool = False,
         detector=None,
         pipeline_profile=None,
         pre_detected: bool = False,
-        pass15_save_filter=None,
     ) -> dict:
         started_at = time.perf_counter()
         if pipeline_profile is None:
@@ -569,27 +567,6 @@ class PageProcessingMixin:
                 b for b in existing_boxes_copy
                 if isinstance(b, dict) and not b.get("manual")
             ]
-            # Optional Pass 1.5 save filter (off by default): a vision
-            # model numbers the Kiuyha boxes and returns {"save": [...]};
-            # non-saved boxes get pass1_skip_clean so no CTD mask is built
-            # and LaMa never cleans them. Fail-open on any error.
-            from app.translation import pass15_save as _p15
-            _p15_filter = pass15_save_filter if callable(pass15_save_filter) else getattr(self, "pass15_save_filter", None)
-            if _p15.enabled() and non_manual and not callable(_p15_filter):
-                # Enabled but unwired must not look like a working filter.
-                logger.error(
-                    "MANGA_PASS15_SAVE is on but no pass15_save_filter is "
-                    "wired on the pipeline; Pass 1.5 is inert for this page"
-                )
-            if _p15.enabled() and callable(_p15_filter) and non_manual:
-                try:
-                    _save = _p15_filter(image, non_manual)
-                    if _save is not None:
-                        _p15.apply_save(non_manual, list(_save))
-                except Exception:
-                    logger.exception(
-                        "Pass 1.5 save filter failed; keeping all boxes (fail-open)"
-                    )
             to_seg_indices: list[int] = []
             to_seg_boxes: list[BubbleBox] = []
             ink_only_indices: set[int] = set()
@@ -750,9 +727,7 @@ class PageProcessingMixin:
                 image_height=image.shape[0],
             )
             detect_ms = (time.perf_counter() - detect_started_at) * 1000.0
-            screen_started_at = time.perf_counter()
-            art = screen(image, detected) if screen is not None and detected else set()
-            screen_ms = (time.perf_counter() - screen_started_at) * 1000.0
+            screen_ms = 0.0
 
             existing_boxes = copy.deepcopy(existing_boxes or [])
             detector_records = [
@@ -786,9 +761,6 @@ class PageProcessingMixin:
                 if getattr(b, "split_primary", False) and getattr(b, "split_parent", None):
                     rec["_split_primary"] = True
                     rec["_split_parent"] = [int(v) for v in b.split_parent]
-            for index in art:
-                detector_records[index]["removed"] = True
-                detector_records[index]["screened_art"] = True
 
         from app.ocr.visual_metadata import sample_source_text_color_profile, set_source_color
 

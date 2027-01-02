@@ -173,16 +173,6 @@ class AIModeFinishMixin:
             self.report["blockers_by_root_kind"] = ledger["by_root_kind"]
             self.job.request_ledger.close_chapter()
             self.report["request_ledger"] = self.job.request_ledger.snapshot()
-            # Surface Pass 1.5 save stats under report["pass15"] (merging live
-            # filter counters with closed ledger stage stats so resumed jobs
-            # never drop Pass 1.5 visibility).
-            p15_save = self.report.get("pass15_save")
-            p15_stage = ((self.report["request_ledger"].get("by_stage") or {}).get("pass15"))
-            if isinstance(p15_save, dict) and p15_save or isinstance(p15_stage, dict):
-                merged_p15 = dict(p15_save) if isinstance(p15_save, dict) else {}
-                if isinstance(p15_stage, dict):
-                    merged_p15["ledger"] = dict(p15_stage)
-                self.report["pass15"] = merged_p15
             # Final cache measurement: recompute from the closed ledger so
             # postprocess attempts (which ran after chapter_flow) count.
             from app.translation.prompt_cache import merge_prompt_cache_with_ledger

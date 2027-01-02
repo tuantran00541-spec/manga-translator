@@ -342,19 +342,6 @@ def wrap_target(
         return dict(entry)
 
 
-def get_wrapped_image_cap(api_base: str, model: str, api_key: str = "") -> int | None:
-    """Return learned image-count cap for (api_base, model, api_key), if any."""
-    base = str(api_base or "").strip().rstrip("/")
-    model_key = str(model or "").strip()
-    if not base or not model_key:
-        return None
-    with _LOCK:
-        _purge_expired_locked()
-        entry = _lookup_learned_locked(_WRAPPED_TARGETS, base, model_key, _key_fingerprint(api_key))
-        cap = entry.get("image_cap") if entry else None
-        return int(cap) if isinstance(cap, int) and cap >= 1 else None
-
-
 def unwrap_target(api_base: str, model: str, api_key: str = "") -> bool:
     """Remove learned rules for (api_base, model); with api_key, only that key's.
 

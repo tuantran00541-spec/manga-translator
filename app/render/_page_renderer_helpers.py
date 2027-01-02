@@ -43,22 +43,6 @@ def _valid_region(region: object) -> bool:
         return False
 
 
-def _protected_boxes(regions, width, height, legacy_only=False):
-    from app.preserve_ink import preserve_ink_mask
-
-    for region in regions:
-        if _valid_region(region):
-            x1, y1, x2, y2 = (int(region[key]) for key in ("x1", "y1", "x2", "y2"))
-            ink = preserve_ink_mask(region)
-            if legacy_only and ink is not None:
-                continue
-            if ink is not None:
-                ys, xs = np.nonzero(ink)
-                x1, y1 = x1 + int(xs.min()), y1 + int(ys.min())
-                x2, y2 = x1 + int(xs.max()) - int(xs.min()) + 1, y1 + int(ys.max()) - int(ys.min()) + 1
-            box = (max(0, x1), max(0, y1), min(width, x2), min(height, y2))
-            if box[0] < box[2] and box[1] < box[3]:
-                yield box
 
 
 def _ink_mask(base: Image.Image, candidate: Image.Image):
@@ -110,15 +94,6 @@ def _candidate_footprint(base, candidate, stats):
     return changed, box
 
 
-def _ink_inside_placement(changed, ink, coords, outline):
-    if ink is None:
-        return False
-    return (
-        ink[0] >= coords[0] - 2
-        and ink[1] >= coords[1] - 2
-        and ink[2] <= coords[2] + 2
-        and ink[3] <= coords[3] + 2
-    )
 
 
 def _render_region_for_text_object(obj: dict) -> dict:

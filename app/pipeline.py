@@ -414,20 +414,6 @@ class ChapterPipeline(PageProcessingMixin, PipelineEditingMixin):
             save_manifest_raw(chapter_id, manifest)
         return manifest
 
-    @staticmethod
-    def _map_seam_detection_to_page(
-        box: BubbleBox,
-        *,
-        seam_source_y1: int,
-        page_source_y1: int,
-        page_height: int,
-    ) -> BubbleBox | None:
-        return map_seam_detection_to_page(
-            box,
-            seam_source_y1=seam_source_y1,
-            page_source_y1=page_source_y1,
-            page_height=page_height,
-        )
 
     @staticmethod
     def _shift_detection_y(box: BubbleBox, offset_y: int) -> BubbleBox:
@@ -691,9 +677,7 @@ class ChapterPipeline(PageProcessingMixin, PipelineEditingMixin):
         page_indices: list[int],
         workers: int = PIPELINE_DEFAULT_WORKERS,
         progress_callback: Callable[[int], None] | None = None,
-        screen=None,
         cancel_check=None,
-        pass15_save_filter=None,
     ) -> dict:
         run_started_at = time.perf_counter()
         processed_dir = PROCESSED_DIR / chapter_id
@@ -792,7 +776,6 @@ class ChapterPipeline(PageProcessingMixin, PipelineEditingMixin):
                 "stitch_core": stitch_core,
                 "supplemental_detections": shared_seam_detections.get(idx),
                 "seam_context_unavailable": idx in seam_context_unavailable,
-                "screen": screen,
                 "pre_detected": idx in pre_detected_indices,
             }
             if active_detector is not self.detector:
@@ -803,8 +786,6 @@ class ChapterPipeline(PageProcessingMixin, PipelineEditingMixin):
             kwargs["pipeline_profile"] = profile
             if chapter_hybrid_batch:
                 kwargs["defer_chapter_ai"] = True
-            if pass15_save_filter is not None:
-                kwargs["pass15_save_filter"] = pass15_save_filter
             return (
                 idx,
                 self._process_page(

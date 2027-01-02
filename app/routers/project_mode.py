@@ -42,20 +42,6 @@ class ChapterUpdate(BaseModel):
     error: str | None = None
 
 
-@router.get("/config")
-async def project_mode_config() -> dict:
-    """Defaults for the separate project tab. No secrets are returned."""
-    return {
-        "provider": store.DEFAULT_PROVIDER,
-        "model": store.DEFAULT_MODEL,
-        "target_lang": store.DEFAULT_TARGET_LANG,
-        "comic_formats": list(store.COMIC_FORMATS),
-        "task_states": list(store.TASK_STATES),
-        "separate_from_ai_mode": True,
-        "series_memory_scope": "project",
-    }
-
-
 @router.get("/projects")
 async def list_projects() -> dict:
     return {"projects": store.list_projects()}

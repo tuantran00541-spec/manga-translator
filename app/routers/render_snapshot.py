@@ -18,20 +18,7 @@ from app.render.page_renderer import render_boxes_legacy, render_text_objects, s
 from app.schemas import RenderRequest
 
 _LAYOUT_REASONS = {
-    "skipped_collision": "Vùng chữ chồng với vùng khác, cần chỉnh bố cục.",
-    "unanchored_glyph": "Ký tự đứng riêng trong vùng ảnh gốc trống, cần kiểm tra bản dịch.",
-    "balloon_overset": "Lời thoại dài hơn phần lòng ô có thể dàn ở cỡ đọc được.",
-    "placement_unverified": "Chưa tìm thấy vị trí chữ có bằng chứng trên ảnh gốc.",
-    "placement_ambiguous": "Nhiều bản dịch cùng trỏ vào một vùng chữ gốc.",
-    "placement_outside_bounds": "Nét chữ vượt vùng đã xác nhận, cần chỉnh bố cục.",
-    "placement_overset": "Bản dịch dài hơn vùng chữ gốc có thể dàn ở cỡ đọc được.",
-    "no_visible_ink": "Không có nét chữ hiển thị, cần kiểm tra màu, font hoặc vị trí.",
-    "low_render_contrast": "Chữ kết xuất có độ tương phản quá thấp so với nền, cần kiểm tra màu chữ hoặc nền.",
     "invalid_geometry": "Vùng chữ không hợp lệ.",
-    "screen_sliver_skipped": "Phần chữ ở đường nối lát chưa được kết xuất.",
-    "below_readable_floor": "Không thể kết xuất chữ ở kích thước đọc được.",
-    "below_source_floor": "Không thể kết xuất chữ ở kích thước phù hợp với nguồn.",
-    "uncleaned_source_box": "Vùng chữ gốc chưa được tẩy sạch nên tạm bỏ qua kết xuất đè, cần tẩy lại hoặc giữ ảnh gốc.",
 }
 
 
@@ -39,9 +26,9 @@ def layout_conflict_reviews(manifest: dict) -> list[dict]:
     return [
         {"page": index + 1, "id": str(oid),
          "issue_type": (page.get("render_layout_issue_types") or {}).get(str(oid))
-                       or "skipped_collision",
+                       or "invalid_geometry",
          "reason": _LAYOUT_REASONS.get((page.get("render_layout_issue_types") or {}).get(str(oid)),
-                                       _LAYOUT_REASONS["skipped_collision"])}
+                                       _LAYOUT_REASONS["invalid_geometry"])}
         for index, page in enumerate(manifest.get("pages", []))
         if isinstance(page, dict) and page.get("rendered") and not page.get("skipped")
         for oid in page.get("render_layout_conflicts") or []

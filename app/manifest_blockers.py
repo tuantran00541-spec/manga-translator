@@ -8,17 +8,7 @@ from app.logging_config import logger
 
 
 RENDER_FIT_FAILURE_GUARDS = frozenset({
-    "balloon_overset",
-    "placement_overset",
-    "below_readable_floor",
-    "below_source_floor",
-    "skipped_collision",
-    "placement_outside_bounds",
-    "no_visible_ink",
-    "low_render_contrast",
-    "placement_unverified",
     "invalid_geometry",
-    "uncleaned_source_box",
 })
 
 

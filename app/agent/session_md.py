@@ -433,26 +433,6 @@ class SessionMarkdown:
                     if n == self._active_no or f"segment-{n:04d}.md" not in self._compact_sources)
         return compact + chain + 800
 
-    def _packet_index(self) -> str:
-        """Slim volatile index for the packet tail.
-
-        The on-disk index.md keeps modified times, hashes and headings for
-        the UI/listing. Sending that at the head of every packet broke the
-        provider prefix cache after every tool result (words/modified/SHA
-        churn), so the model packet carries only segment identity/state,
-        placed after the append-only active segment.
-        """
-        lines = [
-            f"Latest/active segment (read this by default): segment-{self._active_no:04d}.md",
-            f"Latest compact derivative: {self._compact_name or 'none'}",
-            "Open an older sealed segment only when a detail is missing.",
-        ]
-        for row in self.file_details():
-            mark = "★ LATEST " if row["latest"] else ""
-            lines.append(
-                f"- {mark}{row['file']} · {row['words']} words · {row['state']} · "
-                f"{'compacted' if row['compacted'] else 'raw'}")
-        return "\n".join(lines)
 
     def lazy_packet(self) -> str:
         """The only session-history text sent to the model on a normal step.

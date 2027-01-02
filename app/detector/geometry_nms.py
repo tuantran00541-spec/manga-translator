@@ -256,13 +256,6 @@ def _text_box(
 
 
 
-def _overlaps(a: list, b: list) -> bool:
-    ix = min(a[2], b[2]) - max(a[0], b[0])
-    iy = min(a[3], b[3]) - max(a[1], b[1])
-    smaller = min((a[2] - a[0]) * (a[3] - a[1]), (b[2] - b[0]) * (b[3] - b[1]))
-    same_line = (iy >= SAME_LINE * min(a[3] - a[1], b[3] - b[1])
-                 and ix >= SAME_LINE_X * min(a[2] - a[0], b[2] - b[0]))
-    return ix > 0 and iy > 0 and (same_line or ix * iy >= UNION_SHARE * max(1, smaller))
 
 
 
@@ -277,12 +270,6 @@ def _box_iou(a, b) -> float:
 
 
 
-def _same_detection(a, b) -> bool:
-    ix = max(0, min(a[2], b[2]) - max(a[0], b[0]))
-    iy = max(0, min(a[3], b[3]) - max(a[1], b[1]))
-    inter = ix * iy
-    union = (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - inter
-    return inter >= SAME_DETECTION_IOU * max(1, union)
 
 
 

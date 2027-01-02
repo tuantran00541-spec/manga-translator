@@ -332,7 +332,4 @@ def dedup_chapter_items(
 
 
 
-def _is_all_caps_alpha(text: str) -> bool:
-    cased = [ch for ch in text if ch.isalpha() and ch.lower() != ch.upper()]
-    return len(cased) >= 4 and all(ch == ch.upper() for ch in cased)
 

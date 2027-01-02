@@ -5,7 +5,6 @@ import numpy as np
 from PIL import Image
 
 from app.render.page_renderer import render_boxes_legacy, render_text_objects
-from app.render.text_renderer import render_text_in_box
 from app.schemas import RenderRequest
 
 
@@ -33,8 +32,11 @@ def test_unified_renderer_draws_dialogue_inside_kiuyha_box():
 def test_unified_renderer_supports_manual_rotation():
     img_flat = Image.new("RGB", (400, 300), (255, 255, 255))
     img_rot = Image.new("RGB", (400, 300), (255, 255, 255))
-    render_text_in_box(img_flat, "Xin chào!", (60, 80, 340, 180), rotation=0.0)
-    render_text_in_box(img_rot, "Xin chào!", (60, 80, 340, 180), rotation=25.0)
+    obj_flat = {"id": "r1", "translation": "Xin chào!", "region": {"x1": 60, "y1": 80, "x2": 340, "y2": 180}, "rotation": 0.0}
+    obj_rot = {"id": "r1", "translation": "Xin chào!", "region": {"x1": 60, "y1": 80, "x2": 340, "y2": 180}, "rotation": 25.0}
+    req = RenderRequest(chapter_id="c1", page_index=0, translations={"r1": "Xin chào!"})
+    render_text_objects(img_flat, req, [obj_flat], {}, {}, {}, {}, {}, {}, {}, {}, {}, {})
+    render_text_objects(img_rot, req, [obj_rot], {}, {}, {}, {}, {}, {}, {}, {}, {}, {})
     assert _ink_count(img_rot) > 50
     assert not np.array_equal(np.asarray(img_flat), np.asarray(img_rot))
 

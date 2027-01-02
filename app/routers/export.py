@@ -504,14 +504,6 @@ def _export_snapshot_is_current(chapter_id: str, snapshot: list[dict]) -> bool:
     return True
 
 
-@router.get("/export/{chapter_id}/preflight")
-def export_preflight(chapter_id: str) -> dict:
-    validate_chapter_id(chapter_id)
-    with get_manifest_lock(chapter_id):
-        manifest = load_manifest_raw(chapter_id)
-        return _preflight_copy(manifest)
-
-
 def _record_fit_blockers(
     chapter_id: str, page_index: int, skipped: list[str], issue_types=None
 ) -> list[dict]:

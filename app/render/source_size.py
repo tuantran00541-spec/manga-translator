@@ -152,20 +152,6 @@ def source_cap_from_mask(ink: np.ndarray, min_pieces: int = 3) -> int | None:
     return pieces[int(np.searchsorted(ink, ink[-1] / 2))][0]
 
 
-def source_ink_hex(raw: np.ndarray, rect) -> str | None:
-    x1, y1, x2, y2 = (int(v) for v in rect)
-    crop = _clamped_crop(raw, x1, y1, x2, y2)
-    if crop is None or crop.ndim != 3 or crop.shape[2] < 3 or crop.size == 0 or min(crop.shape[:2]) < 8:
-        return None
-    gray = cv2.cvtColor(crop[..., :3], cv2.COLOR_BGR2GRAY)
-    ink = _foreground_ink(gray)
-    labels, stats = _letter_pieces(ink)
-    letters = (stats[:, 4] > 0)[labels].astype(np.uint8)
-    body = cv2.erode(letters, np.ones((3, 3), np.uint8)) > 0
-    if np.count_nonzero(body) < 20:
-        return None
-    b, g, r = (int(np.median(crop[..., channel][body])) for channel in range(3))
-    return f"#{r:02x}{g:02x}{b:02x}"
 
 
 @lru_cache(maxsize=64)
@@ -188,9 +174,7 @@ def _metrics_keyed(path_str: str, dna_key: tuple | None) -> tuple[float, float, 
 def _metrics(font_path: str) -> tuple[float, float, float]:
     import json
     from app.config import DEFAULT_FONT
-    from app.render.font_catalog import is_zero_font_spec
     from app.render.font_metrics import _CASCADE_PREFIX
-    from app.render.zero_font import get_active_zero_font_dna
 
     path_str = str(font_path)
     if path_str.startswith(_CASCADE_PREFIX):
@@ -200,39 +184,12 @@ def _metrics(font_path: str) -> tuple[float, float, float]:
                 path_str = str(paths[0])
         except (ValueError, TypeError):
             path_str = str(DEFAULT_FONT)
-    dna_key = None
-    if is_zero_font_spec(path_str):
-        dna = get_active_zero_font_dna()
-        if dna is not None:
-            dna_key = (
-                round(float(dna.get("thickness", 0.068)), 3),
-                round(float(dna.get("aspect", 0.66)), 3),
-                round(float(dna.get("slant", 0.0)), 2),
-                round(float(dna.get("nib_contrast", 1.0)), 2),
-                str(dna.get("terminal", "round")),
-            )
-    return _metrics_keyed(path_str, dna_key)
+    return _metrics_keyed(path_str, None)
 
 
 def matching_font_px(font_path, cap_px: int) -> int:
     return max(1, round(cap_px / max(0.3, _metrics(str(font_path))[0])))
 
 
-def punct_glyph_ratio(font_path, text: str) -> float:
-    """Rendered glyph height / font px for a punctuation-only string.
-
-    Dots sit at ~0.2-0.3 of the capital-H height matching_font_px assumes,
-    so sizing "..." by H-cap collapses the dots. Measure the actual string.
-    """
-    from app.render.font_metrics import get_font_object
-
-    sample = str(text or "").strip() or "."
-    font = get_font_object(str(font_path), 100)
-    draw = ImageDraw.Draw(Image.new("RGB", (8, 8)))
-    _, top, _, bottom = draw.textbbox((0, 0), sample, font=font)
-    return max(0.05, (bottom - top) / 100)
 
 
-def punct_font_px(font_path, dot_px: int, text: str) -> int:
-    """Font px whose punctuation glyphs render dot_px tall."""
-    return max(1, round(dot_px / punct_glyph_ratio(font_path, text)))

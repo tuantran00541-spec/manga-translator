@@ -665,45 +665,6 @@ def mask_row_spans(mask: dict | None, y: int) -> list[list[int]]:
     return [[x1 + int(a), x1 + int(b)] for a, b in rows[index]]
 
 
-def mask_inscribed_rect(mask: dict | None) -> tuple[int, int, int, int]:
-    """Largest supported rectangle across every interval, not only the widest per band."""
-    if not isinstance(mask, dict):
-        return (0, 0, 0, 0)
-    try:
-        x1, y1, x2, y2 = (int(v) for v in mask["bbox"])
-        rows = mask["rows"]
-    except (KeyError, TypeError, ValueError):
-        return (0, 0, 0, 0)
-    if x2 <= x1 or y2 <= y1 or len(rows) != MASK_ROWS:
-        return (x1, y1, x1, y1)
-    height, width = y2 - y1, x2 - x1
-    clean = []
-    for row in rows:
-        intervals = sorted((max(0, int(a)), min(width, int(b))) for a, b in row if int(a) < int(b))
-        merged = []
-        for left, right in intervals:
-            if left >= right:
-                continue
-            if merged and left <= merged[-1][1]:
-                merged[-1] = (merged[-1][0], max(right, merged[-1][1]))
-            else:
-                merged.append((left, right))
-        clean.append(merged)
-    best = None
-    for top in range(MASK_ROWS):
-        common = clean[top]
-        for bottom in range(top, MASK_ROWS):
-            if bottom != top:
-                common = [(max(l, a), min(r, b)) for l, r in common for a, b in clean[bottom]
-                          if max(l, a) < min(r, b)]
-            if not common:
-                break
-            ytop, ybottom = top * height // MASK_ROWS, (bottom + 1) * height // MASK_ROWS
-            for left, right in common:
-                key = ((right-left)*(ybottom-ytop), ybottom-ytop, right-left)
-                if best is None or key > best[0]:
-                    best = (key, (x1+left, y1+ytop, x1+right, y1+ybottom))
-    return best[1] if best is not None else (x1, y1, x1, y1)
 
 
 from app.detector.bubble_lobes import (  # noqa: E402

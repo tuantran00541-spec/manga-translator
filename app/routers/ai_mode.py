@@ -33,9 +33,6 @@ class _AIModeBaseRequest(BaseModel):
     budget_usd: float = 0.30
     workers: int = Field(default=PIPELINE_DEFAULT_WORKERS, ge=1, le=8)
     story_notes: str = Field(default="", max_length=1500)
-    polish: bool = False
-    execution_mode: str = Field(default="reader_first")
-    images_per_request: int = Field(default=2, ge=1, le=8)
     translate_provider: str | None = None
     translate_model: str | None = None
     comic_format: Literal["auto", "manhwa", "manga"] = "manhwa"
@@ -55,14 +52,6 @@ class _AIModeBaseRequest(BaseModel):
         if cleaned and not all(c.isalnum() and c.isascii() or c == "-" for c in cleaned):
             raise ValueError("series_key must be lowercase letters, digits and dashes")
         return cleaned
-
-    @field_validator("execution_mode")
-    @classmethod
-    def _execution_mode(cls, value: str | None) -> str:
-        raw = str(value or "reader_first").strip().lower()
-        if raw in ("reader_first", "reader-first", "reader", "waterfall", "chapter", "contact_sheet", "legacy", ""):
-            return "reader_first"
-        raise ValueError(f"Unsupported execution_mode: {value}")
 
     @field_validator("translate_provider")
     @classmethod
@@ -268,9 +257,6 @@ def _resolve_direct_execution(req: _AIModeBaseRequest) -> tuple[object, str, AIM
         budget_usd=req.budget_usd,
         workers=req.workers,
         story_notes=req.story_notes,
-        polish=req.polish,
-        images_per_request=req.images_per_request,
-        execution_mode=req.execution_mode,
         comic_format=req.comic_format,
         translate_provider=translate_provider_id,
         translate_model=translate_model_name,
@@ -353,9 +339,6 @@ async def _start_ai_mode(
             budget_usd=base_settings.budget_usd,
             workers=base_settings.workers,
             story_notes=base_settings.story_notes,
-            polish=base_settings.polish,
-            images_per_request=base_settings.images_per_request,
-            execution_mode=base_settings.execution_mode,
             comic_format=base_settings.comic_format,
             translate_provider=base_settings.translate_provider,
             translate_model=base_settings.translate_model,
@@ -467,7 +450,6 @@ async def _resume_chapter_job(
     try:
         budget_usd = float(saved.get("budget_usd") if saved.get("budget_usd") is not None else 0.30)
         workers = int(saved.get("workers") if saved.get("workers") is not None else 2)
-        images_per_request = int(saved.get("images_per_request") if saved.get("images_per_request") is not None else 2)
     except (TypeError, ValueError) as exc:
         raise HTTPException(400, f"Điểm lưu Chế độ AI có tham số số không hợp lệ: {exc}") from exc
     # Clamp checkpoint numerics to the request contract (bug10c): a saved
@@ -478,7 +460,6 @@ async def _resume_chapter_job(
     from app.runtime_responsiveness import clamp_workers as _clamp_workers
     budget_usd = max(0.01, min(2.0, budget_usd))
     workers = _clamp_workers(workers)
-    images_per_request = max(1, min(8, images_per_request))
     req = AIModeStartRequest(
         url=None,
         chapter_id=chapter_id,
@@ -488,9 +469,6 @@ async def _resume_chapter_job(
         budget_usd=budget_usd,
         workers=workers,
         story_notes=str(saved.get("story_notes") or "")[:1500],
-        polish=bool(saved.get("polish") or False),
-        images_per_request=images_per_request,
-        execution_mode="reader_first",
         comic_format=str(
             saved.get("comic_format") or state_comic_format
             or manifest.get("comic_format") or "manhwa"
@@ -844,11 +822,6 @@ def _series_key(url: str) -> str:
     if not key:
         raise HTTPException(400, "This URL does not name a series")
     return key
-
-
-@router.get("/series")
-def list_series_memory() -> list[dict]:
-    return series_memory.list_series()
 
 
 @router.post("/series/read")

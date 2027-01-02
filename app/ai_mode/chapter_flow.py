@@ -56,99 +56,13 @@ from app.ai_mode.pass1_policy import (
 class ChapterFlowMixin:
     async def chapter_local_review(self):
         # Seam-mirror ink erase was queued during translate (clean did
-        # not exist yet); apply it now.
+        # not exist yet); apply it now. (Item 36: removed dead local CTD loop.)
         await self._apply_pending_seam_repaints()
         indices = self._active_pages()
         self.report["review_sheets"] = 0
         self.report["chapter_local_qc_pending"] = []
-        # The heavy 114-slice CPU CTD re-scan burned ~7-8 min/chapter while
-        # clean + pre-render rescue already handle dirty regions. Keep it
-        # opt-in via MANGA_LOCAL_REVIEW_CTD=1.
-        if os.getenv("MANGA_LOCAL_REVIEW_CTD", "0").strip().lower() not in {"1", "true", "yes", "on"}:
-            self.report["review_strategy"] = "seam_only_fast"
-            self._progress(len(indices), len(indices), "Bỏ qua QC CTD chậm (chỉ xử lý seam)")
-            return
-        self.report["review_strategy"] = "local_mask_and_ctd"
-        manifest = self._manifest()
-        pages = manifest.get("pages") or []
-        # Per-page review checkpoint (night dig 2B R1): pages whose
-        # review inputs are unchanged since a recorded outcome skip the
-        # CTD/repaint re-verify on resume. Entries are digest-bound
-        # hints; persistence is batched with rollback on write failure,
-        # mirroring the render checkpoint.
-        from app.ai_mode.checkpoint import load_review_state, save_review_state
-
-        chapter_id = str(self.job.chapter_id or "")
-        review_state = load_review_state(chapter_id) if chapter_id else None
-        review_pages: dict[str, dict] = {}
-        if isinstance(review_state, dict) and isinstance(review_state.get("pages"), dict):
-            review_pages = dict(review_state["pages"])
-        review_dirty: dict[str, dict | None] = {}
-        metrics = {"hits": 0, "misses": 0, "saved": 0}
-        self.report["review_checkpoint"] = metrics
-
-        def _flush_review() -> bool:
-            if not review_dirty or not chapter_id:
-                return True
-            state = {"version": 1, "chapter_id": chapter_id, "pages": review_pages}
-            if save_review_state(chapter_id, state) is None:
-                for key, previous in review_dirty.items():
-                    if previous is None:
-                        review_pages.pop(key, None)
-                    else:
-                        review_pages[key] = previous
-                review_dirty.clear()
-                return False
-            metrics["saved"] += len(review_dirty)
-            review_dirty.clear()
-            return True
-
-        for done, index in enumerate(indices, 1):
-            self._check_cancel()
-            page = pages[index] if 0 <= index < len(pages) else {}
-            if page.get("cleanup_verified") is True:
-                self._progress(done, len(indices), "Kiểm tra nền cục bộ")
-                continue
-            digest = _review_page_digest(page)
-            entry = review_pages.get(str(index))
-            if isinstance(entry, dict) and str(entry.get("page_digest") or "") == digest:
-                metrics["hits"] += 1
-                if entry.get("outcome") in ("residue", "error"):
-                    self.report["chapter_local_qc_pending"].append(index + 1)
-                self._progress(done, len(indices), "Kiểm tra nền cục bộ")
-                continue
-            metrics["misses"] += 1
-            outcome = "verified"
-            try:
-                boxes = self._in_core(index, self._page_boxes(index, for_repaint=True))
-                if boxes:
-                    await self._verify_repaint(index, list(boxes))
-                fresh = self._manifest()
-                fresh_pages = fresh.get("pages") or []
-                fresh_page = fresh_pages[index] if 0 <= index < len(fresh_pages) else {}
-                if fresh_page.get("cleanup_verified") is not True:
-                    outcome = "residue"
-                    self.report["chapter_local_qc_pending"].append(index + 1)
-            except (HTTPException, RuntimeError, ValueError, OSError, KeyError) as exc:
-                outcome = "error"
-                append_capped(self.report["qc_errors"], f"Lát {index + 1}: {detail(exc)[:160]}")
-                self.report["chapter_local_qc_pending"].append(index + 1)
-            if chapter_id:
-                key = str(index)
-                if key not in review_dirty:
-                    review_dirty[key] = review_pages.get(key)
-                review_pages[key] = {
-                    "page_digest": digest,
-                    "clean_revision": int(page.get("clean_revision") or 0),
-                    "outcome": outcome,
-                    "completed_at": time.time(),
-                }
-                # Flush per page: the checkpoint exists so a kill
-                # mid-review keeps finished pages (batching would lose
-                # exactly the pages the checkpoint protects).
-                _flush_review()
-            self._progress(done, len(indices), "Kiểm tra nền cục bộ")
-        _flush_review()
+        self.report["review_strategy"] = "seam_only_fast"
+        self._progress(len(indices), len(indices), "Đã xử lý seam")
 
     async def chapter_waterfall_translate(self):
         """Waterfall V2.5 + Hybrid Agent Session (L0->L5) chapter translation."""
@@ -180,7 +94,7 @@ class ChapterFlowMixin:
             SESSION_PAGES_PER_TURN,
             ReaderFirstClient,
         )
-        from app.translation.waterfall_session import (
+        from app.translation.types import (
             KIND_TO_TYPOGRAPHY_ROLE,
             dedup_chapter_items,
         )

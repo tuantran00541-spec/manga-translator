@@ -40,7 +40,7 @@ from app.secret_store import (
     store_source,
 )
 from app.security import validate_url
-from app.visual_qc.gemini import DEFAULT_GEMINI_MODEL
+from app.visual_qc.gemini_interactions import DEFAULT_GEMINI_MODEL
 
 router = APIRouter(prefix="/api/visual_qc", tags=["visual-qc"])
 

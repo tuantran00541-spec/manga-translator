@@ -25,7 +25,7 @@ from app.render.global_seam import (
 )
 from app.render.page_renderer import cleanup_tmp, style_get
 from app.render.size_bands import chapter_size_bands
-from app.render.text_renderer import list_available_fonts
+from app.render.font_metrics import list_available_fonts
 from app.schemas import RenderRequest
 from app.security import validate_chapter_id, validate_managed_path
 from app.region_policy import text_object_in_preserve_region

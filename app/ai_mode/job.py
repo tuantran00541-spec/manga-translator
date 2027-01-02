@@ -66,12 +66,9 @@ class AIModeSettings:
     budget_usd: float = 0.30
     workers: int = PIPELINE_DEFAULT_WORKERS
     story_notes: str = ""
-    polish: bool = False
-    images_per_request: int = 2
     translate_provider: str | None = None
     translate_model: str | None = None
     chapter_id: str | None = None
-    execution_mode: str = "reader_first"
     comic_format: str = "manhwa"
     # Explicit series-memory key (project mode). Empty keeps the default
     # AI-mode behaviour: memory keyed by chapter URL.
@@ -423,21 +420,6 @@ class AIModeRunner(ChapterFlowMixin, AIModeSeamsMixin, AIModeRenderingMixin):
         )
         self._check_cancel()
 
-    def _build_pass15_filter(self):
-        from app.translation import pass15_save as _p15
-
-        if not _p15.enabled():
-            return None
-        stats = self.report.setdefault("pass15_save", {})
-        return _p15.build_pass15_save_filter(
-            self.provider,
-            self.settings.model,
-            self.api_key,
-            lane_router=getattr(self, "lane_router", None),
-            cancel_check=lambda: self.job.cancel_requested,
-            stats=stats,
-        )
-
     async def _start_parallel_clean(self, pending_indices: list[int]) -> str | None:
         """Start background clean immediately after Pass 1 so it overlaps Pass 2.
 
@@ -454,13 +436,10 @@ class AIModeRunner(ChapterFlowMixin, AIModeSeamsMixin, AIModeRenderingMixin):
         from app.page_processing_jobs import ChapterProcessingBusy, ChapterProcessingJobManager
         from app.routers.chapters import chapter_processing_jobs
 
-        p15_filter = self._build_pass15_filter()
         try:
             extra_kw: dict = {}
             if isinstance(chapter_processing_jobs, ChapterProcessingJobManager):
                 extra_kw["cancel_check"] = lambda: self.job.cancel_requested
-                if p15_filter is not None:
-                    extra_kw["pass15_save_filter"] = p15_filter
             snapshot = chapter_processing_jobs.start(
                 self.job.chapter_id,
                 page_indices=pending_indices,
@@ -586,14 +565,11 @@ class AIModeRunner(ChapterFlowMixin, AIModeSeamsMixin, AIModeRenderingMixin):
         # different page set: wait for it to finish, then start ours.
         # Reuse is only sound when the active job covers our pages.
         snapshot = None
-        p15_filter = self._build_pass15_filter()
         for _attempt in range(4):
             try:
                 extra_kw: dict = {}
                 if isinstance(chapter_processing_jobs, ChapterProcessingJobManager):
                     extra_kw["cancel_check"] = lambda: self.job.cancel_requested
-                    if p15_filter is not None:
-                        extra_kw["pass15_save_filter"] = p15_filter
                 snapshot = chapter_processing_jobs.start(
                     self.job.chapter_id,
                     page_indices=pending_indices,

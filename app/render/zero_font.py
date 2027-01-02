@@ -4,9 +4,6 @@ from __future__ import annotations
 import math
 import threading
 from collections import OrderedDict
-from contextlib import contextmanager
-from contextvars import ContextVar
-from functools import lru_cache
 from typing import Any
 
 import cv2
@@ -19,7 +16,6 @@ from app.render.zero_font_dna import (
     _catmull_rom,
     _default_style,
     _resample_linear,
-    extract_source_typography_style,
 )
 from app.render.zero_font_glyphs import (
     ZERO_FONT_ENV,
@@ -51,16 +47,11 @@ __all__ = [
     "ZERO_FONT_ID",
     "ZERO_FONT_SFX_ID",
     "ZeroFontFace",
-    "clear_zero_font_face_cache",
     "decompose_vi_char",
-    "extract_source_typography_style",
-    "get_active_zero_font_dna",
     "get_glyph_strokes",
-    "get_zero_font_face_for_context",
     "is_zero_font_id",
     "supports_zero_font_text",
     "zero_font_env_enabled",
-    "zero_font_style_context",
 ]
 
 
@@ -291,77 +282,4 @@ class ZeroFontFace(ImageFont.FreeTypeFont):
 
     def getmask(self, text: str, mode: str = "", *args: Any, **kwargs: Any):
         return self.getmask2(text, mode, *args, **kwargs)[0]
-
-
-_ACTIVE_ZERO_FONT_DNA: ContextVar[dict[str, Any] | None] = ContextVar("active_zero_font_dna", default=None)
-
-
-@contextmanager
-def zero_font_style_context(style_dna: dict[str, Any] | None):
-    if style_dna is None:
-        yield
-        return
-    token = _ACTIVE_ZERO_FONT_DNA.set(style_dna)
-    try:
-        yield
-    finally:
-        _ACTIVE_ZERO_FONT_DNA.reset(token)
-
-
-def get_active_zero_font_dna() -> dict[str, Any] | None:
-    return _ACTIVE_ZERO_FONT_DNA.get()
-
-
-@lru_cache(maxsize=256)
-def _cached_zero_font_face_keyed(
-    size: int,
-    thickness: float,
-    aspect: float,
-    slant: float,
-    nib_contrast: float,
-    nib_angle: float,
-    taper: float,
-    superellipse: float,
-    x_height: float,
-    jitter: float,
-    terminal: str,
-) -> ZeroFontFace:
-    return ZeroFontFace(
-        size,
-        style_dna={
-            "thickness": thickness,
-            "aspect": aspect,
-            "slant": slant,
-            "nib_contrast": nib_contrast,
-            "nib_angle": nib_angle,
-            "taper": taper,
-            "superellipse": superellipse,
-            "x_height": x_height,
-            "jitter": jitter,
-            "terminal": terminal,
-        },
-    )
-
-
-def clear_zero_font_face_cache() -> None:
-    _cached_zero_font_face_keyed.cache_clear()
-
-
-def get_zero_font_face_for_context(size: int) -> ZeroFontFace:
-    dna = _ACTIVE_ZERO_FONT_DNA.get()
-    if dna is None:
-        return ZeroFontFace(size)
-    return _cached_zero_font_face_keyed(
-        max(1, int(size)),
-        round(float(dna.get("thickness", 0.068)), 3),
-        round(float(dna.get("aspect", 0.66)), 3),
-        round(float(dna.get("slant", 0.0)), 2),
-        round(float(dna.get("nib_contrast", 1.0)), 2),
-        round(float(dna.get("nib_angle", 0.0)), 1),
-        round(float(dna.get("taper", 0.0)), 2),
-        round(float(dna.get("superellipse", 0.0)), 2),
-        round(float(dna.get("x_height", 0.66)), 2),
-        round(float(dna.get("jitter", 0.0)), 2),
-        str(dna.get("terminal", "round")),
-    )
 
