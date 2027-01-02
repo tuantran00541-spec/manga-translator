@@ -75,7 +75,7 @@ jobs:
           echo "de31ffa5ba26916b8ea35319f6c12151ff9654d4261bccf0583a69bb095315f9  lama-manga-dynamic.onnx" | sha256sum -c -
 
       - name: Download winner checkpoint artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: lama-github-train-${{ inputs.ckpt_run_id }}
           run-id: ${{ inputs.ckpt_run_id }}
@@ -83,7 +83,7 @@ jobs:
           path: ckpt-artifact
 
       - name: Download base (ft1000) artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: lama-github-train-${{ inputs.base_run_id }}
           run-id: ${{ inputs.base_run_id }}

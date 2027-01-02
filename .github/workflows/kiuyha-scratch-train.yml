@@ -449,7 +449,7 @@ jobs:
 
       - name: Download scratch candidate ONNX (candf2 cells)
         if: matrix.rig_arm == 'candf2' && inputs.e2e_onnx_asset == ''
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: scratch-train-scratch-s${{ matrix.seed }}-stage3-${{ github.run_id }}
           path: train-artifact
@@ -535,7 +535,7 @@ jobs:
         with:
           python-version: "3.12"
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: scratch-*
           path: artifacts/
