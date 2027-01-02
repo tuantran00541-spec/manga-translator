@@ -10,11 +10,12 @@ from typing import Any
 from app.ai_mode.checkpoint import state_fingerprint
 from app.translation.types import is_placeholder_translation
 
-PASS2_CHUNK_SIZE = max(1, int(os.getenv("MANGA_PASS2_CHUNK_SIZE", "30") or 30))
+PASS2_CHUNK_SIZE = max(1, int(os.getenv("MANGA_PASS2_CHUNK_SIZE", "80") or 80))
 PASS2_COMPACT_CHARS = max(8_000, int(os.getenv("MANGA_PASS2_COMPACT_CHARS", "64000") or 64000))
 PASS2_EPOCH_CHUNKS = max(2, int(os.getenv("MANGA_PASS2_EPOCH_CHUNKS", "8") or 8))
 PASS2_EPOCH_SEED_CHUNKS = 2
 NO_CACHE_KEEP_CHUNKS = 1
+NO_CACHE_BRIDGE_LINES = 6
 
 def _format_pass2_chunk_block(chunk_no: int, clean_dict: dict[str, Any]) -> str:
     """Render one translated Pass-2 chunk compactly for append-only history."""

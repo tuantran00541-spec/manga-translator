@@ -890,6 +890,8 @@ class ReaderFirstClient(Pass1Mixin, Pass2Mixin, LLMTransport):
             self._pass2_state = {
                 "frozen_system": "",
                 "entries": [],
+                "turns": [],
+                "tail_lines": [],
                 "chunk_counter": 0,
                 "epoch_locked_ctx": None,
                 "overflow_reset": False,

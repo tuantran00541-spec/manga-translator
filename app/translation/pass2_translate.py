@@ -14,11 +14,12 @@ from app.translation.session_cache import _StageCacheMonitor
 from app.translation.token_budget import ContextOverflow
 from app.translation.translation_cache import translation_cache_key
 
-PASS2_CHUNK_SIZE = max(1, int(os.getenv("MANGA_PASS2_CHUNK_SIZE", "30") or 30))
+PASS2_CHUNK_SIZE = max(1, int(os.getenv("MANGA_PASS2_CHUNK_SIZE", "80") or 80))
 PASS2_COMPACT_CHARS = max(8_000, int(os.getenv("MANGA_PASS2_COMPACT_CHARS", "64000") or 64000))
 PASS2_EPOCH_CHUNKS = max(2, int(os.getenv("MANGA_PASS2_EPOCH_CHUNKS", "8") or 8))
 PASS2_EPOCH_SEED_CHUNKS = 2
 NO_CACHE_KEEP_CHUNKS = 1
+NO_CACHE_BRIDGE_LINES = 6
 
 from app.translation.pass2_helpers import (  # noqa: F401
     _build_pass2_history_packet,
@@ -137,8 +138,9 @@ class Pass2Mixin:
             # the Pass-2 contract on the overflow retry.
             p2_state = getattr(self, "_pass2_state", None)
             dropped = False
-            if isinstance(p2_state, dict) and p2_state.get("entries"):
+            if isinstance(p2_state, dict) and (p2_state.get("entries") or p2_state.get("turns")):
                 p2_state["entries"] = []
+                p2_state["turns"] = []
                 p2_state["epoch_locked_ctx"] = None
                 p2_state["overflow_reset"] = True
                 p2_state["compactions"] = int(p2_state.get("compactions") or 0) + 1
@@ -295,6 +297,8 @@ class Pass2Mixin:
             p2_state = {
                 "frozen_system": "",
                 "entries": [],
+                "turns": [],
+                "tail_lines": [],
                 "chunk_counter": 0,
                 "epoch_locked_ctx": None,
                 "overflow_reset": False,
@@ -331,14 +335,14 @@ class Pass2Mixin:
                 + f"script = {json.dumps(chunk, ensure_ascii=False)}"
             )
             messages = [{"role": "user", "content": user_prompt}]
+            current_user_msg = user_prompt
         else:
-            # Chaos prefix-stable Pass 2:
-            # Slot 0 (system): pure cross-chapter static rulebook + flat schema
-            #   (byte-identical across chapters of the same genre/lang).
-            # Slot 1 (user, immutable chapter base): context_line alone so Chunk 1
-            #   already populates KV cache for Chunk 2..N and rescue calls.
-            # Slot 2 (user, optional, chunk 2+): append-only <translated_history>.
-            # Slot 3 (user, volatile tail): incremental updates + current script.
+            # Chaos true multi-turn Pass 2 (eliminates synthetic <translated_history> 5.8x bloat):
+            # - Cached / probing providers: exact append-only multi-turn conversation
+            #   [system(frozen_sys), user(context_line), user(chunk1), assistant(reply1), user(chunk2), ...]
+            #   Every earlier turn is byte-identical to what the provider already KV-cached.
+            # - No-cache providers (persisted per provider/model/stage): zero full history;
+            #   only [system(frozen_sys), user(context_line), user(updates + 6-line bridge + script)].
             frozen_sys = str(p2_state.get("frozen_system") or "")
             if not frozen_sys:
                 frozen_sys = self._pass2_static_prompt(
@@ -347,67 +351,62 @@ class Pass2Mixin:
                 p2_state["frozen_system"] = frozen_sys
             context_line = f"context = {json.dumps(context_block, ensure_ascii=False)}"
 
-            entries: list[dict[str, Any]] = [] if slim_rescue else list(p2_state.get("entries") or [])
-            history_packet = ""
-            if entries:
-                import sys as _sys
-                _rf_mod = _sys.modules.get("app.translation.reader_first")
-                _p2_keep = getattr(_rf_mod, "NO_CACHE_KEEP_CHUNKS", NO_CACHE_KEEP_CHUNKS) if _rf_mod else NO_CACHE_KEEP_CHUNKS
-                _p2_epoch = getattr(_rf_mod, "PASS2_EPOCH_CHUNKS", PASS2_EPOCH_CHUNKS) if _rf_mod else PASS2_EPOCH_CHUNKS
-                _p2_chars = getattr(_rf_mod, "PASS2_COMPACT_CHARS", PASS2_COMPACT_CHARS) if _rf_mod else PASS2_COMPACT_CHARS
-                _p2_seed = getattr(_rf_mod, "PASS2_EPOCH_SEED_CHUNKS", PASS2_EPOCH_SEED_CHUNKS) if _rf_mod else PASS2_EPOCH_SEED_CHUNKS
-                if p2_monitor.is_no_cache:
-                    trimmed = entries[-_p2_keep:]
-                    locked_ctx = updates_block or None
-                    history_packet = _build_pass2_history_packet(trimmed, locked_context=locked_ctx)
-                else:
-                    locked_ctx = p2_state.get("epoch_locked_ctx")
-                    candidate = _build_pass2_history_packet(entries, locked_context=locked_ctx)
-                    if (
-                        len(entries) >= _p2_epoch
-                        or len(candidate) > _p2_chars
-                    ):
-                        entries = entries[-_p2_seed:]
-                        locked_ctx = copy.deepcopy(updates_block) if updates_block else None
-                        p2_state["entries"] = entries
-                        p2_state["epoch_locked_ctx"] = locked_ctx
-                        p2_state["compactions"] = int(p2_state.get("compactions") or 0) + 1
-                        history_packet = _build_pass2_history_packet(entries, locked_context=locked_ctx)
-                    else:
-                        history_packet = candidate
-
             from app.translation.flat_format import format_pass2_script_lines
 
             script_block = format_pass2_script_lines(chunk)
-            if history_packet:
-                upd_line = (
-                    f"chapter_updates = {json.dumps(incremental_updates, ensure_ascii=False)}\n"
-                    if incremental_updates
-                    else ""
-                )
-                user_prompt = upd_line + f"script:\n{script_block}"
-                messages = [
-                    {"role": "system", "content": frozen_sys},
-                    {"role": "user", "content": context_line},
-                    {"role": "user", "content": history_packet},
-                    {"role": "user", "content": user_prompt},
-                ]
-                prefix_chars = len(frozen_sys) + len(context_line) + len(history_packet)
-            else:
-                if p2_state.get("overflow_reset") and updates_block:
-                    p2_state["epoch_locked_ctx"] = copy.deepcopy(updates_block)
+            turns: list[dict[str, Any]] = [] if slim_rescue else list(p2_state.get("turns") or [])
+            if slim_rescue or p2_monitor.is_no_cache:
+                tail_lines: list[str] = list(p2_state.get("tail_lines") or [])[-NO_CACHE_BRIDGE_LINES:]
                 upd_line = (
                     f"chapter_updates = {json.dumps(updates_block, ensure_ascii=False)}\n"
                     if updates_block
                     else ""
                 )
-                user_prompt = upd_line + f"script:\n{script_block}"
+                bridge_block = (
+                    "recent_lines:\n" + "\n".join(tail_lines) + "\n"
+                    if (tail_lines and not slim_rescue)
+                    else ""
+                )
+                current_user_msg = upd_line + bridge_block + f"script:\n{script_block}"
                 messages = [
                     {"role": "system", "content": frozen_sys},
                     {"role": "user", "content": context_line},
-                    {"role": "user", "content": user_prompt},
+                    {"role": "user", "content": current_user_msg},
                 ]
                 prefix_chars = len(frozen_sys) + len(context_line)
+            else:
+                import sys as _sys
+                _rf_mod = _sys.modules.get("app.translation.reader_first")
+                _p2_epoch = getattr(_rf_mod, "PASS2_EPOCH_CHUNKS", PASS2_EPOCH_CHUNKS) if _rf_mod else PASS2_EPOCH_CHUNKS
+                _p2_chars = getattr(_rf_mod, "PASS2_COMPACT_CHARS", PASS2_COMPACT_CHARS) if _rf_mod else PASS2_COMPACT_CHARS
+                turns_chars = sum(len(str(m.get("content") or "")) for m in turns)
+                if turns and (len(turns) // 2 >= _p2_epoch or turns_chars > _p2_chars):
+                    turns = []
+                    p2_state["turns"] = []
+                    p2_state["overflow_reset"] = True
+                    p2_state["compactions"] = int(p2_state.get("compactions") or 0) + 1
+                if turns:
+                    upd_line = (
+                        f"chapter_updates = {json.dumps(incremental_updates, ensure_ascii=False)}\n"
+                        if incremental_updates
+                        else ""
+                    )
+                else:
+                    upd_line = (
+                        f"chapter_updates = {json.dumps(updates_block, ensure_ascii=False)}\n"
+                        if updates_block
+                        else ""
+                    )
+                current_user_msg = upd_line + f"script:\n{script_block}"
+                messages = [
+                    {"role": "system", "content": frozen_sys},
+                    {"role": "user", "content": context_line},
+                    *turns,
+                    {"role": "user", "content": current_user_msg},
+                ]
+                prefix_chars = len(frozen_sys) + len(context_line) + sum(
+                    len(str(m.get("content") or "")) for m in turns
+                )
 
         from app.translation.flat_format import parse_pass2_flat_lines
 
@@ -444,24 +443,25 @@ class Pass2Mixin:
             logger.warning("[code 1] model flagged clean/blur image issue in Pass 2 chunk ids={}",
                            [line.get("id") for line in chunk])
         if not _parse_translations(out_dict):
-            # Weak/free models (Qwen4 FPT live: ~50% of 10-line chunks
-            # echo the script) often succeed on one explicit retry.
-            retry_messages = [*messages, {"role": "user", "content":
-                "Your previous reply had no translations. Reply ONLY with "
-                "top-level JSON {\"translations\": [{\"id\": <id>, "
-                f"\"text\": \"<{self.target_lang_name} translation>\""
-                "}]} with one entry for EVERY script id above. Do not echo the script."}]
+            # Weak/free models occasionally echo the script; retry once in flat-line format.
+            retry_messages = [*messages, {"role": "user", "content": (
+                "Your previous reply had no translations. Reply ONLY with flat lines "
+                f"`#<id>: <{self.target_lang_name} translation>` — one line for EVERY script id above. "
+                "Do not echo the script."
+            )}]
             try:
-                data2, raw2, usage2, _ = self._call_chat_json(
+                _data2, raw2, usage2, _ = self._call_chat_json(
                     retry_messages,
                     reasoning_effort=self._reasoning_effort_for_stage("l4_translate"),
                     max_tokens=65536, reasoning_max_tokens=None,
                     stage_tag="l4_translate",
+                    expect_json=False,
                 )
                 if usage2:
                     _usages.append(usage2)
-                if isinstance(data2, dict) and _parse_translations(data2):
-                    data, raw_text, out_dict = data2, raw2, data2
+                parsed2 = parse_pass2_flat_lines(raw2, expected_ids=chunk_expected_ids)
+                if isinstance(parsed2, dict) and _parse_translations(parsed2):
+                    data, raw_text, out_dict = parsed2, raw2, parsed2
             except Exception:
                 logger.exception("Reader-First Pass 2 retry failed")
         if not _parse_translations(out_dict):
@@ -588,13 +588,28 @@ class Pass2Mixin:
         for _k in ("setting", "characters", "address_matrix", "glossary"):
             if isinstance(out_dict.get(_k), (dict, str)) and out_dict.get(_k):
                 clean_dict[_k] = out_dict[_k]
-        if not stateless and _clean_parsed and isinstance(p2_state, dict):
+        if not stateless and not slim_rescue and _clean_parsed and isinstance(p2_state, dict):
             p2_state["chunk_counter"] = int(p2_state.get("chunk_counter") or 0) + 1
-            block = _format_pass2_chunk_block(p2_state["chunk_counter"], clean_dict)
-            p2_state.setdefault("entries", []).append({
-                "chunk": p2_state["chunk_counter"],
-                "block": block,
-            })
+            # Record clean flat lines for compact bridge (no-cache) AND exact multi-turn
+            # KV prefix (cached): prefer exact raw_text when there were no leak repairs so
+            # the server's KV cache matches turn N's assistant tokens byte-for-byte.
+            flat_clean_lines = [
+                f"#{seq}: {text.replace(chr(10), chr(92) + 'n')}"
+                for seq, text in sorted(_clean_parsed.items())
+            ]
+            p2_state["tail_lines"] = (
+                list(p2_state.get("tail_lines") or []) + flat_clean_lines
+            )[-NO_CACHE_BRIDGE_LINES:]
+            if not p2_monitor.is_no_cache:
+                assistant_reply = (
+                    str(raw_text).strip()
+                    if (not _bad_lines and str(raw_text or "").strip())
+                    else "\n".join(flat_clean_lines)
+                )
+                p2_state.setdefault("turns", []).extend([
+                    {"role": "user", "content": current_user_msg},
+                    {"role": "assistant", "content": assistant_reply},
+                ])
             p2_state["overflow_reset"] = False
         merged_usage = self._merge_usages(_usages)
         return clean_dict, ([merged_usage] if merged_usage else [])
