@@ -669,6 +669,21 @@ class AgentCommandsMixin:
             rows = [f"/{k} — {v}" for k, v in self._builtin_commands().items()] + [f"/{k} — {d}" for k, (d, _) in self.registry.commands.items()]
             rows += [f"/{k} — {str(p.get('description') or p['name'])[:120]}" for k, (_, p) in self._mcp_prompts().items()]
             return {"message": "\n".join(rows + [f"/{c['name']} — {c['description']}" for c in self.commands.values()])}
+        if name == "status":
+            sub, _, sub_args = args.partition(" ")
+            sub, sub_args = sub.strip().lower(), sub_args.strip()
+            if not sub:
+                st = self._stats()
+                summary = [
+                    f"Model: {self.model} · Effort: {self.effort or 'default'} · Access: {getattr(self, 'access_mode', 'full_access')}",
+                    f"Cache hit: {st['cache_pct']}% · Persistent: {'on' if getattr(self, 'persistent_mode', False) else 'off'} · Translator: {'on' if getattr(self, 'translator_mode', False) else 'off'}",
+                    f"Created tools: {len(self._root().created)} · Skills: {len(self.skills)} ({len(self.active_skills)} active) · Agents: {len(self.agents)} · MCP: {len(self.mcp_status)}",
+                    "Subcommands: /status cache | receipts | tools | mcp | plugins | agents | rules | intent | test",
+                ]
+                return {"message": "\n".join(summary)}
+            if sub in ("cache", "receipts", "tools", "mcp", "plugins", "agents", "rules", "intent", "test"):
+                return self.command(f"/{sub}" + (f" {sub_args}" if sub_args else ""))
+            return {"message": "Usage: /status [cache | receipts | tools | mcp | plugins | agents | rules | intent | test]"}
         if name == "plugins":
             return {"message": self._plugins_command(args)}
         if name == "tools":
@@ -697,6 +712,8 @@ class AgentCommandsMixin:
             rows += [f"{name}: vai {role}" for name, role in self.profile["roles"].items()]
             return {"message": "\n".join(rows) or "Chưa cấu hình MCP server nào (.mcp.json, ~/.claude.json, ~/.codex/config.toml)."}
         if name == "model":
+            if args.split()[:1] == ["list"]:
+                return {"message": self._models_command(args[4:].strip())}
             if args:
                 self.set_model(args)
             return {"message": f"Model: {self.model}"}
@@ -830,6 +847,8 @@ class AgentCommandsMixin:
             threading.Thread(target=self._md_compact_job, args=(focus, full_scan), name=f"agent-compact-{self.id}", daemon=True).start()
             mode_txt = "quét lại toàn bộ" if full_scan else "nén cuốn chiếu (giữ compact cũ + segment mới)"
             return {"message": f"Đang {mode_txt} session Markdown; segment gốc giữ nguyên…\n\n" + listing}
+        if name == "compact" and args.split()[:1] == ["md"]:
+            return self.command("/md_compact" + (f" {args[2:].strip()}" if args[2:].strip() else ""))
         if name == "compact" and args.split()[:1] == ["auto"]:
             return {"message": self._compact_auto(args.split()[1:])}
         if name == "compact":
