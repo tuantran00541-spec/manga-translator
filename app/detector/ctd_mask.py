@@ -102,6 +102,22 @@ def _merge_coarse_prob(sharp: np.ndarray, coarse: np.ndarray, *, min_coarse: flo
     return np.where(fill, coarse, sharp)
 
 
+def _core_is_fragment(core_mask: np.ndarray) -> bool:
+    """True when 1.0x CTD only catches a small corner fragment of a mid/large SFX crop."""
+    h, w = core_mask.shape[:2]
+    if min(h, w) < 140 or max(h, w) < 200:
+        return False
+    ys, xs = np.nonzero(core_mask)
+    if not len(xs):
+        return True
+    area_share = float(len(xs)) / float(max(1, h * w))
+    if area_share >= 0.05:
+        return False
+    span_w = (int(xs.max()) - int(xs.min()) + 1) / float(w)
+    span_h = (int(ys.max()) - int(ys.min()) + 1) / float(h)
+    return span_w < 0.35 or span_h < 0.35
+
+
 def probability(img: np.ndarray) -> np.ndarray:
     h, w = img.shape[:2]
     # Short strips (including wide single-line small text): skip blurry 0.5x and upscale 1.5x if needed.
@@ -117,10 +133,16 @@ def probability(img: np.ndarray) -> np.ndarray:
         return _merge_coarse_prob(p05, p25, min_coarse=0.45)
     p1 = _prob(img, 1.0)
     # V6-fixed (deploy combo): scale-adaptive. Clear at 1.0x -> 1 forward for
-    # normal bubbles, while mid-large display/SFX crops still fuse 0.5x + 0.25x
-    # so thick interiors / faded strokes are not skipped when 1.0x only sees rims.
+    # normal bubbles, while mid-large display/SFX crops OR fragment 1.0x hits
+    # still fuse 0.5x (+ 0.25x for mid_large) so thick SFX interiors / faded
+    # strokes are not missed when 1.0x only catches a small corner fragment.
     mid_large = min(h, w) >= 360 and max(h, w) >= 560
-    if not mid_large and float((p1 > CORE).mean()) >= V6_CLEAR_CORE_SHARE:
+    p1_core = p1 > CORE
+    if (
+        not mid_large
+        and float(p1_core.mean()) >= V6_CLEAR_CORE_SHARE
+        and not _core_is_fragment(p1_core)
+    ):
         return p1
     p05 = _prob(img, 0.5)
     prob = _merge_coarse_prob(p1, p05, min_coarse=0.35)
@@ -133,17 +155,23 @@ def probability(img: np.ndarray) -> np.ndarray:
 
 
 def text_size(part: np.ndarray, prob: np.ndarray | None = None) -> int:
+    _, _, stats, _ = cv2.connectedComponentsWithStats(part.astype(np.uint8))
+    heights = stats[1:, cv2.CC_STAT_HEIGHT]
+    heights = heights[heights >= 6]
+    cc_size = int(np.median(heights)) if len(heights) else 0
     if prob is not None and prob.shape == part.shape:
         ink = (prob > CORE).sum(axis=1)
         rows = ink > LINE_GAP * ink.max()
         edges = np.flatnonzero(np.diff(np.concatenate(([0], rows.astype(np.int8), [0]))))
         lines = [end - start for start, end in zip(edges[::2], edges[1::2]) if end - start >= 6]
         if lines:
-            return int(np.median(lines))
-    _, _, stats, _ = cv2.connectedComponentsWithStats(part.astype(np.uint8))
-    heights = stats[1:, cv2.CC_STAT_HEIGHT]
-    heights = heights[heights >= 6]
-    return int(np.median(heights)) if len(heights) else 0
+            proj_size = int(np.median(lines))
+            # On vertical CJK columns, horizontal projection merges an entire
+            # column into one giant band (e.g. 200px). Cap against CC height.
+            if cc_size > 0 and proj_size > int(2.5 * cc_size):
+                return cc_size
+            return proj_size
+    return cc_size
 
 
 def _centres(bg: np.ndarray, count: int = 4) -> np.ndarray:
@@ -375,10 +403,3 @@ def letter_mask(image: np.ndarray, box: tuple[int, int, int, int], *, with_lette
     return ((bx1, by1, bx2, by2), grown, seed) if with_letters else ((bx1, by1, bx2, by2), grown)
 
 
-def still_reads(clean: np.ndarray, box: tuple[int, int, int, int]) -> bool:
-    x1, y1, x2, y2 = box
-    crop = clean[max(0, y1):y2, max(0, x1):x2]
-    if min(crop.shape[:2]) < 8:
-        return False
-    seen = probability(crop) > THRESHOLD
-    return int(seen.sum()) > max(24, int(min(float(LEFT_SHARE), 0.0025) * seen.size))

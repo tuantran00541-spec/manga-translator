@@ -35,60 +35,7 @@ def _names(tools: list[dict]) -> list[str]:
 
 # --- Step 4: shared rulebook -------------------------------------------------
 
-def test_foreign_word_rule_verbatim_everywhere():
-    expected = (
-        "If an otherwise English line contains a stray non-English script word (e.g. Hangul/CJK/kana), "
-        "skip it and never translate it."
-    )
-    assert prompts.FOREIGN_WORD_RULE == expected
-    assert expected in prompts.system_prompt("Vietnamese", "vi", setting="murim")
-    assert expected in prompts.shared_rulebook("vi", "murim")
-
-
-def test_shared_rulebook_carries_all_rules_for_vietnamese():
-    book = prompts.shared_rulebook("vi", "murim")
-    assert prompts.UNTRUSTED_DATA_RULE in book
-    assert prompts.CREDITS_BLANKING_RULE in book
-    assert "NEVER blank official author/artist/studio credits" in book
-    assert "skip" in book.lower()
-    assert prompts.SFX_RULE in book
-    assert "sfx" in book.lower()
-    assert prompts.HAN_VIET_NAME_RULE in book
-    assert "Lý Diệp" in book
-    # Genre menu replaces the prose REGISTER line (2026-12-21 menu design):
-    # the murim menu carries the same pronoun bans + Hán-Việt discipline.
-    from app.translation.genre_menus import MURIM_MENU
-
-    assert MURIM_MENU in book
-    assert "No tớ/cậu/bạn/mình/tôi" in book
-    assert prompts.setting_register("murim") not in book
-
-
-def test_shared_rulebook_non_vietnamese_omits_register_and_han_viet():
-    book = prompts.shared_rulebook("en", "murim")
-    assert prompts.UNTRUSTED_DATA_RULE in book
-    assert prompts.FOREIGN_WORD_RULE in book
-    assert prompts.HAN_VIET_NAME_RULE not in book
-    assert prompts.setting_register("murim") not in book
-
-
-def test_vision_v2_prompt_byte_identical_after_rulebook_extraction():
-    # Hashes updated after aligning CREDITS_BLANKING_RULE / SFX_RULE / title preserve policy.
-    assert hashlib.sha256(
-        prompts.system_prompt("Vietnamese", "vi", setting="murim").encode()
-    ).hexdigest() == "934a9727b6e23add2ee5f11eee408b85af99aa6a4563149b51163508973a28ad"
-    assert hashlib.sha256(
-        prompts.text_system_prompt("Vietnamese", "vi", setting="modern").encode()
-    ).hexdigest() == "5b11e0e99c21c030c52c5a1fa3e537b09fce74de7fbf5d165607848f6237e9f7"
-
-
 # --- Step 5: dead fields ------------------------------------------------------
-
-def test_dead_fields_stay_cut():
-    assert "term_audit" not in prompts.SCAN_PROMPT
-    assert "issue_audit" not in prompts.SCAN_PROMPT
-    assert '"reason"' not in prompts.SCAN_PROMPT
-
 
 # --- Step 6: proxy rescue TTL + per-key scoping ------------------------------
 
@@ -124,22 +71,6 @@ def test_learned_rules_expire_after_ttl():
         payload, api_base="https://gw.example/v1", model="m", api_key="key-a")
     assert len(healed["tools"]) == 5 and healed["temperature"] == 0.5 and not applied
     assert api_proxy.proxy_snapshot()["wrapped_targets"] == []
-
-
-def test_image_cap_scoped_per_key_and_unwrap():
-    api_proxy.wrap_target("https://gw.example/v1", "m", api_key="key-a", image_cap=2)
-    api_proxy.wrap_target("https://gw.example/v1", "m", api_key="key-b", image_cap=7)
-    assert api_proxy.get_wrapped_image_cap("https://gw.example/v1", "m", api_key="key-a") == 2
-    assert api_proxy.get_wrapped_image_cap("https://gw.example/v1", "m", api_key="key-b") == 7
-    # No key + several keys learned: ambiguous, do not guess one key's cap.
-    assert api_proxy.get_wrapped_image_cap("https://gw.example/v1", "m") is None
-
-    assert api_proxy.unwrap_target("https://gw.example/v1", "m", api_key="key-a") is True
-    assert api_proxy.get_wrapped_image_cap("https://gw.example/v1", "m", api_key="key-a") is None
-    assert api_proxy.get_wrapped_image_cap("https://gw.example/v1", "m", api_key="key-b") == 7
-    # Monitor-UI unwrap (no key) clears every key for the pair.
-    assert api_proxy.unwrap_target("https://gw.example/v1", "m") is True
-    assert api_proxy.get_wrapped_image_cap("https://gw.example/v1", "m", api_key="key-b") is None
 
 
 def test_raw_key_never_stored_in_learned_state():

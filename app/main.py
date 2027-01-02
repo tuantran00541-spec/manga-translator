@@ -36,7 +36,7 @@ from app.parameters import (
     STALE_TEMP_MAX_AGE_SECONDS,
     USE_DYNAMIC_LAMA,
 )
-from app.routers import agent, ai_mode, api_proxy, chapters, editor, export, extension, image, ocr, render_commit, visual_qc
+from app.routers import agent, ai_mode, api_proxy, chapters, editor, export, extension, image, ocr, project_mode, render_commit, visual_qc
 from app.security import MAX_REQUEST_BYTES, MAX_UPLOAD_TOTAL_BYTES
 
 
@@ -92,6 +92,11 @@ async def lifespan(app: FastAPI):
     if removed_temp_artifacts:
         logger.info("Removed {} stale temporary artifact(s) from previous runs", removed_temp_artifacts)
 
+    from app.render.global_seam import cleanup_stale_global_seam_tiles
+    removed_seam_tiles = cleanup_stale_global_seam_tiles()
+    if removed_seam_tiles:
+        logger.info("Swept {} stale global-seam tile dir(s) from previous runs", removed_seam_tiles)
+
     from app.ai_mode.checkpoint import mark_interrupted_jobs
     interrupted_jobs = mark_interrupted_jobs()
     if interrupted_jobs:
@@ -131,6 +136,8 @@ async def lifespan(app: FastAPI):
                 name="lama-preload",
                 daemon=True,
             ).start()
+        else:
+            logger.info("ONNX inpaint preload skipped (chat/lazy mode — will load on first chapter run)")
     try:
         yield
     finally:
@@ -144,7 +151,7 @@ def register_javascript_mime_type() -> None:
 
 
 register_javascript_mime_type()
-app = FastAPI(lifespan=lifespan, title="Manga Translator", version="0.3.2")
+app = FastAPI(lifespan=lifespan, title="Chaos Studio", version="0.3.2")
 app.mount("/static", StaticFiles(directory=str(BASE_DIR / "app" / "static")), name="static")
 
 
@@ -345,6 +352,7 @@ app.include_router(image.router)
 app.include_router(export.router)
 app.include_router(visual_qc.router)
 app.include_router(ai_mode.router)
+app.include_router(project_mode.router)
 app.include_router(agent.router)
 app.include_router(api_proxy.router)
 app.include_router(extension.router)

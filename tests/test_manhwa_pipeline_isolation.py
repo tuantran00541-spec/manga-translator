@@ -79,7 +79,6 @@ def test_detector_for_profile_keeps_manhwa_detector_and_globals_isolated(monkeyp
         conf_threshold=0.33,
         max_detect_width=1280,
         allow_end2end_contract=True,
-        use_global_s4_env=False,
     )
 
     alt_det = pipeline.detector_for_profile(alt_profile)

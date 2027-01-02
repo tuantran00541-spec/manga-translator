@@ -46,53 +46,6 @@ def test_harness_rim_guard_env_ablation_switch(monkeypatch):
     assert bubble_rim_guard_enabled(True) is False
 
 
-def test_large_bubble_rim_barrier_blocks_rim_erosion_and_preserves_core(monkeypatch):
-    monkeypatch.delenv(HARNESS_BUBBLE_RIM_GUARD_ENV, raising=False)
-    img, rim_mask, text_mask = _make_large_bubble_with_tail()
-    bx1, by1, bx2, by2 = 75, 55, 405, 345
-    ctd_mask = np.zeros((by2 - by1, bx2 - bx1), dtype=np.uint8)
-    ctd_mask[text_mask[by1:by2, bx1:bx2]] = 255
-    ctd_mask = cv2.dilate(ctd_mask, np.ones((75, 75), np.uint8))
-    letters = text_mask[by1:by2, bx1:bx2].astype(np.uint8) * 255
-
-    box = BubbleBox(bx1, by1, bx2, by2, 0.95, ctd_mask, safe_to_inpaint=True, letters=letters)
-    _attach_bubble_masks(img, [box])
-    assert box.bubble_mask["kind"] == "bubble"
-
-    mask_off = build_mask(img.shape[:2], [box], img, clamp_compact_bubbles=False)
-    mask_on = build_mask(img.shape[:2], [box], img, clamp_compact_bubbles=True)
-
-    rim_hit_off = int(np.count_nonzero((mask_off > 127) & rim_mask))
-    rim_hit_on = int(np.count_nonzero((mask_on > 127) & rim_mask))
-    core_on = float(np.count_nonzero((mask_on > 127) & text_mask)) / float(np.count_nonzero(text_mask))
-
-    assert rim_hit_off > 500
-    assert rim_hit_on == 0
-    assert core_on == 1.0
-
-
-def test_rim_barrier_aborts_when_letters_core_exceeds_bubble_mask(monkeypatch):
-    monkeypatch.delenv(HARNESS_BUBBLE_RIM_GUARD_ENV, raising=False)
-    img = np.full((300, 300, 3), 255, dtype=np.uint8)
-    # Bubble covers [50..150, 50..150], but letters span [100..220, 80..120] -> <85% inside
-    bmask = {
-        "bbox": [50, 50, 150, 150],
-        "cx": 100,
-        "cy": 100,
-        "rows": [[[4, 96]] for _ in range(24)],
-        "kind": "bubble",
-    }
-    mask = np.zeros((60, 160), dtype=np.uint8)
-    mask[10:50, 10:150] = 255
-    letters = np.zeros((60, 160), dtype=np.uint8)
-    letters[20:40, 20:140] = 255  # 70px outside bubble_mask
-    box = BubbleBox(80, 70, 240, 130, 0.95, mask, safe_to_inpaint=True, letters=letters, bubble_mask=bmask)
-
-    built = build_mask(img.shape[:2], [box], img, clamp_compact_bubbles=True)
-    # Must not truncate the letters outside x=150
-    assert np.all(built[90:110, 160:215] > 127)
-
-
 def test_closed_bubble_exempt_from_solo_obb_while_slanted_free_text_kept():
     img, _, text_mask = _make_large_bubble_with_tail()
     bx1, by1, bx2, by2 = 75, 55, 405, 345

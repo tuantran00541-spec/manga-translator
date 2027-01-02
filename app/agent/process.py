@@ -31,13 +31,23 @@ def _target(command: str) -> tuple[list[str] | str, bool]:
 def _env(env: dict | None) -> dict:
     base = clean_env()
     base.setdefault("DEBIAN_FRONTEND", "noninteractive")
-    return {
-        **base,
-        **{
-            k: os.pathsep.join(filter(None, [v, base.get(k)])) if k in ("PATH", "PYTHONPATH") else v
-            for k, v in (env or {}).items()
-        },
-    }
+    if os.name == "nt":
+        base.setdefault("PYTHONUTF8", "1")
+        base.setdefault("PYTHONIOENCODING", "utf-8")
+    merged = dict(base)
+    for k, v in (env or {}).items():
+        if k.upper() == "PATH":
+            # On Windows os.environ typically uses "Path"; match case-insensitively
+            # so we append to the existing system PATH instead of creating a second key.
+            existing_key = next((ek for ek in merged if ek.upper() == "PATH"), k) if os.name == "nt" else k
+            # Append tool shim dirs so created tools can never shadow system commands (grep/cat/git)
+            merged[existing_key] = os.pathsep.join(filter(None, [merged.get(existing_key), v]))
+        elif k.upper() == "PYTHONPATH":
+            existing_key = next((ek for ek in merged if ek.upper() == "PYTHONPATH"), k) if os.name == "nt" else k
+            merged[existing_key] = os.pathsep.join(filter(None, [v, merged.get(existing_key)]))
+        else:
+            merged[k] = v
+    return merged
 
 
 class Job:

@@ -30,18 +30,6 @@ def test_default_resolution_picks_nextleg(monkeypatch):
         importlib.reload(config)
 
 
-def test_aux_resolution_picks_new5(monkeypatch, tmp_path):
-    from app.detector.kiuyha_detector import AUX_MODEL_NAME, _resolve_aux_model_path
-
-    assert AUX_MODEL_NAME == "kiuyha-tuned-new5.onnx"
-    monkeypatch.delenv("MANGA_KIUYHA_AUX_MODEL", raising=False)
-    primary = tmp_path / "kiuyha-tuned-nextleg.onnx"
-    primary.touch()
-    aux = tmp_path / "kiuyha-tuned-new5.onnx"
-    aux.touch()
-    assert _resolve_aux_model_path(primary) == aux
-
-
 def test_removed_model_absent_from_manifests_and_tree():
     assert not (ROOT / "models" / REMOVED_FILE).exists()
     scan_roots = [

@@ -66,16 +66,3 @@ def test_manifest_backup_creation_and_corruption_recovery(tmp_path, monkeypatch)
     assert exc.value.status_code == 500
 
 
-def test_chapter_flow_has_no_duplicate_helper_functions():
-    import ast
-    from pathlib import Path
-
-    src = Path("app/ai_mode/chapter_flow.py").read_text(encoding="utf-8")
-    tree = ast.parse(src)
-    fn_names = [n.name for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)]
-    assert "_overlaps_any_wf" not in fn_names
-    assert "_fast_paste_preserve_wf" not in fn_names
-    assert "_inpaint_proposals_wf" not in fn_names
-    assert "_region_overlaps_any" in fn_names
-    assert "_fast_paste_preserve_page" in fn_names
-    assert "_inpaint_proposal_regions" in fn_names

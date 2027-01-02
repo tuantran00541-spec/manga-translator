@@ -4,7 +4,6 @@ import shutil
 
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from fastapi.concurrency import run_in_threadpool
-from filelock import FileLock, Timeout
 
 from app.config import OUTPUT_DIR, PROCESSED_DIR, RAW_DIR
 from app.dependencies import pipeline
@@ -14,16 +13,7 @@ from app.manifest_utils import bump_page_revision, get_manifest_lock, get_page_l
 from app.page_processing_jobs import ChapterProcessingBusy, ChapterProcessingJobManager
 from app.parameters import PIPELINE_DEFAULT_WORKERS
 from app.pipelines import normalize_comic_format
-from app.pipeline import StaleProcessingStateError
-from app.schemas import (
-    ChapterRequest,
-    ProcessPagesRequest,
-    RegionModel,
-    SaveExcludedRegionsRequest,
-    SavePreserveRegionsRequest,
-    SkipPagesRequest,
-    WorkflowCheckpointRequest,
-)
+from app.schemas import ChapterRequest, ProcessPagesRequest, RegionModel, SavePreserveRegionsRequest, SkipPagesRequest, WorkflowCheckpointRequest
 from app.security import (
     MAX_RENDER_TRANSLATIONS,
     MAX_UPLOAD_FILES,
@@ -129,7 +119,6 @@ def _process_job_plan(
     page_indices: list[int],
     workers: int,
     progress_callback,
-    screen=None,
     cancel_check=None,
 ):
     logger.info(
@@ -143,7 +132,6 @@ def _process_job_plan(
         page_indices,
         workers=workers,
         progress_callback=progress_callback,
-        screen=screen,
         **({"cancel_check": cancel_check} if cancel_check is not None else {}),
     )
 
@@ -422,65 +410,6 @@ def get_processing_job(job_id: str) -> dict:
         raise HTTPException(404, "Processing job not found") from exc
 
 
-@router.post("/process_pages")
-def process_pages(req: ProcessPagesRequest) -> dict:
-    page_indices, workers = _validated_process_plan(req)
-    processing_lock = FileLock(
-        PROCESSED_DIR / req.chapter_id / "processing.lock"
-    )
-    try:
-        processing_lock.acquire(timeout=0)
-    except Timeout as exc:
-        logger.warning(
-            "Chapter {}: rejected overlapping page processing request for {}",
-            req.chapter_id,
-            page_indices,
-        )
-        raise HTTPException(
-            409,
-            "This chapter is already being processed. Wait for the active batch to finish.",
-        ) from exc
-    except OSError as exc:
-        logger.opt(exception=True).error(
-            "Chapter {} processing lock failed: {}", req.chapter_id, exc
-        )
-        raise HTTPException(
-            503, "Không tạo được khóa xử lý (đĩa có thể đã đầy). Hãy dọn dữ liệu rồi thử lại."
-        ) from exc
-    logger.info(
-        f"Chapter {req.chapter_id}: processing pages {page_indices} (workers={workers})"
-    )
-    try:
-        manifest = pipeline.process_pages(req.chapter_id, page_indices, workers=workers)
-        return urlify_manifest(manifest)
-    except StaleProcessingStateError as exc:
-        logger.warning(
-            "Chapter {} pages {} operation 'process_pages' discarded stale output: {}",
-            req.chapter_id,
-            page_indices,
-            exc,
-        )
-        raise HTTPException(409, str(exc)) from exc
-    except RuntimeError as exc:
-        logger.opt(exception=True).error(
-            "Chapter {} pages {} operation 'process_pages' failed: {}",
-            req.chapter_id,
-            page_indices,
-            exc,
-        )
-        raise HTTPException(500, str(exc)) from exc
-    except Exception as exc:
-        logger.opt(exception=True).error(
-            "Chapter {} pages {} operation 'process_pages' failed unexpectedly: {}",
-            req.chapter_id,
-            page_indices,
-            exc,
-        )
-        raise HTTPException(500, "Process pages failed") from exc
-    finally:
-        processing_lock.release()
-
-
 @router.post("/skip_pages")
 def skip_pages(req: SkipPagesRequest) -> dict:
     validate_chapter_id(req.chapter_id)
@@ -548,18 +477,3 @@ def _set_page_preserve_regions(chapter_id: str, page_index: int, regions: list[R
 @router.post("/save_preserve_regions")
 def save_preserve_regions(req: SavePreserveRegionsRequest) -> dict:
     return _set_page_preserve_regions(req.chapter_id, req.page_index, req.preserve_regions)
-
-
-@router.post("/chapters/{chapter_id}/pages/{page_index}/preserve-regions")
-def set_page_preserve_regions(chapter_id: str, page_index: int, regions: list[RegionModel]) -> dict:
-    return _set_page_preserve_regions(chapter_id, page_index, regions)
-
-
-@router.post("/save_excluded_regions", deprecated=True)
-def save_excluded_regions(req: SaveExcludedRegionsRequest) -> dict:
-    return _set_page_preserve_regions(req.chapter_id, req.page_index, req.excluded_regions)
-
-
-@router.post("/chapters/{chapter_id}/pages/{page_index}/excluded-regions", deprecated=True)
-def set_page_excluded_regions(chapter_id: str, page_index: int, regions: list[RegionModel]) -> dict:
-    return _set_page_preserve_regions(chapter_id, page_index, regions)

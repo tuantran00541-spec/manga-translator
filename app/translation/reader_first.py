@@ -1,258 +1,55 @@
-"""Reader-First 2-pass chapter translation engine.
+"""Reader-First 2-pass chapter translation coordinator.
 
-Pass 1 (Visual Reading):
-  - Session mode (default): sends up to 3 annotated page images per turn in
-    reading order and keeps the JSON transcript across turns.
-  - Stateless mode (MANGA_READER_FIRST_SESSION=0): packs 4 annotated pages
-    per sheet (2x2 grid for manga, 1x4 strip for webtoon).
-  - Red numbered `[#seq]` boxes mark text; the model reads `src`, `spk`, `to`,
-    and `kind` (`speech | thought | shout | narration | ui | title | sfx | skip`).
-  - Runs 1 bounded crop-sheet rescue for any missed `[#seq]` IDs.
-
-Pass 2 (Chapter-Level Translation):
-  - Sends the chapter script in chunks of 30 items with character/xưng hô
-    context and `char_budget` constraints.
-  - Returns the standard `WaterfallResult` contract consumed by `chapter_flow.py`.
+Composes ``LLMTransport`` (session_cache.py), ``Pass1Mixin`` (pass1_read.py),
+and ``Pass2Mixin`` (pass2_translate.py) behind a single clean client interface.
 """
 from __future__ import annotations
 
-import base64
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextvars import copy_context
 import copy
-import hashlib
-import json
 import os
-import re
 import threading
 import time
 from typing import Any, Callable
 
-import cv2
 import numpy as np
 
-from app.ai_mode.checkpoint import state_fingerprint
-from app.api_proxy import ImageLimitExceeded
 from app.logging_config import logger
-from app.translation.genre_menus import GENRE_DESCRIPTIONS, parse_genre
+from app.translation.genre_menus import parse_genre
 from app.translation.lane_routing import TEXT, VISION
-from app.translation.token_budget import ContextOverflow, OutputTruncated
-from app.translation.prompts import NON_STORY_SKIP_TAXONOMY, UNTRUSTED_DATA_RULE, shared_rulebook
+from app.translation.pass1_read import NO_CACHE_KEEP_TURNS, PAGES_PER_SHEET, PASS1_COMPACT_CHARS, PASS1_MANGA_MAX_SIDE, PASS1_MANHWA_MAX_WIDTH, PASS1_MAX_PIXELS_PER_TURN, SESSION_EPOCH_SEED_TURNS, SESSION_EPOCH_TURNS, SESSION_MAX_ARCHIVED_TURNS, SESSION_PAGES_PER_TURN, Pass1Mixin, _build_pass1_transcript_packet, _cast_registry_line, _compose_sheet, _draw_annotated_tile, _encode_pass1_image_url, _normalize_kind, _pack_pass1_turn_groups, _pass1_history_window
+from app.translation.pass2_translate import (
+    PASS2_CHUNK_SIZE,
+    Pass2Mixin,
+    _parse_translations,
+    _script_line_hash,
+    _translation_needs_repair,
+    enforce_glossary_diacritics,
+)
 from app.translation.prompt_cache import (
     extract_cache_counts,
     prompt_cache_report_from_stage_usages,
 )
+from app.translation.session_cache import LLMTransport, _StageCacheMonitor
 from app.translation.translation_cache import (
     chunk_context_key,
     context_digest as _semantic_context_digest,
     get_translation_cache,
-    translation_cache_key,
 )
-from app.translation.waterfall_session import (
-    _WATERMARK_RE,
-    VALID_L1_KINDS,
-    WATERFALL_CHECKPOINT_VERSION,
+from app.translation.types import (
     WaterfallItem,
     WaterfallResult,
-    WaterfallSessionClient,
-    compute_base_content_fingerprint,
-    compute_waterfall_fingerprint,
-    route_content_fingerprint,
-    setting_drift_acceptable,
-    effective_char_budget,
-    is_state_fresh,
-    is_placeholder_translation,
     is_verbatim_non_translatable,
     normalize_speaker_pair,
-    page_image_digest,
 )
 
-PAGES_PER_SHEET = 4
-PASS2_CHUNK_SIZE = 30
-SESSION_PAGES_PER_TURN = 3
-SESSION_PAGE_MAX_W = 850
-# Generous cap: covers 120-slice chapters without sliding-window prefix churn,
-# while bounding context length on 200+ slice mega-chapters.
-SESSION_MAX_ARCHIVED_TURNS = 40
+NO_CACHE_MIN_PREFIX_CHARS = 2_000
 SESSION_MODE_ENV = "MANGA_READER_FIRST_SESSION"
-TILE_MAX_W = 960
-TILE_MAX_H = 1360
-SHEET_RESIZE_ENV = "MANGA_SHEET_RESIZE"
 
 
-def _sheet_tile_interpolation() -> int:
-    """Sheet tile downscale interpolation.
-
-    INTER_LINEAR is ~6.8x faster than INTER_AREA at tile scale and is the
-    default; MANGA_SHEET_RESIZE=area restores INTER_AREA (kill switch).
-    Detector (Kiuyha/CTD) resizes are unaffected.
-    """
-    if os.environ.get(SHEET_RESIZE_ENV, "").strip().lower() == "area":
-        return cv2.INTER_AREA
-    return cv2.INTER_LINEAR
-
-
-def _encode_jpeg_b64(img: np.ndarray, quality: int = 88) -> str:
-    ok, buf = cv2.imencode(".jpg", img, [int(cv2.IMWRITE_JPEG_QUALITY), int(quality)])
-    if not ok:
-        raise RuntimeError("Failed to encode Reader-First sheet JPEG")
-    return base64.b64encode(buf.tobytes()).decode("ascii")
-
-
-def _draw_annotated_tile(
-    im: np.ndarray,
-    page_items: list[WaterfallItem],
-    page_num: int,
-) -> np.ndarray:
-    h, w = im.shape[:2]
-    scale = min(1.0, TILE_MAX_W / max(1, w), TILE_MAX_H / max(1, h))
-    tw = max(1, int(round(w * scale)))
-    th = max(1, int(round(h * scale)))
-    tile = cv2.resize(im, (tw, th), interpolation=_sheet_tile_interpolation()) if scale < 1.0 else im.copy()
-    if tile.ndim == 2:
-        tile = cv2.cvtColor(tile, cv2.COLOR_GRAY2BGR)
-    elif tile.shape[2] == 4:
-        tile = cv2.cvtColor(tile, cv2.COLOR_BGRA2BGR)
-
-    # Page header badge
-    cv2.rectangle(tile, (4, 4), (74, 28), (20, 20, 20), -1)
-    cv2.putText(tile, f"P{page_num}", (10, 22), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (255, 255, 255), 1, cv2.LINE_AA)
-
-    for it in page_items:
-        r = it.region
-        x1 = max(0, min(tw - 1, int(round(r["x1"] * scale))))
-        y1 = max(0, min(th - 1, int(round(r["y1"] * scale))))
-        x2 = max(x1 + 2, min(tw, int(round(r["x2"] * scale))))
-        y2 = max(y1 + 2, min(th, int(round(r["y2"] * scale))))
-        cv2.rectangle(tile, (x1, y1), (x2, y2), (0, 0, 235), 2)
-        label = str(it.seq)
-        (lw, lh), _ = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, 0.48, 1)
-        by2 = max(lh + 6, y1)
-        by1 = max(0, by2 - lh - 6)
-        bx2 = min(tw, x1 + lw + 8)
-        cv2.rectangle(tile, (x1, by1), (bx2, by2), (0, 0, 220), -1)
-        cv2.putText(tile, label, (x1 + 4, by2 - 4), cv2.FONT_HERSHEY_SIMPLEX, 0.48, (255, 255, 255), 1, cv2.LINE_AA)
-    return tile
-
-
-def _compose_sheet(tiles: list[np.ndarray], *, rtl: bool, z_layout: bool = False) -> np.ndarray:
-    """Compose annotated tiles into one sheet image.
-
-    Manga (rtl=True): 2x2 grid. Default [1|0] / [3|2] puts page 0 top-right
-    (mirrored-Z story order). z_layout=True gives [0|1] / [2|3] so a
-    left-to-right Z scan follows story order; within-page manga order is
-    unchanged and stated in the Pass-1 prompt. Webtoon: 1xN strip.
-    """
-    if len(tiles) == 1:
-        return tiles[0]
-    pad = 8
-    if rtl and len(tiles) >= 2:
-        row_w = max(t.shape[1] for t in tiles)
-        rows = []
-        for pair in (tiles[:2], tiles[2:4]):
-            if not pair:
-                continue
-            rh = max(t.shape[0] for t in pair)
-            canvas_row = np.full((rh, row_w * 2 + pad, 3), 24, dtype=np.uint8)
-            if z_layout:
-                ordered = [pair[0], pair[1]] if len(pair) == 2 else [pair[0], None]
-            else:
-                ordered = [pair[1], pair[0]] if len(pair) == 2 else [None, pair[0]]
-            for slot, tile in enumerate(ordered):
-                if tile is None:
-                    continue
-                x_off = slot * (row_w + pad)
-                canvas_row[: tile.shape[0], x_off : x_off + tile.shape[1]] = tile
-            rows.append(canvas_row)
-        if len(rows) == 1:
-            return rows[0]
-        total_h = rows[0].shape[0] + pad + rows[1].shape[0]
-        out = np.full((total_h, rows[0].shape[1], 3), 24, dtype=np.uint8)
-        out[: rows[0].shape[0], :] = rows[0]
-        out[rows[0].shape[0] + pad :, :] = rows[1]
-        return out
-
-    # Horizontal 1xN strip for webtoon slices (left-to-right)
-    max_h = max(t.shape[0] for t in tiles)
-    total_w = sum(t.shape[1] for t in tiles) + pad * (len(tiles) - 1)
-    out = np.full((max_h, total_w, 3), 24, dtype=np.uint8)
-    x_off = 0
-    for tile in tiles:
-        out[: tile.shape[0], x_off : x_off + tile.shape[1]] = tile
-        x_off += tile.shape[1] + pad
-    return out
-
-
-def _normalize_kind(raw_kind: Any) -> str:
-    k = str(raw_kind or "speech").strip().lower()
-    if k in VALID_L1_KINDS:
-        return k
-    if k in ("dialogue", "bubble"):
-        return "speech"
-    if k in ("system", "status"):
-        return "ui"
-    if k in ("credit", "credits", "watermark", "ad", "promo", "noise"):
-        return "skip"
-    return "speech"
-
-
-def _parse_translations(res: dict[str, Any]) -> dict[int, str]:
-    """Parse Pass-2 translations tolerantly (same shapes L4 accepts).
-
-    The shared rulebook names the field `translated_text`, and models
-    also emit `lines`/`items` containers and `#id` keys; dropping those
-    shapes silently turned valid output into empty speeches. Placeholder
-    values are dropped here (the renderer hides them, which would blank
-    an already-cleaned bubble with no blocker).
-    """
-    raw = None
-    for key in ("translations", "lines", "items"):
-        if isinstance(res.get(key), (list, dict)):
-            raw = res[key]
-            break
-    out: dict[int, str] = {}
-
-    def _tid(value: Any) -> int | None:
-        try:
-            return int(str(value).strip().lstrip("#"))
-        except (TypeError, ValueError):
-            return None
-
-    def _txt(value: Any) -> str:
-        text = str(value or "").strip()
-        return "" if not text or is_placeholder_translation(text) else text
-
-    if isinstance(raw, list):
-        for tr in raw:
-            if isinstance(tr, dict) and "id" in tr:
-                tid = _tid(tr["id"])
-                txt = _txt(tr.get("text") or tr.get("vi") or tr.get("translation")
-                           or tr.get("translated_text") or "")
-                if tid is not None and txt:
-                    out[tid] = txt
-    elif isinstance(raw, dict):
-        for k, v in raw.items():
-            tid = _tid(k)
-            txt = _txt(v.get("text") or v.get("translated_text") if isinstance(v, dict) else v)
-            if tid is not None and txt:
-                out[tid] = txt
-    return out
-
-
-def _script_line_hash(line: dict[str, Any]) -> str:
-    """Hash of everything a Pass 2 translation depends on for one line."""
-    return state_fingerprint({
-        "id": line.get("id"),
-        "src": line.get("src") or "",
-        "kind": line.get("kind") or "",
-        "spk": line.get("spk") or "",
-        "to": line.get("to") or "",
-        "max_chars": line.get("max_chars"),
-    })
-
-
-class ReaderFirstClient(WaterfallSessionClient):
-    """Reader-First 2-pass client compatible with `WaterfallSessionClient.run_chapter`."""
+class ReaderFirstClient(Pass1Mixin, Pass2Mixin, LLMTransport):
+    """Unified 2-pass Reader-First translation engine (Pass 1 vision -> Pass 2 text)."""
 
     def __init__(
         self,
@@ -274,74 +71,11 @@ class ReaderFirstClient(WaterfallSessionClient):
             self.session_mode = bool(session_mode)
         self._session_image_cap: int | None = None
 
-    def _reading_guidance(self, *, session: bool = False) -> str:
-        """Stable Pass-1 reading-order block (cache-friendly prefix).
-
-        Wording reviewed by DS1214 (2026-12-20): APPROVE-WITH-EDITS; the
-        edits are applied here (off-panel speakers, double-lobe continuity,
-        narration vs thought, whispers, name-reveal discipline, and the
-        sheet-LTR/page-RTL separation line for the Z layout).
-        """
-        if self.reading_order == "rtl_ttb":
-            if session:
-                sheet_line = (
-                    f"This message holds up to {SESSION_PAGES_PER_TURN} separate manga page images "
-                    "in reading order: the first image is the earliest page, then the next, then the last.\n"
-                    "IMPORTANT: each image is one complete page; read them in the order attached. "
-                    "Inside each page, panels and bubbles remain right-to-left Japanese manga order; "
-                    "never read panels or bubbles left-to-right.\n"
-                )
-            elif self.sheet_layout == "z":
-                sheet_line = (
-                    "This sheet holds 4 manga pages in LTR Z order: top-left page first, "
-                    "then top-right, then bottom-left, then bottom-right.\n"
-                    "IMPORTANT: the left-to-right rule applies only to the order of the four pages. "
-                    "Inside each page, panels and bubbles remain right-to-left Japanese manga order; "
-                    "never read panels or bubbles left-to-right to match the page order.\n"
-                )
-            else:
-                sheet_line = (
-                    "This sheet holds 4 manga pages in mirrored-Z order: top-right page first, "
-                    "then top-left, then bottom-right, then bottom-left.\n"
-                )
-            return (
-                "Read every red numbered box in story order. "
-                + sheet_line
-                + "Page badges (P<n>) and red box numbers increase in story order; use them to confirm your reading order.\n"
-                "How to read manga:\n"
-                "- Within a page, read panels right-to-left and top-to-bottom: finish a panel row before dropping to the next. For irregular layouts (panels spanning rows, insets, diagonal gutters), follow the gutters: read a spanning panel where it starts and an inset in its placement order.\n"
-                "- Within a panel, read bubbles top-to-bottom and right-to-left: vertically stacked = top first; side-by-side = right first. Tails and question/reply flow override geometry.\n"
-                "- Follow each speech balloon's tail to its owner's mouth/face. A tail pointing outside the panel, or a phone/radio/crowd/off-panel voice, is an unseen speaker: use a stable source label (e.g. 'Voice outside', 'Crowd') and never give it to the nearest visible head; set `to` to the visible addressee if any. For a tail-less speech balloon, prefer the character whose mouth is open or who is looking at it, else the nearest/centered head.\n"
-                "- Scalloped cloud bubbles are `thought` of the character pointed to by a small-circle trail, or of the panel's centered character if there is none; a trail of small circles works like a tail. Spiky/jagged balloons are `shout`. Only rectangular caption boxes set apart from the art (printed narration style, no balloon outline) are `narration`, with no character `spk` or dialogue `to`; an oval/round balloon is never narration, even when its tail is hard to see at sheet scale — classify tail-less balloons as speech/thought by their content and speaker. Smooth tail-less text near a mouth is speech; internal monologue is `thought`, spoken self-talk is `speech`.\n"
-                "- In-panel dialogue is never `skip`: `skip` is only for non-story printed matter (credits, ads, watermarks, promo text), never for a character's words inside the story.\n"
-                "- Drawn sound-effect lettering is `sfx` with no `spk`/`to`, whether on the art or inside a bubble/shape, unless clearly a character's vocalized word. Small handwritten asides and whispers that are spoken words are `speech`/`thought`, not `sfx`; attribute whispers like speech, with the whispered-to listener as `to`.\n"
-                "- Read in story order: a reply follows its question, but do not force alternation when speakers overlap, interject, or shout together. Set `spk`/`to` from who addresses whom, not box number alone; in a group, a reply may address someone other than the last speaker. One speech split across two boxes (double-lobe bubble or continued text) has the same `spk` and `to` in both; never turn the second lobe into another speaker's reply.\n"
-                "- Keep one label per character across the whole sheet. Use a character's exact name only when this sheet explicitly reveals it (dialogue, caption, nameplate) and the match to a visible character is unambiguous; then reuse that exact spelling for that character's earlier and later boxes on this sheet. Never invent names, use outside knowledge, or label a character from a mention of someone absent. Until named, use one stable descriptive label (e.g. 'Disciple', 'Mage') and never switch. Never infer gender from long hair, ponytails, topknots, or back views (men commonly wear long hair in murim/cultivation/historical comics); use a gender-neutral label (e.g. 'Long-haired disciple', 'Student') unless clear facial/body cues or text ('he'/'she', 'brother'/'sister', titles) confirm gender.\n"
-                "- Vertical CJK text reads in columns right-to-left, characters top-to-bottom; horizontal English/Latin text reads left-to-right, top-to-bottom. Furigana/ruby is a reading aid, not separate dialogue: transcribe the base text once.\n"
-            )
-        if session:
-            return (
-                "Read every red numbered box in story order. "
-                f"This message holds up to {SESSION_PAGES_PER_TURN} separate webtoon slice images "
-                "in reading order: the first image is earliest, then the next, then the last.\n"
-                "Page badges (P<n>) and red box numbers increase in story order.\n"
-                "- Within a slice, read panels and bubbles top-to-bottom.\n"
-                "- Follow each bubble's tail to the speaker; a reply follows its question, so set `spk`/`to` by who answers whom.\n"
-                "- Keep one label per character: once the story reveals a name, use it in every box; before that use one stable descriptive label (e.g. 'Disciple', 'Mage') and never switch labels for the same person. Never assume long hair, ponytails, topknots, or back views mean female (common for male characters in murim/cultivation/historical comics); use a gender-neutral label unless face/build or text ('he'/'she', 'brother'/'sister', titles) confirms gender.\n"
-                "- Small handwritten asides that are spoken words are `speech` or `thought`, not `sfx`.\n"
-            )
-        return (
-            "Read every red numbered box in top-to-bottom / left-to-right webtoon order. "
-            "The strip reads left to right in story order; page badges (P<n>) and red box numbers increase in story order.\n"
-            "- Within a slice, read panels and bubbles top-to-bottom.\n"
-            "- Follow each bubble's tail to the speaker; a reply follows its question, so set `spk`/`to` by who answers whom.\n"
-            "- Keep one label per character: once the story reveals a name, use it in every box; before that use one stable descriptive label (e.g. 'Disciple', 'Mage') and never switch labels for the same person. Never assume long hair, ponytails, topknots, or back views mean female (common for male characters in murim/cultivation/historical comics); use a gender-neutral label unless face/build or text ('he'/'she', 'brother'/'sister', titles) confirms gender.\n"
-            "- Small handwritten asides that are spoken words are `speech` or `thought`, not `sfx`.\n"
-        )
 
     @staticmethod
     def _extract_cache_counts(usage: dict[str, Any]) -> tuple[int, int]:
         return extract_cache_counts(usage)
+
 
     def _save_state(self, state: dict[str, Any]) -> None:
         # Keep the checkpoint's route record current so a crash after a
@@ -351,6 +85,7 @@ class ReaderFirstClient(WaterfallSessionClient):
         except Exception:
             pass
         super()._save_state(state)
+
 
     @staticmethod
     def _reasoning_effort_for_stage(stage: str) -> str:
@@ -371,73 +106,8 @@ class ReaderFirstClient(WaterfallSessionClient):
         env_global = os.getenv("MANGA_TRANSLATION_REASONING_EFFORT", "").strip().lower()
         if env_global in valid:
             return env_global
-        return "medium" if stage == "l1_read" else "low"
+        return "low"
 
-    def _build_pass1_system_prompt(self, *, session: bool = False) -> str:
-        session_note = (
-            "You are reading this chapter in one continuous session. Earlier turn images are "
-            "archived after you finish reading them, keeping your JSON transcript in context. "
-            "Reuse ONE stable label per character across ALL turns and reuse exact names once revealed.\n"
-            if session
-            else ""
-        )
-        return (
-            session_note
-            + self._reading_guidance(session=session)
-            + "Act as a comic reader:\n"
-            "- `src`: exact verbatim source text inside the box (merge soft line wraps with spaces; keep real line breaks with \\n only for UI/titles).\n"
-            "- `spk`: speaker name or clear label (e.g. 'Narrator', 'System', or character name/role) from the art.\n"
-            "- `to`: listener name/label (or 'Reader' / 'All' / '?').\n"
-            "- `kind`: one of speech | thought | shout | narration | ui | title | sfx | skip.\n"
-            "Rules:\n"
-            "- `title`: chapter title / subtitle cards (preserve original art, do not translate).\n"
-            "- `sfx`: standalone sound effects drawn on art (preserve original art). Spoken cries inside speech/shout bubbles are `speech` or `shout`, NOT `sfx`.\n"
-            f"- `skip`: {NON_STORY_SKIP_TAXONOMY}.\n"
-            'Return ONLY JSON: {"items": [{"id": 1, "src": "...", "kind": "speech", "spk": "...", "to": "..."}]}'
-        )
-
-    def _build_pass2_system_prompt(self, *, session: bool = False) -> str:
-        note = (
-            " Earlier turns are your archived source-reading transcript for this chapter; "
-            "use them as reference only."
-            if session
-            else ""
-        )
-        return (
-            f"You are an expert {self.target_lang_name} comic/manga translator. "
-            "Follow the JSON output schema in the user message exactly." + note
-        )
-
-    def _pass2_prompt_skeleton(self) -> str:
-        return (
-            f"You are an expert {self.target_lang_name} comic/manga translator.\n"
-            "1. Set `setting` accurately and lock natural character pronouns/registers (`characters` and `address_matrix` as 'Speaker -> Listener': 'self/other') across the chapter (modern/comedy settings use tôi/cậu/anh/gã/tên kia, never archaic ta/ngươi unless historical/fantasy/villain monologue fits).\n"
-            "2. Translate EVERY item in `script` into natural, concise "
-            f"{self.target_lang_name} matching `spk`, `to`, `kind`, and staying <= `max_chars`.\n"
-            "3. Keep `ui`/`system` impersonal (never use first-person 'tôi/mình/ta'). For ambiguous/neutral speaker or listener labels (or without explicit female evidence), use gender-neutral address ('ngươi'/'kẻ đó' in murim) — never assume 'cô'/'chị'/'nàng'.\n"
-            "4. Translate EVERY id given and never return an empty value.\n"
-            "5. When an item includes an `ocr` field, cross-check `src` against `ocr` (especially numbers, proper nouns, and unclear words) and translate the most accurate reading.\n"
-        )
-
-    @staticmethod
-    def _pass2_output_schema() -> str:
-        return (
-            'Return ONLY JSON: {"setting": "...", "characters": {"Name": "note"}, '
-            '"address_matrix": {"A -> B": "self/other"}, "glossary": {"src": "tgt"}, '
-            '"menu": [{"id": "C1", "done": true, "evidence": []}], '
-            '"translations": [{"id": 1, "text": "..."}]}\n\n'
-        )
-
-    @staticmethod
-    def _detector_hints_suffix(batch_items: list[WaterfallItem]) -> str:
-        hint_parts: list[str] = []
-        for it in batch_items:
-            c = str(getattr(it, "container_hint", "") or "").strip().lower()
-            if c in ("bubble", "spiky"):
-                hint_parts.append(f"{it.seq}:{c}")
-            elif getattr(it, "verified_balloon", False):
-                hint_parts.append(f"{it.seq}:bubble")
-        return f" Detector container hints: {', '.join(hint_parts)}." if hint_parts else ""
 
     @staticmethod
     def _merge_usages(usages: list[dict[str, Any]]) -> dict[str, Any]:
@@ -463,462 +133,6 @@ class ReaderFirstClient(WaterfallSessionClient):
                 _add(merged, usage)
         return merged
 
-    def _read_session_turn(
-        self,
-        page_units: list[tuple[str, list[WaterfallItem]]],
-        *,
-        turn_idx: int,
-        total_turns: int,
-        session_history: list[dict[str, Any]],
-    ) -> tuple[list[dict[str, Any]], str, str, dict[str, Any], dict[str, Any] | None]:
-        """Read one 3-page batch, splitting the turn when the provider caps images."""
-        self._check_cancel()
-
-        def _call_units(
-            units: list[tuple[str, list[WaterfallItem]]],
-            history: list[dict[str, Any]],
-        ) -> tuple[list[dict[str, Any]], str, str, dict[str, Any], dict[str, Any] | None]:
-            batch_items = [it for _b64, items_ in units for it in items_]
-            ids = [it.seq for it in batch_items]
-            user_text = (
-                f"Reading turn {turn_idx}/{total_turns}. Expected box IDs: {ids}."
-                + self._detector_hints_suffix(batch_items)
-            )
-            content: list[dict[str, Any]] = [{"type": "text", "text": user_text}]
-            for b64, _items in units:
-                content.append({
-                    "type": "image_url",
-                    "image_url": {"url": f"data:image/jpeg;base64,{b64}"},
-                })
-            messages = [*history, {"role": "user", "content": content}]
-            data, raw_text, usage, _ = self._call_chat_json(
-                messages,
-                reasoning_effort=self._reasoning_effort_for_stage("l1_read"),
-                max_tokens=256000,
-                reasoning_max_tokens=None,
-                stage_tag="l1_read",
-            )
-            raw_items = data.get("items") if isinstance(data, dict) else None
-            if not isinstance(raw_items, list):
-                raw_items = []
-            assistant_text = str(raw_text or "").strip() or json.dumps({"items": raw_items}, ensure_ascii=False)
-            return raw_items, user_text, assistant_text, usage, self._last_route_info()
-
-        known_cap = getattr(self, "_session_image_cap", None)
-        cap: int | None = None
-        if isinstance(known_cap, int) and 1 <= known_cap < len(page_units):
-            cap = known_cap
-        else:
-            try:
-                return _call_units(page_units, session_history)
-            except ImageLimitExceeded as exc:
-                if len(page_units) <= 1:
-                    raise
-                cap = int(exc.limit) if isinstance(exc.limit, int) and exc.limit >= 1 else max(1, len(page_units) // 2)
-                if cap >= len(page_units):
-                    raise
-                self._session_image_cap = cap
-        # Provider image cap below the page count: read each sub-batch in
-        # the same turn and merge it into one transcript entry.
-        all_rows: list[dict[str, Any]] = []
-        usages: list[dict[str, Any]] = []
-        local_history = list(session_history)
-        last_route: dict[str, Any] | None = None
-        for start in range(0, len(page_units), cap):
-            chunk_units = page_units[start : start + cap]
-            rows, u_txt, a_txt, usage, route_info = _call_units(chunk_units, local_history)
-            all_rows.extend(rows)
-            if usage:
-                usages.append(usage)
-            if route_info:
-                last_route = route_info
-            local_history.append({"role": "user", "content": u_txt})
-            local_history.append({"role": "assistant", "content": a_txt})
-        all_items = [it for _b64, items_ in page_units for it in items_]
-        ids = [it.seq for it in all_items]
-        full_user_text = (
-            f"Reading turn {turn_idx}/{total_turns}. Expected box IDs: {ids}."
-            + self._detector_hints_suffix(all_items)
-        )
-        combined_text = json.dumps({"items": all_rows}, ensure_ascii=False)
-        return all_rows, full_user_text, combined_text, self._merge_usages(usages), last_route
-
-    def _read_sheet_batch(
-        self,
-        sheet_b64: str,
-        batch_items: list[WaterfallItem],
-    ) -> tuple[list[dict[str, Any]], dict[str, Any], dict[str, Any] | None]:
-        self._check_cancel()
-        ids = [it.seq for it in batch_items]
-        # Keep the static instructions in messages[0] (byte-identical across
-        # every sheet in the chapter) so provider KV-caches can hit on the
-        # prefix instead of diverging at index 0 on every call.
-        system_prompt = self._build_pass1_system_prompt(session=False)
-        # Provider-agnostic speedup (measured on Frieren ch.2: -44% avg
-        # reasoning tokens, -30% latency, -29% cost): pass local detector
-        # container facts in the user message so messages[0] stays identical.
-        user_text = f"Expected box IDs in this sheet: {ids}." + self._detector_hints_suffix(batch_items)
-        data, _, usage, _ = self._call_chat_json(
-            [
-                {"role": "system", "content": system_prompt},
-                {
-                    "role": "user",
-                    "content": [
-                        {"type": "text", "text": user_text},
-                        {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{sheet_b64}"}},
-                    ],
-                },
-            ],
-            reasoning_effort=self._reasoning_effort_for_stage("l1_read"),
-            max_tokens=256000,
-            reasoning_max_tokens=None,
-            stage_tag="l1_read",
-        )
-        raw_items = data.get("items") if isinstance(data, dict) else None
-        if not isinstance(raw_items, list):
-            raw_items = []
-        return raw_items, usage, self._last_route_info()
-
-    def _rescue_missed_items(
-        self,
-        missed: list[WaterfallItem],
-        image_loader: Callable[[int], np.ndarray | None],
-    ) -> tuple[dict[int, dict[str, Any]], list[dict[str, Any]], dict[int, dict[str, Any]]]:
-        if not missed:
-            return {}, [], {}
-        out_all: dict[int, dict[str, Any]] = {}
-        usages: list[dict[str, Any]] = []
-        routes: dict[int, dict[str, Any]] = {}
-        for bstart in range(0, len(missed), 8):
-            rows, usage, route_info = self._rescue_batch(missed[bstart : bstart + 8], image_loader)
-            out_all.update(rows)
-            usages.extend(usage)
-            if route_info:
-                for seq in rows:
-                    routes[seq] = route_info
-        return out_all, usages, routes
-
-    def _rescue_batch(self, missed, image_loader):
-        crops: list[np.ndarray] = []
-        for it in missed:
-            im = image_loader(it.page_index)
-            if im is None:
-                continue
-            h, w = im.shape[:2]
-            r = it.region
-            pad = 24
-            x1 = max(0, r["x1"] - pad)
-            y1 = max(0, r["y1"] - pad)
-            x2 = min(w, r["x2"] + pad)
-            y2 = min(h, r["y2"] + pad)
-            crop = im[y1:y2, x1:x2].copy()
-            if crop.ndim == 2:
-                crop = cv2.cvtColor(crop, cv2.COLOR_GRAY2BGR)
-            elif crop.shape[2] == 4:
-                crop = cv2.cvtColor(crop, cv2.COLOR_BGRA2BGR)
-            cv2.rectangle(crop, (r["x1"] - x1, r["y1"] - y1), (r["x2"] - x1, r["y2"] - y1), (0, 0, 235), 2)
-            cv2.putText(crop, str(it.seq), (4, 18), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (0, 0, 235), 2, cv2.LINE_AA)
-            crops.append(crop)
-        if not crops:
-            return {}, [], None
-        max_w = max(c.shape[1] for c in crops)
-        total_h = sum(c.shape[0] for c in crops) + 6 * (len(crops) - 1)
-        strip = np.full((total_h, max_w, 3), 24, dtype=np.uint8)
-        y_off = 0
-        for c in crops:
-            strip[y_off : y_off + c.shape[0], : c.shape[1]] = c
-            y_off += c.shape[0] + 6
-        b64 = _encode_jpeg_b64(strip, quality=90)
-        ids = [it.seq for it in missed]
-        system_prompt = (
-            "Read these missed numbered boxes verbatim.\n"
-            "Use the crop context for attribution: follow the bubble tail, then open mouth/gaze, else nearest head; an off-frame tail or phone/crowd voice is an off-panel speaker, not a visible character. Spoken asides and whispers are speech/thought, not sfx. Never infer gender from long hair, topknots, or back views; use gender-neutral labels unless face or text confirms gender.\n"
-            'Return ONLY JSON: {"items": [{"id": 1, "src": "...", "kind": "speech", "spk": "?", "to": "?"}]}'
-        )
-        user_text = f"Expected box IDs: {ids}."
-        data, _, usage, _ = self._call_chat_json(
-            [
-                {"role": "system", "content": system_prompt},
-                {
-                    "role": "user",
-                    "content": [
-                        {"type": "text", "text": user_text},
-                        {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64}"}},
-                    ],
-                },
-            ],
-            reasoning_effort=self._reasoning_effort_for_stage("l1_read"),
-            max_tokens=256000,
-            reasoning_max_tokens=None,
-            stage_tag="l1_read",
-        )
-        out: dict[int, dict[str, Any]] = {}
-        for row in (data.get("items") or []):
-            if isinstance(row, dict) and "id" in row:
-                try:
-                    out[int(row["id"])] = row
-                except (TypeError, ValueError):
-                    pass
-        return out, [usage] if usage else [], self._last_route_info()
-
-    def _pass2_static_prompt(self) -> str:
-        return self._pass2_prompt_skeleton() + self._pass2_output_schema()
-
-    def _pass2_prompt_version(self, genre: str | None = None, comic_format: str | None = None) -> str:
-        """Prompt identity for semantic-cache keys.
-
-        Hashes the shared rulebook (the static bulk of the Pass 2 prompt)
-        so a rulebook edit busts cached translations automatically; bump
-        the ``rf-pass2-v2`` prefix when the inline instruction skeleton in
-        ``_translate_script_chunk`` changes. Genre and comic_format select
-        different rulebook menus, so they are part of the identity: a
-        cached line produced under one menu must never replay under
-        another. (Setting is covered by the context digest.)
-        """
-        digest = hashlib.sha256(
-            shared_rulebook(
-                self.target_lang, None, genre=genre, comic_format=comic_format,
-                include_ingest_rules=False,
-            ).encode("utf-8")
-        ).hexdigest()[:12]
-        return f"rf-pass2-v3:{digest}"
-
-    def _pass2_line_key(self, line: dict[str, Any], ctx_digest: str, model_id: str,
-                        genre: str | None = None, comic_format: str | None = None) -> str:
-        src_val = str(line.get("src") or "")
-        ocr_val = str(line.get("ocr") or "").strip()
-        combined_src = f"{src_val}\n[ocr:{ocr_val}]" if ocr_val else src_val
-        return translation_cache_key(
-            target_lang=self.target_lang,
-            source_text=combined_src,
-            kind=str(line.get("kind") or ""),
-            spk=str(line.get("spk") or ""),
-            to=str(line.get("to") or ""),
-            context_digest=ctx_digest,
-            max_chars=line.get("max_chars"),
-            prompt_version=self._pass2_prompt_version(genre, comic_format),
-            model=model_id,
-        )
-
-    def _translate_chunk_resilient(self, chunk, *, history: list[dict[str, Any]] | None = None, **kwargs):
-        """Translate a chunk; reset multi-turn history on ContextOverflow, split on OutputTruncated."""
-        try:
-            return self._translate_script_chunk(chunk, history=history, **kwargs)
-        except ContextOverflow:
-            if history:
-                history.clear()
-                return self._translate_chunk_resilient(chunk, history=history, **kwargs)
-            raise
-        except OutputTruncated:
-            if len(chunk) <= 1:
-                raise
-            mid = len(chunk) // 2
-            merged: dict[str, Any] = {}
-            trans: list[dict[str, Any]] = []
-            usages: list[dict[str, Any]] = []
-            failures: list[Exception] = []
-            for part in (chunk[:mid], chunk[mid:]):
-                try:
-                    res, part_usages = self._translate_chunk_resilient(part, history=history, **kwargs)
-                except Exception as exc:
-                    # Keep the successful half's paid output; the failed
-                    # half's lines stay missing and reach the rescue.
-                    failures.append(exc)
-                    continue
-                if isinstance(res, dict):
-                    for k, v in res.items():
-                        if k != "translations":
-                            merged.setdefault(k, v)
-                    if isinstance(res.get("translations"), list):
-                        trans.extend(res["translations"])
-                usages.extend(part_usages)
-            if failures and not trans:
-                raise failures[0]
-            merged["translations"] = trans
-            return merged, usages
-
-    def _classify_webtoon_genre(
-        self,
-        script_lines: list[dict[str, Any]],
-        story_notes: str = "",
-        series_title: str = "",
-    ) -> tuple[str | None, list[dict[str, Any]]]:
-        """Classify a webtoon's genre once from Pass-1 transcript before Pass-2 chunk 1."""
-        non_empty = [
-            f"{ln.get('spk') or '?'}: {ln.get('src') or ''}"
-            for ln in script_lines
-            if str(ln.get("src") or "").strip()
-        ]
-        head = non_empty[:45]
-        tail_pool = non_empty[45:]
-        if tail_pool:
-            step = max(1, len(tail_pool) // 25)
-            tail = tail_pool[::step][:25]
-        else:
-            tail = []
-        sample = head + tail
-        if not sample and not (story_notes or "").strip() and not (series_title or "").strip():
-            return None, []
-        options = "\n".join(f"- {k}: {v}" for k, v in GENRE_DESCRIPTIONS.items())
-        prompt = (
-            "Classify this webtoon/manhwa chapter into ONE specific genre key for Vietnamese localization register:\n"
-            f"{options}\n"
-            "- Prefer the most specific world genre; ONLY choose 'generic-webtoon' when there are zero world cues.\n"
-            "- Cues: sects, clans, alliances, sword/blade/qi/inner energy, elixirs/herbs, Demon Faction/Orthodox -> 'murim'; "
-            "ranks/gates/hunters/dungeons/system windows -> 'hunter-gate'; noble/palace/duke/queen/emperor -> 'royal-romance'.\n"
-            f"- SECURITY: {UNTRUSTED_DATA_RULE}\n"
-            'Return ONLY JSON: {"genre": "<key>"}\n\n'
-            + (f"series_title: {series_title}\n" if (series_title or "").strip() else "")
-            + (f"story_notes: {story_notes}\n" if (story_notes or "").strip() else "")
-            + "lines:\n"
-            + "\n".join(sample)
-        )
-        try:
-            data, _, usage, _ = self._call_chat_json(
-                [{"role": "user", "content": prompt}],
-                reasoning_effort=self._reasoning_effort_for_stage("scan"),
-                max_tokens=4096,
-                reasoning_max_tokens=None,
-                stage_tag="scan",
-            )
-        except Exception as exc:
-            logger.warning("Reader-First webtoon genre classify failed ({}); using fallback", exc)
-            return None, []
-        raw_genre = data.get("genre") if isinstance(data, dict) else None
-        parsed = parse_genre(raw_genre)
-        if parsed and parsed != "manga":
-            logger.info("Reader-First webtoon genre classified as '{}' (Pass-2 menu)", parsed)
-            return parsed, ([usage] if usage else [])
-        return None, ([usage] if usage else [])
-
-    def _translate_script_chunk(
-        self,
-        chunk: list[dict[str, Any]],
-        *,
-        story_notes: str,
-        existing_setting: str | None,
-        known_characters: dict[str, str],
-        known_address: dict[str, str],
-        known_glossary: dict[str, str],
-        history: list[dict[str, Any]] | None = None,
-        genre: str | None = None,
-        comic_format: str | None = None,
-    ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-        self._check_cancel()
-        stable = getattr(self, "_stable_pass2_context", None)
-        if stable is not None:
-            base_block = {
-                "target_lang": stable["target_lang"],
-                "story_notes": stable["story_notes"],
-                "setting": stable["setting"],
-                "characters": stable["characters"],
-                "address_matrix": stable["address"],
-                "glossary": stable["glossary"],
-            }
-            updates_block: dict[str, Any] = {}
-            cur_setting = str(existing_setting or "").strip()
-            if cur_setting and cur_setting != stable["setting"]:
-                updates_block["setting"] = cur_setting
-            for name, current, key in (
-                ("characters", known_characters, "characters"),
-                ("address_matrix", known_address, "address"),
-                ("glossary", known_glossary, "glossary"),
-            ):
-                added = {k: v for k, v in current.items() if stable[key].get(k) != v}
-                if added:
-                    updates_block[name] = added
-            context_block = base_block
-        else:
-            context_block = {
-                "target_lang": self.target_lang_name,
-                "story_notes": story_notes or "",
-                "setting": existing_setting or "",
-                "characters": known_characters,
-                "address_matrix": known_address,
-                "glossary": known_glossary,
-            }
-            updates_block = {}
-
-        has_prior_translate = bool(history) and any(
-            m.get("role") == "user" and "script =" in str(m.get("content") or "")
-            for m in history
-        )
-        sent_ctx = getattr(self, "_last_sent_pass2_ctx", None) or stable
-        incremental_updates: dict[str, Any] = {}
-        if sent_ctx is not None:
-            cur_setting = str(existing_setting or "").strip()
-            if cur_setting and cur_setting != sent_ctx.get("setting"):
-                incremental_updates["setting"] = cur_setting
-            for name, current, key in (
-                ("characters", known_characters, "characters"),
-                ("address_matrix", known_address, "address"),
-                ("glossary", known_glossary, "glossary"),
-            ):
-                base_map = sent_ctx.get(key) or {}
-                added = {k: v for k, v in current.items() if base_map.get(k) != v}
-                if added:
-                    incremental_updates[name] = added
-        if has_prior_translate:
-            # Multi-turn continuation: prior turns already carry instructions,
-            # rulebook, stable context, and earlier translated chunks as a
-            # byte-identical prefix so provider KV-caches hit on chunk 2+.
-            upd_line = (
-                f"Locked chapter_updates (follow strictly): {json.dumps(incremental_updates, ensure_ascii=False)}\n"
-                if incremental_updates
-                else ""
-            )
-            user_prompt = (
-                "Continue translating the next chunk in the same JSON schema, keeping "
-                "established setting, characters, address_matrix, and glossary consistent.\n"
-                + upd_line
-                + f"script = {json.dumps(chunk, ensure_ascii=False)}"
-            )
-            messages = [*(history or []), {"role": "user", "content": user_prompt}]
-        else:
-            rulebook = shared_rulebook(
-                self.target_lang, context_block["setting"] or None,
-                genre=genre, comic_format=comic_format,
-                include_ingest_rules=False,
-            )
-            user_prompt = (
-                self._pass2_prompt_skeleton()
-                + f"{rulebook}\n"
-                + self._pass2_output_schema()
-                + f"context = {json.dumps(context_block, ensure_ascii=False)}\n"
-                + (f"chapter_updates = {json.dumps(updates_block, ensure_ascii=False)}\n" if updates_block else "")
-                + f"script = {json.dumps(chunk, ensure_ascii=False)}"
-            )
-            messages = [*(history or []), {"role": "user", "content": user_prompt}]
-
-        data, raw_text, usage, _ = self._call_chat_json(
-            messages,
-            reasoning_effort=self._reasoning_effort_for_stage("l4_translate"),
-            max_tokens=256000,
-            reasoning_max_tokens=None,
-            stage_tag="l4_translate",
-        )
-        if sent_ctx is not None:
-            cur_s = str(existing_setting or "").strip()
-            if cur_s:
-                sent_ctx["setting"] = cur_s
-            sent_ctx["characters"] = dict(known_characters)
-            sent_ctx["address"] = dict(known_address)
-            sent_ctx["glossary"] = dict(known_glossary)
-        out_dict = data if isinstance(data, dict) else {}
-        menu_entries = out_dict.get("menu")
-        if isinstance(menu_entries, list):
-            unmet = [
-                str(e.get("id") or "?")
-                for e in menu_entries
-                if isinstance(e, dict) and e.get("done") is False
-            ]
-            if unmet:
-                logger.warning("Reader-First menu self-check reported done=false: {}", ", ".join(unmet))
-        if history is not None:
-            assistant_text = str(raw_text or "").strip() or json.dumps(out_dict, ensure_ascii=False)
-            history.append({"role": "user", "content": user_prompt})
-            history.append({"role": "assistant", "content": assistant_text})
-        return out_dict, ([usage] if usage else [])
 
     def run_chapter(
         self,
@@ -954,126 +168,25 @@ class ReaderFirstClient(WaterfallSessionClient):
 
         vision_route = self.lane_router.route_for(VISION)
         text_route = self.lane_router.route_for(TEXT)
-        # Bind fingerprints to page pixels like the waterfall path: item
-        # signatures are coordinates only, so replaced raw pages with
-        # unchanged detections must not replay stale Pass 1 reads.
-        image_digests: dict[str, str] = {}
-        for page_index in sorted({it.page_index for it in items}):
-            try:
-                image_digests[str(page_index)] = page_image_digest(image_loader(page_index))
-            except Exception:
-                image_digests[str(page_index)] = "load-error"
-        rf_pass1_prompts = [
-            self._reading_guidance(session=False),
-            self._reading_guidance(session=True),
-            self._build_pass1_system_prompt(session=False),
-            self._build_pass1_system_prompt(session=True),
-        ]
-        rf_pass2_prompts = [
-            self._pass2_static_prompt(),
-            self._pass2_prompt_version(genre, comic_format),
-            self._build_pass2_system_prompt(session=True),
-        ]
-        fp_common = {
-            "genre": genre,
-            "comic_format": comic_format,
-            "session_mode": self.session_mode,
-            "rulebook_include_ingest_rules": False,
-        }
-        fp = compute_waterfall_fingerprint(
-            items=items,
-            provider_id=vision_route.provider_id,
-            model=vision_route.model,
-            target_lang=self.target_lang,
+        from app.translation.reader_first_checkpoint import (
+            build_pass2_script_lines,
+            init_reader_first_checkpoint,
+        )
+
+        state, state_fresh, pass1_ok, pass2_route_ok = init_reader_first_checkpoint(
+            self,
+            items,
+            image_loader=image_loader,
+            vision_route=vision_route,
+            text_route=text_route,
             story_notes=story_notes,
             existing_setting=existing_setting,
+            genre=genre,
+            comic_format=comic_format,
             series_characters=series_characters,
             series_glossary=series_glossary,
-            provider_base=vision_route.provider_base,
-            image_digests=image_digests,
-            extra_prompts=rf_pass1_prompts + rf_pass2_prompts,
-            **fp_common,
+            checkpoint_state=checkpoint_state,
         )
-        # Per-pass fingerprints: Pass 1 cache validity follows the vision
-        # lane, Pass 2 follows the text lane, and the route-less base
-        # fingerprint proves the checkpoint belongs to this content at all.
-        # Legacy single-route checkpoints carry only content_fingerprint,
-        # which equals the pass fingerprint of whichever lane still matches.
-        pass1_fp = route_content_fingerprint(
-            items=items, route=vision_route, target_lang=self.target_lang,
-            story_notes=story_notes, image_digests=image_digests,
-            extra_prompts=rf_pass1_prompts, **fp_common,
-        )
-        pass2_fp = route_content_fingerprint(
-            items=items, route=text_route, target_lang=self.target_lang,
-            story_notes=story_notes, image_digests=image_digests,
-            extra_prompts=rf_pass2_prompts, **fp_common,
-        )
-        content_fp = pass1_fp
-        base_fp = compute_base_content_fingerprint(
-            items=items, target_lang=self.target_lang, story_notes=story_notes,
-            image_digests=image_digests,
-            extra_prompts=rf_pass1_prompts + rf_pass2_prompts, **fp_common,
-        )
-        legacy_content_fp = (
-            str(checkpoint_state.get("content_fingerprint") or "")
-            if isinstance(checkpoint_state, dict) else ""
-        )
-        full_fp_match = is_state_fresh(checkpoint_state, fp)
-        pass1_ok = full_fp_match or (
-            isinstance(checkpoint_state, dict)
-            and (
-                str(checkpoint_state.get("pass1_fingerprint") or "") == pass1_fp
-                or legacy_content_fp == pass1_fp
-            )
-        )
-        pass2_route_ok = full_fp_match or (
-            isinstance(checkpoint_state, dict)
-            and (
-                str(checkpoint_state.get("pass2_fingerprint") or "") == pass2_fp
-                or legacy_content_fp == pass2_fp
-            )
-        )
-        base_ok = full_fp_match or (
-            isinstance(checkpoint_state, dict)
-            and (
-                str(checkpoint_state.get("base_content_fingerprint") or "") == base_fp
-                or legacy_content_fp in (pass1_fp, pass2_fp)
-            )
-        )
-        # Accept the checkpoint when the full fingerprint matches, or when
-        # only setting/series drifted (this chapter's own translate phase
-        # writes the inferred setting to the manifest and finish learns
-        # series memory; neither may invalidate Pass 1 reads or finished
-        # Pass 2 translations after a render-stage crash).  A lane swap is
-        # not drift: the base fingerprint still matches, and each pass keeps
-        # exactly the cache its own lane fingerprint validates.
-        state_fresh = full_fp_match or (
-            isinstance(checkpoint_state, dict)
-            and checkpoint_state.get("version") == WATERFALL_CHECKPOINT_VERSION
-            and not checkpoint_state.get("completed")
-            and base_ok
-            and setting_drift_acceptable(checkpoint_state, existing_setting)
-        )
-        state = copy.deepcopy(checkpoint_state) if state_fresh else {
-            "version": WATERFALL_CHECKPOINT_VERSION,
-            "fingerprint": fp,
-            "mode": "reader_first",
-        }
-        if state_fresh and not pass1_ok:
-            # Vision lane changed: Pass 1 reads were produced by another
-            # model and must be re-read.  Pass 2 translations survive only
-            # where their script-line hash still matches (filtered below).
-            state["pass1_by_seq"] = {}
-            state["pass1_done"] = False
-            state["pass1_route_by_seq"] = {}
-            state["pass1_session_turns"] = []
-        state["fingerprint"] = fp
-        state["content_fingerprint"] = content_fp
-        state["base_content_fingerprint"] = base_fp
-        state["pass1_fingerprint"] = pass1_fp
-        state["pass2_fingerprint"] = pass2_fp
-        state.setdefault("input_setting", existing_setting)
 
         pass1_by_seq: dict[int, dict[str, Any]] = {}
         # Pass 1 / Pass 2 cache is measured separately: Pass 1 sheets have
@@ -1152,83 +265,224 @@ class ReaderFirstClient(WaterfallSessionClient):
                 ocr_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="rf_ocr")
                 ocr_future = ocr_pool.submit(_run_bg_ocr)
 
+        _p1_cache_key = f"{getattr(self.provider, 'id', '')}:{self.model}:pass1"
+        pass1_cache_monitor = _StageCacheMonitor("pass1", cache_key=_p1_cache_key)
+        pass1_compactions = 0
         if not state.get("pass1_done"):
             if self.session_mode:
-                turn_groups = [
-                    ordered_pages[start : start + SESSION_PAGES_PER_TURN]
-                    for start in range(0, len(ordered_pages), SESSION_PAGES_PER_TURN)
-                ]
-                total_turns = len(turn_groups)
+                packed_turns = _pack_pass1_turn_groups(
+                    ordered_pages,
+                    pages_map,
+                    pass1_by_seq,
+                    image_loader,
+                    max_pages=SESSION_PAGES_PER_TURN,
+                    max_pixels=PASS1_MAX_PIXELS_PER_TURN,
+                )
+                total_turns = len(packed_turns)
                 session_turn_count = total_turns
                 self._emit_progress(0, max(1, total_turns + 1), "Reader-First Session Pass 1: đang đọc trang truyện...")
                 sys_session = self._build_pass1_system_prompt(session=True)
-                for t_idx, page_group in enumerate(turn_groups, start=1):
+                epoch_start_turn = 1
+                epoch_cast_registry = ""
+                try:
+                    p1_conc = max(1, min(4, int(os.environ.get("MANGA_PASS1_CONCURRENCY", "2"))))
+                except ValueError:
+                    p1_conc = 2
+
+                def _prepare_turn(t_idx: int, page_group: list[int], loaded_imgs: dict):
                     group_items = [it for pi in page_group for it in pages_map[pi]]
                     if group_items and all(it.seq in pass1_by_seq for it in group_items):
-                        continue
+                        return None
                     page_units: list[tuple[str, list[WaterfallItem]]] = []
                     for pi in page_group:
-                        im = image_loader(pi)
+                        im = loaded_imgs.get(pi)
+                        if im is None:
+                            im = image_loader(pi)
                         if im is None:
                             continue
                         p_items = pages_map[pi]
-                        tile = _draw_annotated_tile(im, p_items, pi + 1)
-                        if tile.shape[1] > SESSION_PAGE_MAX_W:
-                            sc = SESSION_PAGE_MAX_W / float(tile.shape[1])
-                            tile = cv2.resize(
-                                tile,
-                                (SESSION_PAGE_MAX_W, max(1, int(round(tile.shape[0] * sc)))),
-                                interpolation=_sheet_tile_interpolation(),
-                            )
-                        page_units.append((_encode_jpeg_b64(tile, quality=75), p_items))
-                    if not page_units:
-                        continue
-                    # Partial-turn resume: drop any stale transcript for a turn about to be re-read.
-                    archived_session_turns = [
-                        rec for rec in archived_session_turns
-                        if rec.get("turn") != t_idx
-                        and not str(rec.get("user") or "").startswith(f"Reading turn {t_idx}/")
-                    ]
-                    window = archived_session_turns[-SESSION_MAX_ARCHIVED_TURNS:]
-                    session_history: list[dict[str, Any]] = [{"role": "system", "content": sys_session}]
-                    for turn_rec in window:
-                        session_history.append({"role": "user", "content": turn_rec["user"]})
-                        session_history.append({"role": "assistant", "content": turn_rec["assistant"]})
-                    try:
-                        rows, u_txt, a_txt, usage, route_info = self._read_session_turn(
-                            page_units,
-                            turn_idx=t_idx,
-                            total_turns=total_turns,
-                            session_history=session_history,
+                        is_manga = self.reading_order == "rtl_ttb"
+                        tile = _draw_annotated_tile(
+                            im,
+                            p_items,
+                            pi + 1,
+                            max_width=0 if is_manga else PASS1_MANHWA_MAX_WIDTH,
+                            max_side=PASS1_MANGA_MAX_SIDE if is_manga else 0,
                         )
-                        if usage:
-                            pass1_usage_records.append(usage)
-                        for row in rows:
-                            if isinstance(row, dict) and "id" in row:
+                        page_units.append((_encode_pass1_image_url(tile), p_items))
+                    loaded_imgs.clear()
+                    if not page_units:
+                        return None
+                    return t_idx, group_items, page_units
+
+                idx_pos = 0
+                while idx_pos < total_turns:
+                    # Item 48: parallelize turns when vision lane is known no-cache
+                    # (0% image cache hit on provider -> no KV prefix lost, ~2x wall speedup).
+                    wave_size = p1_conc if (pass1_cache_monitor.is_no_cache and p1_conc > 1) else 1
+                    wave_specs = []
+                    while idx_pos < total_turns and len(wave_specs) < wave_size:
+                        t_idx = idx_pos + 1
+                        pg, limgs = packed_turns[idx_pos]
+                        idx_pos += 1
+                        prep = _prepare_turn(t_idx, pg, limgs)
+                        if prep is not None:
+                            wave_specs.append(prep)
+                    if not wave_specs:
+                        continue
+
+                    if len(wave_specs) == 1:
+                        t_idx, group_items, page_units = wave_specs[0]
+                        archived_session_turns = [
+                            rec for rec in archived_session_turns
+                            if rec.get("turn") != t_idx
+                            and not str(rec.get("user") or "").startswith(f"Reading turn {t_idx}/")
+                        ]
+                        transcript_packet = ""
+                        cast_registry_for_tail = ""
+                        if archived_session_turns:
+                            if pass1_cache_monitor.is_no_cache:
+                                window = archived_session_turns[-NO_CACHE_KEEP_TURNS:]
+                                cast_line = _cast_registry_line(pass1_by_seq)
+                                transcript_packet = _build_pass1_transcript_packet(
+                                    window, cast_registry=cast_line,
+                                )
+                            else:
+                                if t_idx - epoch_start_turn >= SESSION_EPOCH_TURNS:
+                                    epoch_start_turn = t_idx
+                                    epoch_cast_registry = _cast_registry_line(pass1_by_seq)
+                                    pass1_compactions += 1
+                                window = _pass1_history_window(
+                                    archived_session_turns, t_idx, epoch_start=epoch_start_turn,
+                                )
+                                candidate_packet = _build_pass1_transcript_packet(
+                                    window, cast_registry=epoch_cast_registry,
+                                )
+                                if len(candidate_packet) > PASS1_COMPACT_CHARS and len(window) > SESSION_EPOCH_SEED_TURNS:
+                                    epoch_start_turn = t_idx
+                                    epoch_cast_registry = _cast_registry_line(pass1_by_seq)
+                                    pass1_compactions += 1
+                                    window = archived_session_turns[-SESSION_EPOCH_SEED_TURNS:]
+                                    transcript_packet = _build_pass1_transcript_packet(
+                                        window, cast_registry=epoch_cast_registry,
+                                    )
+                                else:
+                                    transcript_packet = candidate_packet
+
+                        session_history: list[dict[str, Any]] = [{"role": "system", "content": sys_session}]
+                        prefix_chars = len(sys_session) + len(transcript_packet)
+                        try:
+                            rows, u_txt, a_txt, usage, route_info = self._read_session_turn(
+                                page_units,
+                                turn_idx=t_idx,
+                                total_turns=total_turns,
+                                session_history=session_history,
+                                cast_registry=cast_registry_for_tail,
+                                transcript_packet=transcript_packet,
+                            )
+                            if usage:
+                                pass1_usage_records.append(usage)
+                                pass1_cache_monitor.record(usage, prefix_chars=prefix_chars)
+                            turn_allowed_ids = {it.seq for it in group_items}
+                            for row in rows:
+                                if isinstance(row, dict) and "id" in row:
+                                    try:
+                                        seq = int(row["id"])
+                                        if seq not in turn_allowed_ids:
+                                            logger.warning(
+                                                "Reader-First Pass 1 session turn {} ignored out-of-turn id={}",
+                                                t_idx, seq,
+                                            )
+                                            continue
+                                        pass1_by_seq[seq] = row
+                                        if route_info:
+                                            pass1_route_by_seq[seq] = route_info
+                                    except (TypeError, ValueError):
+                                        pass
+                            archived_session_turns.append({
+                                "user": f"{u_txt} [{len(page_units)} pages read and archived]",
+                                "assistant": a_txt,
+                                "turn": t_idx,
+                            })
+                        except Exception as exc:
+                            errors.append(f"Reader-First Session Pass 1 turn {t_idx}: {str(exc)[:180]}")
+                        state["pass1_done"] = False
+                        state["pass1_by_seq"] = {str(k): v for k, v in pass1_by_seq.items()}
+                        state["pass1_route_by_seq"] = {str(k): v for k, v in pass1_route_by_seq.items()}
+                        state["pass1_session_turns"] = archived_session_turns[-SESSION_MAX_ARCHIVED_TURNS:]
+                        self._save_state(state)
+                        self._emit_progress(
+                            t_idx,
+                            total_turns + 1,
+                            f"Reader-First Session · {t_idx}/{total_turns} lượt",
+                        )
+                    else:
+                        wave_turn_ids = {spec[0] for spec in wave_specs}
+                        archived_session_turns = [
+                            rec for rec in archived_session_turns
+                            if rec.get("turn") not in wave_turn_ids
+                        ]
+                        shared_window = archived_session_turns[-NO_CACHE_KEEP_TURNS:] if archived_session_turns else []
+                        shared_cast = _cast_registry_line(pass1_by_seq)
+                        shared_packet = (
+                            _build_pass1_transcript_packet(shared_window, cast_registry=shared_cast)
+                            if shared_window
+                            else ""
+                        )
+                        prefix_chars = len(sys_session) + len(shared_packet)
+
+                        def _run_wave_turn(spec):
+                            t_i, g_items, p_units = spec
+                            hist = [{"role": "system", "content": sys_session}]
+                            res = self._read_session_turn(
+                                p_units,
+                                turn_idx=t_i,
+                                total_turns=total_turns,
+                                session_history=hist,
+                                cast_registry="",
+                                transcript_packet=shared_packet,
+                            )
+                            return t_i, g_items, len(p_units), res
+
+                        with ThreadPoolExecutor(max_workers=len(wave_specs), thread_name_prefix="rf_p1") as p1_pool:
+                            futs = [p1_pool.submit(_run_wave_turn, sp) for sp in wave_specs]
+                            for sp, fut in zip(wave_specs, futs):
+                                t_i = sp[0]
                                 try:
-                                    seq = int(row["id"])
-                                    pass1_by_seq[seq] = row
-                                    if route_info:
-                                        pass1_route_by_seq[seq] = route_info
-                                except (TypeError, ValueError):
-                                    pass
-                        archived_session_turns.append({
-                            "user": f"{u_txt} [{len(page_units)} pages read and archived]",
-                            "assistant": a_txt,
-                            "turn": t_idx,
-                        })
-                    except Exception as exc:
-                        errors.append(f"Reader-First Session Pass 1 turn {t_idx}: {str(exc)[:180]}")
-                    state["pass1_done"] = False
-                    state["pass1_by_seq"] = {str(k): v for k, v in pass1_by_seq.items()}
-                    state["pass1_route_by_seq"] = {str(k): v for k, v in pass1_route_by_seq.items()}
-                    state["pass1_session_turns"] = archived_session_turns[-SESSION_MAX_ARCHIVED_TURNS:]
-                    self._save_state(state)
-                    self._emit_progress(
-                        t_idx,
-                        total_turns + 1,
-                        f"Reader-First Session · {t_idx}/{total_turns} lượt",
-                    )
+                                    t_i, g_items, n_pages, (rows, u_txt, a_txt, usage, route_info) = fut.result()
+                                    if usage:
+                                        pass1_usage_records.append(usage)
+                                        pass1_cache_monitor.record(usage, prefix_chars=prefix_chars)
+                                    turn_allowed_ids = {it.seq for it in g_items}
+                                    for row in rows:
+                                        if isinstance(row, dict) and "id" in row:
+                                            try:
+                                                seq = int(row["id"])
+                                                if seq not in turn_allowed_ids:
+                                                    continue
+                                                pass1_by_seq[seq] = row
+                                                if route_info:
+                                                    pass1_route_by_seq[seq] = route_info
+                                            except (TypeError, ValueError):
+                                                pass
+                                    archived_session_turns.append({
+                                        "user": f"{u_txt} [{n_pages} pages read and archived]",
+                                        "assistant": a_txt,
+                                        "turn": t_i,
+                                    })
+                                except Exception as exc:
+                                    errors.append(f"Reader-First Session Pass 1 turn {t_i}: {str(exc)[:180]}")
+                        state["pass1_done"] = False
+                        state["pass1_by_seq"] = {str(k): v for k, v in pass1_by_seq.items()}
+                        state["pass1_route_by_seq"] = {str(k): v for k, v in pass1_route_by_seq.items()}
+                        state["pass1_session_turns"] = archived_session_turns[-SESSION_MAX_ARCHIVED_TURNS:]
+                        self._save_state(state)
+                        last_t = max(wave_turn_ids)
+                        self._emit_progress(
+                            last_t,
+                            total_turns + 1,
+                            f"Reader-First Session · {last_t}/{total_turns} lượt",
+                        )
             else:
                 self._emit_progress(0, max(1, len(ordered_pages)), "Reader-First Pass 1: đang đọc trang truyện...")
                 rtl = self.reading_order == "rtl_ttb"
@@ -1244,11 +498,17 @@ class ReaderFirstClient(WaterfallSessionClient):
                         if im is None:
                             continue
                         p_items = pages_map[pi]
-                        tiles.append(_draw_annotated_tile(im, p_items, pi + 1))
+                        tiles.append(_draw_annotated_tile(
+                            im,
+                            p_items,
+                            pi + 1,
+                            max_width=0 if rtl else PASS1_MANHWA_MAX_WIDTH,
+                            max_side=PASS1_MANGA_MAX_SIDE if rtl else 0,
+                        ))
                         batch_items.extend(p_items)
                     if tiles and batch_items:
                         sheet_img = _compose_sheet(tiles, rtl=rtl, z_layout=(self.sheet_layout == "z"))
-                        sheet_batches.append((_encode_jpeg_b64(sheet_img, quality=88), batch_items))
+                        sheet_batches.append((_encode_pass1_image_url(sheet_img), batch_items))
 
                 if sheet_batches:
                     max_w = min(3, self.workers, len(sheet_batches))
@@ -1265,10 +525,17 @@ class ReaderFirstClient(WaterfallSessionClient):
                                 rows, usage, route_info = fut.result()
                                 if usage:
                                     pass1_usage_records.append(usage)
+                                batch_allowed_ids = {it.seq for it in sheet_batches[idx][1]}
                                 for row in rows:
                                     if isinstance(row, dict) and "id" in row:
                                         try:
                                             seq = int(row["id"])
+                                            if seq not in batch_allowed_ids:
+                                                logger.warning(
+                                                    "Reader-First Pass 1 sheet {} ignored out-of-batch id={}",
+                                                    idx, seq,
+                                                )
+                                                continue
                                             pass1_by_seq[seq] = row
                                             if route_info:
                                                 pass1_route_by_seq[seq] = route_info
@@ -1340,6 +607,21 @@ class ReaderFirstClient(WaterfallSessionClient):
                 f"(seq {', '.join(str(seq) for seq in pass1_missing_seqs[:12])})"
             )
 
+        def _merge_bg_ocr() -> None:
+            for it in items:
+                if not (it.ocr_text or "").strip():
+                    txt = ocr_results.get(it.seq)
+                    if txt:
+                        it.ocr_text = txt
+
+        # Merge whatever background OCR already finished BEFORE the
+        # callback: chapter_flow's OCR promotion sync-OCRs any bubble
+        # whose ocr_text is still empty, so merging only after the
+        # callback re-OCR'd boxes the pool had already read. This is a
+        # non-blocking snapshot; the pool keeps running and the final
+        # merge below picks up the rest.
+        _merge_bg_ocr()
+
         if on_pass1_complete is not None:
             try:
                 on_pass1_complete(items)
@@ -1348,16 +630,15 @@ class ReaderFirstClient(WaterfallSessionClient):
 
         if ocr_future is not None:
             try:
-                ocr_future.result(timeout=8.0)
+                ocr_future.result(timeout=2.0)
             except Exception:
                 pass
             finally:
                 ocr_stop.set()
         if ocr_pool is not None:
             ocr_pool.shutdown(wait=False)
-        for it in items:
-            if not (it.ocr_text or "").strip() and it.seq in ocr_results:
-                it.ocr_text = ocr_results[it.seq]
+        _merge_bg_ocr()
+        ocr_promoted_count = sum(1 for it in items if it.seq in ocr_results and not (it.seq in pass1_by_seq and str((pass1_by_seq[it.seq] or {}).get("src") or "").strip()))
 
         # Pass 2: Full-chapter translation in 1+ text calls
         known_characters: dict[str, str] = dict(series_characters or {})
@@ -1371,38 +652,7 @@ class ReaderFirstClient(WaterfallSessionClient):
             if isinstance(g, dict) and g.get("source") and g.get("target"):
                 known_glossary[str(g["source"]).strip()] = str(g["target"]).strip()
 
-        _norm_ocr_re = re.compile(r"[^\w\u00c0-\u1ef9\u3040-\u30ff\u4e00-\u9fff\uac00-\ud7a3]+")
-        script_lines: list[dict[str, Any]] = []
-        for it in items:
-            # B2 + Group 2b: readable non-watermark text inside a bubble
-            # (even if Pass 1 tagged it sfx/title/skip) joins Pass 2 so LaMa
-            # never erases it into a blank bubble; standalone art sfx/title/skip
-            # outside bubbles stay preserved.
-            _is_bubble = (
-                getattr(it, "verified_balloon", False)
-                or getattr(it, "container_hint", "") in ("bubble", "spiky")
-            )
-            _compact_src = re.sub(r"\s+", "", str(it.raw_text or "").strip())
-            _is_wm = bool(_compact_src and len(_compact_src) <= 64 and _WATERMARK_RE.search(_compact_src))
-            _bubble_translatable = _is_bubble and it.kind in ("sfx", "title", "skip") and not _is_wm
-            if (it.kind in ("title", "sfx", "skip") and not _bubble_translatable) or not it.raw_text:
-                continue
-            if is_verbatim_non_translatable(it.raw_text):
-                it.vi_text = it.raw_text
-                it.vi_before_qa = it.raw_text
-                continue
-            line_entry: dict[str, Any] = {
-                "id": it.seq,
-                "src": it.raw_text,
-                "kind": it.kind,
-                "spk": it.spk,
-                "to": it.to,
-                "max_chars": effective_char_budget(it.char_budget, it.raw_text),
-            }
-            ocr_txt = str(it.ocr_text or "").strip()
-            if ocr_txt and _norm_ocr_re.sub("", ocr_txt.lower()) != _norm_ocr_re.sub("", it.raw_text.lower()):
-                line_entry["ocr"] = ocr_txt
-            script_lines.append(line_entry)
+        script_lines = build_pass2_script_lines(items)
 
         setting_out = str(existing_setting or "").strip()
         trans_by_id: dict[int, str] = {}
@@ -1428,7 +678,7 @@ class ReaderFirstClient(WaterfallSessionClient):
                 seq: text for seq, text in trans_by_id.items()
                 if str(saved_hashes.get(str(seq)) or "") == script_hashes.get(seq)
             }
-        elif not (pass1_ok and pass2_route_ok):
+        elif not ((pass1_ok or state_fresh) and pass2_route_ok):
             trans_by_id = {}
         pass2_route_by_id: dict[int, dict[str, Any]] = {}
         saved_p2_routes = state.get("pass2_route_by_id")
@@ -1443,7 +693,7 @@ class ReaderFirstClient(WaterfallSessionClient):
         # Pass 2 context (setting/cast/glossary) is script-derived: keep it
         # across a text-lane swap, drop it when the vision lane re-read the
         # chapter and no translation survived the hash filter.
-        keep_pass2_context = pass1_ok or bool(trans_by_id)
+        keep_pass2_context = pass1_ok or state_fresh or bool(trans_by_id)
         if keep_pass2_context and str(state.get("pass2_setting") or "").strip():
             setting_out = str(state["pass2_setting"]).strip()
         if keep_pass2_context:
@@ -1472,11 +722,16 @@ class ReaderFirstClient(WaterfallSessionClient):
             state["pass2_glossary"] = dict(known_glossary)
             self._save_state(state)
 
+        self._p2_persist_final = _persist_pass2
         pass2_story_notes = story_notes or ""
         clean_title = str(series_title or "").strip()
         if clean_title and clean_title.lower() not in pass2_story_notes.lower():
             pass2_story_notes = f"Title: {clean_title}" + (f"\n{pass2_story_notes}" if pass2_story_notes else "")
 
+        semantic_cache_hits = 0
+        semantic_cache_misses = 0
+        pass2_rescue_rounds: dict[str, dict[str, int]] = {}
+        self._leak_repair_stats = {"calls": 0, "ids_attempted": 0, "ids_repaired": 0}
         if script_lines:
             if (
                 str(comic_format or "").strip().lower() == "manhwa"
@@ -1560,6 +815,8 @@ class ReaderFirstClient(WaterfallSessionClient):
                                 target[str(k).strip()] = str(v).strip()
 
             def _p2_store_translations(parsed: dict[int, str]) -> None:
+                # exposed for the post-glossary-enforce re-store (bug12)
+                self._p2_store_final = _p2_store_translations
                 if _tcache is None or not parsed:
                     return
                 try:
@@ -1577,16 +834,31 @@ class ReaderFirstClient(WaterfallSessionClient):
 
             if _tcache is not None:
                 try:
+                    _cache_allowed: set[str] = set()
+                    for _d in (known_glossary, known_characters):
+                        if isinstance(_d, dict):
+                            for _k, _v in _d.items():
+                                if str(_k or "").strip():
+                                    _cache_allowed.add(str(_k).strip())
+                                if str(_v or "").strip():
+                                    _cache_allowed.add(str(_v).strip())
                     for line in script_lines:
                         seq = line["id"]
                         if seq in trans_by_id:
                             continue
                         hit = _tcache.get(_p2_line_keys[seq])
-                        if hit is not None:
+                        if hit is not None and not _translation_needs_repair(
+                                hit["translation"],
+                                str(line.get("src") or ""),
+                                self.target_lang,
+                                allowed_terms=_cache_allowed or None):
                             trans_by_id[seq] = hit["translation"]
+                            semantic_cache_hits += 1
                             route = hit.get("route")
                             if isinstance(route, dict) and route.get("model"):
                                 pass2_route_by_id[seq] = route
+                        else:
+                            semantic_cache_misses += 1
                 except Exception:
                     pass
 
@@ -1603,14 +875,17 @@ class ReaderFirstClient(WaterfallSessionClient):
                     max(2, len(sheet_batches) + 1),
                     f"Reader-First Pass 2: đang dịch {len(script_lines)} câu...",
                 )
-            pass2_history: list[dict[str, Any]] = []
-            if self.session_mode and archived_session_turns:
-                # Seed Pass 2 with a translation-specific system prompt (F1)
-                # followed by the archived Pass-1 reading transcript.
-                pass2_history.append({"role": "system", "content": self._build_pass2_system_prompt(session=True)})
-                for turn_rec in archived_session_turns[-SESSION_MAX_ARCHIVED_TURNS:]:
-                    pass2_history.append({"role": "user", "content": turn_rec["user"]})
-                    pass2_history.append({"role": "assistant", "content": turn_rec["assistant"]})
+            self._pass2_cache_monitor = _StageCacheMonitor("pass2", cache_key=f"{_p2_model_id}:pass2")
+            self._pass2_state = {
+                "frozen_system": "",
+                "entries": [],
+                "turns": [],
+                "tail_lines": [],
+                "chunk_counter": 0,
+                "epoch_locked_ctx": None,
+                "overflow_reset": False,
+                "compactions": 0,
+            }
             for start in range(0, len(script_lines), PASS2_CHUNK_SIZE):
                 range_lines = script_lines[start : start + PASS2_CHUNK_SIZE]
                 chunk = [line for line in range_lines if line["id"] not in trans_by_id]
@@ -1635,7 +910,6 @@ class ReaderFirstClient(WaterfallSessionClient):
                 try:
                     res, chunk_usages = self._translate_chunk_resilient(
                         chunk,
-                        history=pass2_history,
                         story_notes=story_notes,
                         existing_setting=setting_out or existing_setting,
                         known_characters=known_characters,
@@ -1659,7 +933,15 @@ class ReaderFirstClient(WaterfallSessionClient):
                         for k, v in res["glossary"].items():
                             if str(k).strip() and str(v).strip():
                                 known_glossary[str(k).strip()] = str(v).strip()
-                    parsed_trans = _parse_translations(res)
+                    chunk_ids = {line["id"] for line in chunk}
+                    raw_parsed = _parse_translations(res)
+                    parsed_trans = {k: v for k, v in raw_parsed.items() if k in chunk_ids}
+                    dropped_ids = sorted(set(raw_parsed) - chunk_ids)
+                    if dropped_ids:
+                        logger.warning(
+                            "Reader-First Pass 2 chunk ignored out-of-chunk ids={}",
+                            dropped_ids[:10],
+                        )
                     trans_by_id.update(parsed_trans)
                     route_info = self._last_route_info()
                     if route_info:
@@ -1694,15 +976,21 @@ class ReaderFirstClient(WaterfallSessionClient):
                 except Exception as exc:
                     errors.append(f"Reader-First Pass 2 chunk {start // PASS2_CHUNK_SIZE + 1}: {str(exc)[:180]}")
 
-            # Bounded rescue for any missing translations
-            missed_lines = [line for line in script_lines if line["id"] not in trans_by_id]
-            if missed_lines:
-                for rstart in range(0, len(missed_lines), PASS2_CHUNK_SIZE):
-                    rchunk = missed_lines[rstart : rstart + PASS2_CHUNK_SIZE]
+            # Bounded 2-round rescue for any IDs Pass 2 omitted — calls
+            # _translate_script_chunk directly (never nesting recursive
+            # binary-split resilience inside a multi-round rescue loop).
+            for rescue_size in (12, 4):
+                missed_lines = [line for line in script_lines if line["id"] not in trans_by_id]
+                if not missed_lines:
+                    break
+                r_stat = pass2_rescue_rounds.setdefault(str(rescue_size), {"attempted": 0, "recovered": 0, "calls": 0})
+                r_stat["attempted"] += len(missed_lines)
+                for rstart in range(0, len(missed_lines), rescue_size):
+                    rchunk = missed_lines[rstart : rstart + rescue_size]
+                    r_stat["calls"] += 1
                     try:
-                        rescue_res, rescue_usages = self._translate_chunk_resilient(
+                        rescue_res, rescue_usages = self._translate_script_chunk(
                             rchunk,
-                            history=pass2_history,
                             story_notes=story_notes,
                             existing_setting=setting_out or existing_setting,
                             known_characters=known_characters,
@@ -1710,9 +998,13 @@ class ReaderFirstClient(WaterfallSessionClient):
                             known_glossary=known_glossary,
                             genre=genre,
                             comic_format=comic_format,
+                            slim_rescue=True,
                         )
                         pass2_usage_records.extend(rescue_usages)
-                        parsed_rescue = _parse_translations(rescue_res)
+                        rchunk_ids = {line["id"] for line in rchunk}
+                        raw_rescue = _parse_translations(rescue_res)
+                        parsed_rescue = {k: v for k, v in raw_rescue.items() if k in rchunk_ids}
+                        r_stat["recovered"] += len(parsed_rescue)
                         trans_by_id.update(parsed_rescue)
                         route_info = self._last_route_info()
                         if route_info:
@@ -1721,10 +1013,10 @@ class ReaderFirstClient(WaterfallSessionClient):
                         _p2_store_translations(parsed_rescue)
                         _persist_pass2()
                     except Exception as exc:
-                        errors.append(f"Reader-First Pass 2 rescue: {str(exc)[:180]}")
+                        errors.append(f"Reader-First Pass 2 rescue size={rescue_size}: {str(exc)[:180]}")
 
             # Rescue exhaustion must surface: a line still untranslated
-            # after the bounded rescue is a named error (and therefore a
+            # after per-line rescue is a named error (and therefore a
             # finish blocker), never a silently blank speech bubble.
             still_missing = [line["id"] for line in script_lines if line["id"] not in trans_by_id]
             if still_missing:
@@ -1735,12 +1027,34 @@ class ReaderFirstClient(WaterfallSessionClient):
                 )
 
         speaker_map: dict[str, str] = {}
+        _enforced_changed: dict[int, str] = {}
         for it in items:
             if it.seq in trans_by_id:
-                it.vi_text = trans_by_id[it.seq]
+                # Deterministic glossary spelling (diacritics) over every
+                # source: fresh, cached, restored, and glossary terms
+                # learned later in the same chapter.
+                _before_enforce = trans_by_id[it.seq]
+                it.vi_text = enforce_glossary_diacritics(
+                    _before_enforce, str(it.raw_text or ""), known_glossary)
+                trans_by_id[it.seq] = it.vi_text
+                if it.vi_text != _before_enforce:
+                    _enforced_changed[it.seq] = it.vi_text
                 it.vi_before_qa = it.vi_text
             if it.spk and it.spk != "?":
                 speaker_map[str(it.seq)] = it.spk
+        # Bug12: cache/checkpoint stored the PRE-enforce spelling; re-store
+        # enforced text so a rerun replays the corrected glossary form
+        # instead of re-serving (and re-fixing) the diacritic-dropped one.
+        if _enforced_changed:
+            _store_final = getattr(self, "_p2_store_final", None)
+            if callable(_store_final):
+                _store_final(_enforced_changed)
+            _persist_final = getattr(self, "_p2_persist_final", None)
+            if callable(_persist_final):
+                try:
+                    _persist_final()
+                except Exception:
+                    pass
 
         wall_s = round(time.time() - t_start, 2)
         prompt_cache = prompt_cache_report_from_stage_usages(
@@ -1804,10 +1118,27 @@ class ReaderFirstClient(WaterfallSessionClient):
                     "routes": self.lane_router.snapshot(),
                     "pass1_route_lines": len(pass1_route_by_seq),
                     "pass2_route_lines": len(pass2_route_by_id),
+                    "pass1_cache_mode": pass1_cache_monitor.mode,
+                    "pass2_cache_mode": getattr(getattr(self, "_pass2_cache_monitor", None), "mode", "unknown"),
+                    "pass1_compactions": pass1_compactions,
+                    "pass2_compactions": int((getattr(self, "_pass2_state", None) or {}).get("compactions") or 0),
+                    "telemetry": {
+                        "glossary_enforced_lines": len(_enforced_changed),
+                        "ocr_promoted_lines": ocr_promoted_count,
+                        "semantic_cache_hits": semantic_cache_hits,
+                        "semantic_cache_misses": semantic_cache_misses,
+                        "pass2_rescue_rounds": pass2_rescue_rounds,
+                        "pass2_leak_repair": dict(getattr(self, "_leak_repair_stats", {}) or {}),
+                        "checkpoint_discard": state.get("_checkpoint_discard"),
+                    },
+                    "code_1_flags": list(getattr(self, "_code_1_flags", [])),
+                    "pass2_raw_chunks": list(getattr(self, "_pass2_raw_chunks", [])),
                 }
             },
             prompt_cache=prompt_cache,
             errors=errors,
             route_provenance=route_provenance,
             blockers=list(errors),
+            genre=str(genre or "").strip(),
         )
+

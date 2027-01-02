@@ -59,57 +59,6 @@ def test_ordinary_speech_bubbles_keep_mac_dinh_3_without_visual_override(monkeyp
     assert styles["fonts"]["title1"] == "emphasis.anton"
 
 
-def test_source_chamber_keeps_both_lobes_when_anchor_spans_both():
-    from app.render.composition import _source_chamber
-
-    safe = np.zeros((120, 120), dtype=bool)
-    safe[10:45, 70:110] = True   # upper-right lobe
-    safe[70:110, 10:50] = True   # lower-left lobe
-    anchor = (15, 15, 105, 105)
-    result = _source_chamber(safe, (0, 0, 120, 120), anchor, (90, 25))
-    assert result[25, 90]
-    assert result[90, 30]
-
-
-def test_narrow_vertical_box_frame_shrinks_inside_black_borders():
-    from app.render.text_fitting import _box_frame
-
-    im = Image.new("RGB", (160, 220), "white")
-    draw = ImageDraw.Draw(im)
-    # Narrow 34px-wide vertical manga narration box at x=50..84
-    draw.rectangle((50, 20, 84, 200), outline="black", width=2)
-    measured = _box_frame(im, (42, 16, 92, 204))
-    assert measured is not None
-    fx1, fy1, fx2, fy2 = measured
-    assert 50 <= fx1 <= 53
-    assert 81 <= fx2 <= 84
-
-
-def test_lama_inpainter_tight_white_ring_bypasses_lama_when_neighbor_hole_present(monkeypatch):
-    from app.inpaint.lama_inpainter import Inpainter
-
-    inpainter = Inpainter()
-    called = {"lama": False}
-    monkeypatch.setattr(
-        inpainter,
-        "_lama_fill",
-        lambda *a, **kw: (called.__setitem__("lama", True) or a[0]),
-    )
-    # White bubble surrounded by dark hair outside the crop edges, with a neighbor hole nearby
-    img = np.full((120, 120, 3), 252, dtype=np.uint8)
-    img[:, :12] = 20  # dark hair at left edge
-    img[:, -12:] = 20  # dark hair at right edge
-    img[40:70, 40:70] = 15  # black text inside white bubble
-    local_mask = np.zeros((120, 120), dtype=np.uint8)
-    local_mask[40:70, 40:70] = 255
-    hole = local_mask.copy()
-    hole[80:95, 40:70] = 255  # nearby neighbor hole
-
-    out = inpainter._smart_paint_region(img.copy(), local_mask, (0, 0, 120, 120), hole=hole)
-    assert called["lama"] is False
-    assert float(out[40:70, 40:70].mean()) >= 245.0
-
-
 def test_seams_dedup_trims_long_double_lobe_clause_and_drops_exact_verified_dup():
     from app.ai_mode.seams import drop_duplicated_leading_text, drop_overlapping_letters
 

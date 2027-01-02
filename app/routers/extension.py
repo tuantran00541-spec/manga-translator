@@ -1,11 +1,8 @@
 import io
 import json
-import subprocess
-import sys
 import zipfile
-from urllib.parse import urlsplit
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
@@ -43,39 +40,6 @@ def extension_status() -> dict:
 def extension_hello(req: ExtensionHello) -> dict:
     _seen["version"] = req.version
     return _status()
-
-
-@router.post("/api/extension/open")
-def open_extension_folder(request: Request) -> dict:
-    client_host = (request.client.host if request.client else "").strip().lower()
-    if client_host and client_host not in ("127.0.0.1", "::1", "localhost", "testclient"):
-        raise HTTPException(403, "Only local requests can open this folder")
-    sec_fetch = (request.headers.get("sec-fetch-site") or "").strip().lower()
-    if sec_fetch not in ("", "same-origin", "none"):
-        raise HTTPException(403, "Only the app itself can open this folder")
-    origin = (request.headers.get("origin") or "").strip()
-    host = (request.headers.get("host") or "").strip().lower()
-    if not origin or not host:
-        raise HTTPException(403, "Only the app itself can open this folder")
-    parsed_origin = urlsplit(origin)
-    if parsed_origin.scheme not in ("http", "https") or parsed_origin.netloc.lower() != host:
-        raise HTTPException(403, "Only the app itself can open this folder")
-    if not EXTENSION_DIR.is_dir():
-        raise HTTPException(404, f"Không tìm thấy thư mục extension tại: {EXTENSION_DIR}")
-    try:
-        if sys.platform == "win32":
-            subprocess.Popen(["explorer.exe", str(EXTENSION_DIR)])
-        else:
-            subprocess.Popen(
-                ["open" if sys.platform == "darwin" else "xdg-open", str(EXTENSION_DIR)],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                close_fds=True,
-                start_new_session=True,
-            )
-    except OSError as exc:
-        raise HTTPException(409, f"Không mở được thư mục: {exc}") from exc
-    return {"path": str(EXTENSION_DIR)}
 
 
 @router.get("/api/extension/download")

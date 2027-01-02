@@ -14,8 +14,27 @@
   let lastSeq = 0;
   let pollTimer = null;
   let pollGeneration = 0;
+  let streamController = null;
   let loaded = false;
-  let commands = [];
+  // Seed slash-command hints so /trans… works in a fresh session before the
+  // first snapshot arrives; snapshot commands replace this list.
+  let commands = [
+    { name: "new", description: "Start a new empty session" },
+    { name: "compact", description: "Compact conversation ([focus] | auto <N>k | md [scan|del|<N>])" },
+    { name: "undo", description: "Undo file changes from the last turn" },
+    { name: "model", description: "Switch model or list providers (/model <name> | /model list [provider])" },
+    { name: "effort", description: "Set thinking effort (default | low | medium | high | max)" },
+    { name: "access", description: "Set permissions (readonly | workspace | full)" },
+    { name: "goal", description: "Run an autonomous multi-turn goal (/goal <objective> | off)" },
+    { name: "persistent", description: "Auto-verify with tools after finishing (on | off | toggle | status)" },
+    { name: "browser", description: "Browser controls (live | text | image | local | logout | close)" },
+    { name: "translator", description: "Toggle Chaos Studio Translator Mode (on | off)" },
+    { name: "skills", description: "List or install skills (/skills | /skills add owner/repo)" },
+    { name: "memory", description: "Manage memory (/memory | add <text> | rm project|user <n>)" },
+    { name: "init", description: "Generate or trim AGENTS.md for this repo" },
+    { name: "status", description: "Inspect internals (cache | receipts | tools | mcp | plugins | agents | rules | intent | test)" },
+    { name: "help", description: "Show available commands" },
+  ];
   let allSessions = [];
   let infoRev = "";
   let group = null;
@@ -24,6 +43,112 @@
   let pendingQueue = [];
   let queueCollapsed = false;
   let queueFlushing = false;
+  let turnChanges = new Map();
+  let turnCount = 0;
+  let stepCount = 0;
+  let modelMetaWinCache = { key: "", val: 0 };
+  let scrollBtnRaf = 0;
+  let autosizeRaf = 0;
+
+  function trackFileCall(c) {
+    if (!c || !c.args) return;
+    const a = c.args;
+    if (c.name === "write") {
+      const items = Array.isArray(a.files) && a.files.length ? a.files : [a];
+      const count = (s) => (String(s || "").match(/\n/g) || []).length + (s ? 1 : 0);
+      for (const it of items) {
+        if (!it || typeof it !== "object") continue;
+        const p = String(it.path || "").replace(/\s*\[.*$/, "").trim();
+        if (!p) continue;
+        const entry = turnChanges.get(p) || { path: p, added: 0, removed: 0, hunks: [] };
+        if (it.content != null) {
+          const txt = String(it.content);
+          entry.added += count(txt);
+          entry.hunks.push({ oldText: "", newText: txt });
+        } else if (Array.isArray(it.edits) && it.edits.length) {
+          for (const e of it.edits) {
+            if (!e) continue;
+            const o = String(e.old ?? e.old_text ?? "");
+            const n = String(e.new ?? e.new_text ?? "");
+            entry.added += count(n);
+            entry.removed += count(o);
+            entry.hunks.push({ oldText: o, newText: n });
+          }
+        } else if (!it.delete) {
+          const o = String(it.old ?? it.old_text ?? "");
+          const n = String(it.new ?? it.new_text ?? "");
+          entry.added += count(n);
+          entry.removed += count(o);
+          entry.hunks.push({ oldText: o, newText: n });
+        }
+        turnChanges.set(p, entry);
+      }
+      return;
+    }
+    const p = String(a.path || "").trim();
+    if (!p) return;
+    if (c.name !== "edit_file" && c.name !== "write_file") return;
+    const d = diffStats(c) || [0, 0];
+    const entry = turnChanges.get(p) || { path: p, added: 0, removed: 0, hunks: [] };
+    entry.added += d[0];
+    entry.removed += d[1];
+    if (c.name === "edit_file") {
+      editPairs(a).forEach((e) => {
+        if (e) entry.hunks.push({ oldText: String(e.old_text || ""), newText: String(e.new_text || "") });
+      });
+    } else if (c.name === "write_file") {
+      entry.hunks.push({ oldText: "", newText: String(a.content || "") });
+    }
+    turnChanges.set(p, entry);
+  }
+
+  function trackChangedOutput(output) {
+    const m = /\[changed:\s*([^\]]+)\]/g;
+    let hit;
+    while ((hit = m.exec(String(output || ""))) !== null) {
+      hit[1].split(",").map((s) => s.replace(/…$/, "").trim()).filter(Boolean).forEach((p) => {
+        if (!turnChanges.has(p)) turnChanges.set(p, { path: p, added: 0, removed: 0, hunks: [] });
+      });
+    }
+  }
+
+  function renderChangesCard() {
+    if (!turnChanges.size) return null;
+    const items = [...turnChanges.values()];
+    const totAdd = items.reduce((s, x) => s + x.added, 0);
+    const totRem = items.reduce((s, x) => s + x.removed, 0);
+    const card = el("details", "agent-changes-card");
+    const sum = el("summary", "agent-changes-head");
+    const title = el("span", "agent-changes-title", `${items.length} ${items.length === 1 ? "file" : "files"} changed`);
+    sum.append(wsSvg(["M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z", "M14 2v6h6"]), title);
+    if (totAdd || totRem) sum.append(stats(totAdd, totRem));
+    card.append(sum);
+
+    const list = el("div", "agent-changes-list");
+    items.forEach((it) => {
+      if (it.hunks.length) {
+        const row = el("details", "agent-changes-file");
+        const rSum = el("summary", "agent-changes-file-head");
+        rSum.append(el("span", "agent-changes-path", it.path));
+        if (it.added || it.removed) rSum.append(stats(it.added, it.removed));
+        row.append(rSum);
+        const body = el("div", "agent-changes-diff");
+        it.hunks.forEach((h) => {
+          if (h.oldText) body.append(el("pre", "agent-pre agent-old", h.oldText));
+          if (h.newText) body.append(el("pre", "agent-pre agent-new", h.newText));
+        });
+        row.append(body);
+        list.append(row);
+      } else {
+        const row = el("div", "agent-changes-file-static");
+        row.append(el("span", "agent-changes-path", it.path), el("span", "agent-changes-tag", "modified"));
+        list.append(row);
+      }
+    });
+    card.append(list);
+    turnChanges.clear();
+    return card;
+  }
 
   function renderQueueTray() {
     const dock = document.querySelector(".agent-dock");
@@ -63,12 +188,36 @@
       const acts = el("div", "agent-queue-acts");
 
       const sendNow = button("", "agent-queue-btn", async () => {
+        const epoch = sessionEpoch;
         pendingQueue = pendingQueue.filter((q) => q.id !== item.id);
         renderQueueTray();
+        if (agentRunning && session?.id) {
+          const sid = session.id;
+          queueFlushing = true;
+          try {
+            await post(`/api/agent/sessions/${encodeURIComponent(sid)}/stop`);
+            const deadline = Date.now() + 5000;
+            while (agentRunning && Date.now() < deadline) {
+              if (epoch !== sessionEpoch || !session || session.id !== sid) return;
+              await new Promise((r) => setTimeout(r, 150));
+              if (epoch !== sessionEpoch || !session || session.id !== sid) return;
+              try {
+                const snap = await call(`/api/agent/sessions/${encodeURIComponent(sid)}?after=${lastSeq}&rev=${encodeURIComponent(infoRev)}`);
+                if (epoch !== sessionEpoch || !session || session.id !== sid) return;
+                applySnap(snap);
+              } catch (_) { break; }
+            }
+          } catch (_) {
+            // Fall back to normal dispatch even if stop already completed.
+          } finally {
+            if (epoch === sessionEpoch) queueFlushing = false;
+          }
+        }
+        if (epoch !== sessionEpoch) return;
         await dispatchMessage(item.text);
       });
-      sendNow.title = "Gửi ngay";
-      sendNow.setAttribute("aria-label", "Gửi ngay");
+      sendNow.title = "Ngắt lượt hiện tại và gửi ngay";
+      sendNow.setAttribute("aria-label", "Ngắt lượt hiện tại và gửi ngay");
       sendNow.append(wsSvg(["M5 12h14", "M13 6l6 6-6 6"]));
 
       const editBtn = button("", "agent-queue-btn", () => {
@@ -100,25 +249,100 @@
     tray.replaceChildren(head, list);
   }
 
+  function renderCommandCard(cmdText, message) {
+    const frag = document.createDocumentFragment();
+    const trimmedCmd = String(cmdText || "").trim();
+    if (trimmedCmd.startsWith("/")) {
+      const pillRow = el("div", "agent-cmd-pill-row");
+      pillRow.append(el("span", "agent-cmd-pill", trimmedCmd));
+      frag.append(pillRow);
+    }
+    const card = el("div", "agent-cmd-card");
+    const raw = String(message || "").trim().split(/\r?\n/).map((l) => window.t ? window.t(l) : l).join("\n");
+    const lines = raw.split(/\r?\n/);
+    const nonEmpty = lines.filter((l) => l.trim().length > 0);
+    const hasMarkdown = /^#{1,6}\s|```|\*\*[^*\n]+\*\*|`[^`\n]+`/m.test(raw);
+    const kvPairs = !hasMarkdown
+      ? nonEmpty.map((l) => {
+          const m = /^\s*([^:\t][^:]{0,42}?)\s*:\s+(.+)$/.exec(l);
+          return m ? [m[1].trim(), m[2].trim()] : null;
+        })
+      : [];
+    const kvCount = kvPairs.filter(Boolean).length;
+    if (!hasMarkdown && nonEmpty.length >= 2 && kvCount >= Math.ceil(nonEmpty.length * 0.6)) {
+      const grid = el("div", "agent-cmd-grid");
+      nonEmpty.forEach((line, idx) => {
+        const pair = kvPairs[idx];
+        if (pair) {
+          const [k, v] = pair;
+          const strong = /^(on|off|true|false|enabled|disabled|pass|fail|\d+(?:\.\d+)?%)$/i.test(v) || idx === 0;
+          grid.append(
+            el("span", "agent-cmd-k", k),
+            el("span", `agent-cmd-v${strong ? " is-strong" : ""}`, v),
+          );
+        } else {
+          grid.append(el("div", "agent-cmd-section", line.trim()));
+        }
+      });
+      card.append(grid);
+    } else {
+      card.append(prose(raw));
+    }
+    frag.append(card);
+    return frag;
+  }
+
   async function dispatchMessage(text) {
     const sendEpoch = sessionEpoch;
+    const isSlash = text.startsWith("/") && !text.startsWith("//");
+    let optimisticEl = null;
+    if (!isSlash) {
+      const log = $("agent-log");
+      if (log) {
+        log.querySelector(".agent-empty")?.remove();
+        optimisticEl = el("div", "agent-user is-optimistic", text);
+        optimisticEl.dataset.optimistic = "1";
+        log.append(optimisticEl);
+        if (!log.querySelector(".agent-working")) {
+          const working = el("p", "agent-working");
+          working.append(el("span", "agent-dot"), el("span", "agent-working-label", "Đang gửi…"));
+          log.append(working);
+        }
+        follow(true);
+      }
+    }
     try {
       const activeSession = await ensureSession();
-      if (!activeSession || sendEpoch !== sessionEpoch) return false;
+      if (!activeSession || sendEpoch !== sessionEpoch) {
+        optimisticEl?.remove();
+        return false;
+      }
       if (draftWorkspace) {
         draftWorkspace = "";
         renderSessions();
       }
       const reply = await post(`/api/agent/sessions/${activeSession.id}/messages`, { text });
-      if (sendEpoch !== sessionEpoch || !session || session.id !== activeSession.id) return false;
+      if (sendEpoch !== sessionEpoch || !session || session.id !== activeSession.id) {
+        optimisticEl?.remove();
+        return false;
+      }
       if (reply.message) {
+        optimisticEl?.remove();
         $("agent-log").querySelector(".agent-empty")?.remove();
-        $("agent-log").append(el("pre", "agent-pre agent-command", reply.message));
+        $("agent-log").append(renderCommandCard(text, reply.message));
       }
       follow(true);
-      poll();
+      // Open SSE stream directly for normal prompts to save a full GET round-trip.
+      if (!isSlash) {
+        clearTimeout(pollTimer);
+        if (!streamController) void startStream(activeSession.id, ++pollGeneration);
+      } else {
+        poll();
+      }
       return true;
     } catch (error) {
+      optimisticEl?.remove();
+      $("agent-log")?.querySelector(".agent-working")?.remove();
       window.showToast?.(error.message, "error");
       return false;
     }
@@ -179,17 +403,40 @@
     const body = el("div", "agent-row-body");
     if (c.name === "edit_file") editPairs(a).forEach((e) => body.append(el("pre", "agent-pre agent-old", (e && e.old_text) || ""), el("pre", "agent-pre agent-new", (e && e.new_text) || "")));
     else if (c.name === "write_file") body.append(el("pre", "agent-pre agent-new", a.content || ""));
+    else if (c.name === "write") {
+      const items = Array.isArray(a.files) && a.files.length ? a.files : [a];
+      items.forEach((it) => {
+        if (!it || typeof it !== "object") return;
+        if (items.length > 1 && it.path) body.append(el("div", "agent-muted", String(it.path)));
+        if (it.content != null) {
+          body.append(el("pre", "agent-pre agent-new", String(it.content)));
+        } else if (Array.isArray(it.edits) && it.edits.length) {
+          it.edits.forEach((e) => {
+            if (!e) return;
+            const o = String(e.old ?? e.old_text ?? "");
+            const n = String(e.new ?? e.new_text ?? "");
+            if (o) body.append(el("pre", "agent-pre agent-old", o));
+            if (n) body.append(el("pre", "agent-pre agent-new", n));
+          });
+        } else if (!it.delete) {
+          const o = String(it.old ?? it.old_text ?? "");
+          const n = String(it.new ?? it.new_text ?? "");
+          if (o) body.append(el("pre", "agent-pre agent-old", o));
+          if (n) body.append(el("pre", "agent-pre agent-new", n));
+        }
+      });
+    }
     else if (c.name === "run_command") {
       const cmdText = String(a.command || "").trim();
-      const card = el("div", "agent-cmd-card");
+      const card = el("div", "agent-run-card");
       const cmdHead = el("div", "agent-cmd-head");
       const dot = el("span", "agent-cmd-dot");
       const cmdCode = el("code", "agent-cmd-text", cmdText);
-      const copyBtn = button("Copy", "agent-cmd-copy", (e) => {
+      const copyBtn = button("Sao chép", "agent-cmd-copy", (e) => {
         e.stopPropagation();
         navigator.clipboard?.writeText(cmdText).then(() => {
           copyBtn.textContent = "Copied";
-          setTimeout(() => { copyBtn.textContent = "Copy"; }, 1400);
+          setTimeout(() => { copyBtn.textContent = "Sao chép"; }, 1400);
         }).catch(() => {});
       });
       cmdHead.append(dot, cmdCode, copyBtn);
@@ -245,6 +492,7 @@
 
   function addRow(c, targetLog) {
     if (c.name === "ask_user") return;
+    stepCount += 1;
     const { row, diff } = buildRow(c);
     pushStep(row, { kind: "tool", call: c, diff }, targetLog);
   }
@@ -254,6 +502,10 @@
     log.querySelector(".agent-empty")?.remove();
     if (event.type === "user") {
       clearStepGroup();
+      turnChanges.clear();
+      turnCount += 1;
+      const opt = log.querySelector?.('.agent-user[data-optimistic="1"]');
+      if (opt) opt.remove();
       const bubble = el("div", "agent-user", event.text);
       if (event.refs?.length) bubble.append(el("span", "agent-refs", `Đính kèm: ${event.refs.join(", ")}`));
       if (event.queued) bubble.append(el("span", "agent-refs", "Đã xếp hàng, đọc ở bước sau"));
@@ -278,6 +530,8 @@
         wrap.append(prose(event.text));
         const hasCalls = Array.isArray(event.calls) && event.calls.length > 0;
         if (!hasCalls) {
+          const changesCard = renderChangesCard();
+          if (changesCard) wrap.append(changesCard);
           const bar = el("div", "agent-msg-actions");
           const copyBtn = button("", "agent-msg-act-btn", () => {
             navigator.clipboard?.writeText(String(event.text || "")).then(() => {
@@ -285,8 +539,8 @@
               setTimeout(() => copyBtn.classList.remove("is-ok"), 1200);
             }).catch(() => {});
           });
-          copyBtn.title = "Copy response";
-          copyBtn.setAttribute("aria-label", "Copy response");
+          copyBtn.title = "Sao chép phản hồi";
+          copyBtn.setAttribute("aria-label", "Sao chép phản hồi");
           copyBtn.append(wsSvg(["M9 9h11v11H9z", "M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"]));
 
           const upBtn = button("", "agent-msg-act-btn", () => {
@@ -321,13 +575,14 @@
         }
         log.append(wrap);
       }
-      (event.calls || []).forEach((c) => addRow(c, targetLog));
+      (event.calls || []).forEach((c) => { trackFileCall(c); addRow(c, targetLog); });
     } else if (event.type === "tool") {
+      if (event.ok !== false && event.output) trackChangedOutput(event.output);
       const row = log.querySelector(`.agent-row[data-call-id="${CSS.escape(event.id)}"]`);
       if (row) {
         row.classList.add(event.ok ? "agent-row-ok" : "agent-row-failed");
         const body = row.querySelector(".agent-row-body");
-        const cmdCard = body?.querySelector(".agent-cmd-card");
+        const cmdCard = body?.querySelector(".agent-run-card");
         if (cmdCard) {
           cmdCard.querySelector(".agent-cmd-dot")?.classList.add(event.ok ? "is-ok" : "is-fail");
           const outText = String(event.output || "").trimEnd();
@@ -411,14 +666,53 @@
   }
 
   function approvalCard(c) {
+    if (!c) return null;
     if (c.name === "ask_user") return questionCard(c);
-    return null;
+    const card = el("div", "agent-approval");
+    const name = String(c.name || "tool");
+    const args = c.args && typeof c.args === "object" ? c.args : {};
+    const title = name === "use_model"
+      ? `Xác nhận gọi model: ${args.model || ""}${args.reason ? ` — ${args.reason}` : ""}`
+      : `Cần duyệt chạy công cụ: ${name}`;
+    card.append(el("p", "agent-approval-title", title));
+    const detail = args.command || args.path || args.q || (Object.keys(args).length ? JSON.stringify(args, null, 2).slice(0, 600) : "");
+    if (detail) card.append(el("pre", "agent-pre", String(detail)));
+    const actions = el("div", "agent-approval-actions");
+    const note = el("input", "agent-approval-note");
+    note.placeholder = "Ghi chú (tuỳ chọn)";
+    actions.append(
+      note,
+      button("Cho phép", "agent-btn agent-btn-primary", () => decide(card, "allow", note.value.trim(), `Đã cho phép ${name}.`)),
+      button("Luôn cho phép", "agent-btn", () => decide(card, "allow_always", note.value.trim(), `Đã luôn cho phép ${name}.`)),
+      button("Từ chối", "agent-btn", () => decide(card, "deny", note.value.trim(), `Đã từ chối ${name}.`)),
+    );
+    card.append(actions);
+    return card;
   }
+
+  let todosCollapsed = false;
+  let todosDismissedSig = "";
+  let todosLastSig = "";
+  let todosRenderedKey = "";
 
   function showTodos(items) {
     const list = items || [];
     const done = list.filter((i) => i.status === "completed").length;
-    $("agent-todos").hidden = !list.length || done === list.length;
+    const sig = list.map((i) => `${i.status}:${i.content}`).join("\n");
+    todosLastSig = sig;
+    if (sig && sig !== todosDismissedSig && todosDismissedSig) {
+      todosDismissedSig = "";
+    }
+    const box = $("agent-todos");
+    const shouldHide = !list.length || done === list.length || (sig && sig === todosDismissedSig);
+    const renderKey = `${sig}|${shouldHide ? 1 : 0}|${todosCollapsed ? 1 : 0}`;
+    if (todosRenderedKey === renderKey) return;
+    todosRenderedKey = renderKey;
+    box.hidden = shouldHide;
+    box.classList.toggle("is-collapsed", todosCollapsed);
+    const toggleBtn = $("agent-todos-toggle");
+    if (toggleBtn) toggleBtn.replaceChildren(wsSvg([todosCollapsed ? "m9 6 6 6-6 6" : "m6 9 6 6 6-6"]));
+    if (shouldHide) return;
     const head = $("agent-todos-head");
     if (head) head.textContent = `Tiến độ kế hoạch · ${done}/${list.length} hoàn tất`;
     const progress = $("agent-todos-progress");
@@ -428,6 +722,22 @@
     }
     $("agent-todo-list").replaceChildren(...list.map((item) => el("li", `agent-todo agent-todo-${item.status}`, item.content)));
   }
+
+  $("agent-todos-toggle")?.addEventListener("click", () => {
+    todosCollapsed = !todosCollapsed;
+    todosRenderedKey = "";
+    const box = $("agent-todos");
+    if (box) box.classList.toggle("is-collapsed", todosCollapsed);
+    const btn = $("agent-todos-toggle");
+    if (btn) btn.replaceChildren(wsSvg([todosCollapsed ? "m9 6 6 6-6 6" : "m6 9 6 6 6-6"]));
+  });
+  $("agent-todos-close")?.addEventListener("click", () => {
+    todosDismissedSig = todosLastSig;
+    todosRenderedKey = "";
+    const box = $("agent-todos");
+    if (box) box.hidden = true;
+    if (session) void syncSession({ clear_todos: true });
+  });
 
   async function trust(path) {
     const sid = session?.id;
@@ -551,11 +861,9 @@
       return;
     }
     host.hidden = false;
-    // Preserve which popover is open across live SSE updates.
-    const openKey = host.querySelector("details[open]")?.dataset.metric || "";
     const logEl = $("agent-log");
-    const turns = logEl ? logEl.querySelectorAll(".agent-user").length : 0;
-    const steps = logEl ? logEl.querySelectorAll(".agent-row").length : 0;
+    const turns = turnCount;
+    const steps = stepCount;
     const modelS = Number(statsData.model_seconds || 0);
     const toolS = Number(statsData.tool_seconds || 0);
     const sid = String(snap.id || session?.id || "");
@@ -582,47 +890,63 @@
       const mult = m[2].toLowerCase() === "m" ? 1_000_000 : m[2].toLowerCase() === "k" ? 1000 : 1;
       return Math.round(Number(m[1]) * mult);
     };
-    const modelMetaWin = (() => {
+    const pidNow = $("agent-provider")?.value || "";
+    const midNow = $("agent-model")?.value?.trim() || "";
+    const metaKey = `${pidNow}_${midNow}`;
+    if (modelMetaWinCache.key !== metaKey) {
+      let parsedWin = 0;
       try {
-        const pid = $("agent-provider")?.value || "";
-        const mid = $("agent-model")?.value?.trim() || "";
-        const meta = JSON.parse(localStorage.getItem(`manga_model_meta_${pid}_${mid}`) || "{}");
-        return parseWin(meta.contextWindow);
-      } catch (_) {
-        return 0;
-      }
-    })();
+        const meta = JSON.parse(localStorage.getItem(`manga_model_meta_${metaKey}`) || "{}");
+        parsedWin = parseWin(meta.contextWindow);
+      } catch (_) {}
+      modelMetaWinCache = { key: metaKey, val: parsedWin };
+    }
+    const modelMetaWin = modelMetaWinCache.val;
     const limit = modelMetaWin || 1_000_000;
     const limitLabel = limit >= 1_000_000 && limit % 1_000_000 === 0
       ? `${limit / 1_000_000}M`
       : formatTokens(limit);
     const lastEst = (() => {
+      const sysTok = Number(snap.stats?.sys_tokens ?? 1400);
+      const toolTok = Number(snap.stats?.tool_tokens ?? 1000);
+      const realPrompt = Number(snap.stats?.last_prompt_tokens || 0);
+      if (realPrompt > 0) {
+        const msgTok = Math.max(0, realPrompt - sysTok - toolTok);
+        return { sysTok, toolTok, msgTok, sum: realPrompt, exact: true };
+      }
       // textContent serializes the whole log; only redo it when new events landed.
       if (metricsCache.seq !== lastSeq || metricsCache.sid !== sid) {
         metricsCache = { seq: lastSeq, sid, textLen: logEl ? (logEl.textContent || "").length : JSON.stringify(snap.events || []).length };
       }
       const textLen = metricsCache.textLen;
-      const msgTok = Math.round(textLen / 3.5);
-      const sysTok = 2200;
-      const toolTok = 4500;
-      return { sysTok, toolTok, msgTok, sum: sysTok + toolTok + msgTok };
+      const msgTok = Number(snap.session_md?.packet_tokens || Math.round(textLen / 3.5));
+      return { sysTok, toolTok, msgTok, sum: sysTok + toolTok + msgTok, exact: false };
     })();
     const ctxPct = Math.min(100, Math.round((100 * lastEst.sum) / Math.max(1, limit)));
 
+    const mdSig = snap.session_md ? [snap.session_md.active_segment, snap.session_md.active_words, snap.session_md.segments, snap.session_md.compact,
+      (snap.session_md.files || []).map((f) => `${f.file}:${f.words}:${f.compacted ? 1 : 0}`).join(",")].join(":") : "";
+    const sig = [turns, steps, total, cachePct, ctxPct, lastEst.sum, tps, Math.round(modelS), Math.round(toolS), compactAt, mdSig].join("|");
+    if (host.dataset.sig === sig && host.childElementCount === 3) return;
+    host.dataset.sig = sig;
+
     const makeMenu = (key, cls, summaryChildren, popChildren) => {
-      const d = el("details", `agent-metric-menu${cls ? ` ${cls}` : ""}`);
-      d.dataset.metric = key;
-      if (openKey === key) d.open = true;
-      const sm = el("summary");
-      summaryChildren.forEach((c) => sm.append(c));
-      const pop = el("div", "agent-metric-pop");
-      popChildren.forEach((c) => pop.append(c));
-      d.addEventListener("toggle", () => {
-        if (d.open) {
-          host.querySelectorAll("details[open]").forEach((o) => { if (o !== d) o.open = false; });
-        }
-      });
-      d.append(sm, pop);
+      let d = host.querySelector(`details.agent-metric-menu[data-metric="${key}"]`);
+      if (!d) {
+        d = el("details", `agent-metric-menu${cls ? ` ${cls}` : ""}`);
+        d.dataset.metric = key;
+        const sm = el("summary");
+        const pop = el("div", "agent-metric-pop");
+        d.addEventListener("toggle", () => {
+          if (d.open) {
+            host.querySelectorAll("details[open]").forEach((o) => { if (o !== d) o.open = false; });
+          }
+        });
+        d.append(sm, pop);
+        host.append(d);
+      }
+      d.querySelector(":scope > summary")?.replaceChildren(...summaryChildren);
+      d.querySelector(":scope > .agent-metric-pop")?.replaceChildren(...popChildren);
       return d;
     };
 
@@ -638,7 +962,7 @@
         (() => { const h = el("div", "agent-metric-head"); h.append(el("span", "", "Session statistics"), el("span", "", `${turns} turns ${steps} steps`)); return h; })(),
         metricRow("LLM time", fmtDur(modelS)),
         metricRow("Tool time", fmtDur(toolS)),
-        metricRow("Tokens / sec (TPS)", tps ? `${tps} tok/s` : "—"),
+        metricRow("Token / giây (TPS)", tps ? `${tps} tok/s` : "—"),
       ],
     );
 
@@ -648,13 +972,13 @@
       "",
       [
         metricSvg(["M4 6c0 1.7 3.6 3 8 3s8-1.3 8-3-3.6-3-8-3-8 1.3-8 3Z", "M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3", "M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6"]),
-        document.createTextNode(`${formatTokens(total)} tok${prompt ? ` · Cache hit ${cachePct}%` : ""}`),
+        document.createTextNode(`${formatTokens(total)} tok${prompt ? ` · Trúng cache ${cachePct}%` : ""}`),
       ],
       [
         (() => { const h = el("div", "agent-metric-head"); h.append(el("span", "", "Token usage"), el("span", "", `${total.toLocaleString("en-US")} tok`)); return h; })(),
-        metricRow("Cache hit", `${cachePct}%`),
-        metricRow("Uncached input", `${uncached.toLocaleString("en-US")} tok`),
-        metricRow("Cached input", `${cached.toLocaleString("en-US")} tok`),
+        metricRow("Trúng cache", `${cachePct}%`),
+        metricRow("Đầu vào chưa cache", `${uncached.toLocaleString("en-US")} tok`),
+        metricRow("Đầu vào đã cache", `${cached.toLocaleString("en-US")} tok`),
         metricRow("Output", `${output.toLocaleString("en-US")} tok`),
       ],
     );
@@ -670,52 +994,87 @@
       "is-right",
       [ctxRingSvg(ctxPct), document.createTextNode(`${ctxPct}%`)],
       [
-        (() => { const h = el("div", "agent-metric-head"); h.append(el("span", "", `${ctxPct}% of context used`), el("span", "", `~${formatTokens(lastEst.sum)} / ${limitLabel}`)); return h; })(),
+        (() => { const h = el("div", "agent-metric-head"); h.append(el("span", "", `Đã dùng ${ctxPct}% ngữ cảnh`), el("span", "", `${lastEst.exact ? "" : "~"}${formatTokens(lastEst.sum)} / ${limitLabel}`)); return h; })(),
         stack,
-        metricRow("System prompt", `~${formatTokens(lastEst.sysTok)}`, "is-sys"),
-        metricRow("Tool definitions", `~${formatTokens(lastEst.toolTok)}`, "is-tools"),
-        metricRow("Messages", `~${formatTokens(lastEst.msgTok)}`, "is-msg"),
-        metricRow("Auto-compact at", compactAt > 0 ? formatTokens(compactAt) : "Off"),
+        metricRow("Prompt hệ thống", `~${formatTokens(lastEst.sysTok)}`, "is-sys"),
+        metricRow("Định nghĩa tool", `~${formatTokens(lastEst.toolTok)}`, "is-tools"),
+        metricRow(snap.session_md ? "Messages (lazy MD packet)" : "Messages", `~${formatTokens(lastEst.msgTok)}`, "is-msg"),
+        metricRow("Tự tóm gọn tại", compactAt > 0 ? formatTokens(compactAt) : "Tắt"),
+        ...(snap.session_md ? [
+          metricRow("Session MD", `${snap.session_md.segments || 0} ${(snap.session_md.segments || 0) === 1 ? "file" : "files"}`),
+          metricRow(
+            String(snap.session_md.active_segment || "segment-0001.md"),
+            `${Number(snap.session_md.active_words || 0).toLocaleString("en-US")} / ${Number(snap.session_md.word_limit || 524000).toLocaleString("en-US")} w`,
+          ),
+        ] : []),
       ],
     );
-
-    const sig = [turns, steps, total, cachePct, ctxPct, tps, Math.round(modelS), Math.round(toolS), compactAt, openKey].join("|");
-    if (host.dataset.sig === sig) return;
-    host.dataset.sig = sig;
-    host.replaceChildren(mStats, mTok, mCtx);
+    // Update existing <details> nodes in-place so open popovers never flicker or close on poll.
+    void mStats;
+    void mTok;
+    void mCtx;
   }
 
 
-  // Silky streaming without lag: a 350ms poll chunk is revealed in 3 light
-  // steps (~70ms apart) instead of one jump or a 60fps typewriter, so text
-  // flows but layout runs at most ~14x/s on the single live node.
+  // 60fps monitor-synced rAF streaming: tracks shown length in JS (zero
+  // node.textContent reads) and smoothly catches up to SSE chunks with
+  // frame-delta easing so text flows effortlessly on 60–240Hz displays.
   const revealState = new WeakMap();
-  function smoothReveal(node, target) {
-    const shown = node.textContent;
-    if (shown === target) return;
-    if (!target.startsWith(shown) || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      const st = revealState.get(node);
-      if (st) { clearInterval(st.timer); revealState.delete(node); }
+  function smoothReveal(node, target, onGrow) {
+    let st = revealState.get(node);
+    const shownLen = st ? st.shown : node.textContent.length;
+    if (st && st.target === target && st.shown === target.length) return;
+    if (
+      (st ? !target.startsWith(st.target.slice(0, st.shown)) : !target.startsWith(node.textContent))
+      || window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    ) {
+      if (st?.raf) cancelAnimationFrame(st.raf);
       node.textContent = target;
+      revealState.set(node, { target, shown: target.length, raf: 0, lastTs: 0, onGrow });
       return;
     }
-    let st = revealState.get(node);
-    if (!st) { st = { target, timer: 0 }; revealState.set(node, st); }
-    st.target = target;
-    if (st.timer) return;
-    st.timer = setInterval(() => {
-      const cur = node.textContent;
-      const backlog = st.target.length - cur.length;
-      if (backlog <= 0 || !node.isConnected) {
-        clearInterval(st.timer); st.timer = 0;
-        if (backlog > 0 && node.isConnected) node.textContent = st.target;
+    if (!st) {
+      st = { target, shown: shownLen, raf: 0, lastTs: 0, onGrow };
+      revealState.set(node, st);
+    } else {
+      st.target = target;
+      st.onGrow = onGrow;
+    }
+    if (st.raf) return;
+    const tick = (now) => {
+      if (!node.isConnected) {
+        st.raf = 0;
         return;
       }
-      const step = Math.max(4, Math.ceil(backlog / 3));
-      const chunk = st.target.slice(cur.length, cur.length + step);
-      if (node.firstChild) node.firstChild.appendData(chunk);
-      else node.textContent = chunk;
-    }, 70);
+      const backlog = st.target.length - st.shown;
+      if (backlog <= 0) {
+        st.raf = 0;
+        st.lastTs = 0;
+        return;
+      }
+      const dt = st.lastTs ? Math.min(50, Math.max(4, now - st.lastTs)) : 16;
+      st.lastTs = now;
+      const step = backlog <= 3 ? backlog : Math.max(2, Math.ceil(backlog * Math.min(1, dt / 85)));
+      const chunk = st.target.slice(st.shown, st.shown + step);
+      st.shown += chunk.length;
+      if (node.firstChild && node.firstChild.nodeType === 3) {
+        node.firstChild.appendData(chunk);
+      } else {
+        node.textContent = st.target.slice(0, st.shown);
+      }
+      const box = node.parentElement;
+      if (box && box.dataset.autoScroll === "1" && box.scrollHeight > box.clientHeight) {
+        box.scrollTop = box.scrollHeight;
+      }
+      if (st.onGrow) st.onGrow();
+      if (st.shown < st.target.length) {
+        st.raf = requestAnimationFrame(tick);
+      } else {
+        st.raf = 0;
+        st.lastTs = 0;
+      }
+    };
+    st.raf = requestAnimationFrame(tick);
   }
 
   function showStatus(snap) {
@@ -738,33 +1097,68 @@
     const usage = snap.usage || {};
     const state = { running: stopRequested ? "Đang dừng…" : "Đang chạy", waiting: "Chờ duyệt" }[snap.status];
     const statsData = snap.stats || {};
-    const bar = el("div", "agent-telemetry");
-
-    const statePill = el("span", `agent-badge ${busy ? "agent-badge-active" : "agent-badge-idle"}`);
-    statePill.append(el("span", "agent-dot"), el("span", "", state || "Sẵn sàng"));
-    bar.append(statePill);
-
-    const titlePill = el("span", "agent-badge agent-badge-title", snap.title || "Phiên mới");
-    bar.append(titlePill);
-
-    if (statsData.cost != null) {
-      bar.append(el("span", "agent-badge agent-badge-mono", `$${statsData.cost}`));
+    const statusSig = [state || "", snap.title || "", statsData.cost ?? "", snap.goal || "", snap.text_tools ? 1 : 0,
+      snap.persistent_mode ? `p:${snap.persistent?.status || ""}:${snap.persistent?.round || 0}` : "",
+      Array.isArray(snap.test_allowed) ? `ta:${snap.test_allowed.join(",")}` : "",
+      Array.isArray(snap.test_blocked) && snap.test_blocked.length ? `t:${snap.test_blocked.join(",")}` : ""].join("|");
+    const statusHost = $("agent-status");
+    if (statusHost && statusHost.dataset.sig !== statusSig) {
+      statusHost.dataset.sig = statusSig;
+      const bar = el("div", "agent-telemetry");
+      const statePill = el("span", `agent-badge ${busy ? "agent-badge-active" : "agent-badge-idle"}`);
+      statePill.append(el("span", "agent-dot"), el("span", "", state || "Sẵn sàng"));
+      bar.append(statePill);
+      bar.append(el("span", "agent-badge agent-badge-title", snap.title || "Phiên mới"));
+      if (statsData.cost != null) {
+        bar.append(el("span", "agent-badge agent-badge-mono", `$${statsData.cost}`));
+      }
+      if (snap.goal) bar.append(el("span", "agent-badge agent-badge-mode", `Mục tiêu: ${snap.goal}`));
+      if (snap.persistent_mode) {
+        const p = snap.persistent || {};
+        const label = p.status === "verifying" ? `Persistent: kiểm tra ${p.round || 0}/${p.max_rounds || 3}`
+          : p.status === "pass" ? "Persistent: đạt" : p.status === "blocked" ? "Persistent: blocker"
+          : p.status === "limit" ? "Persistent: chạm giới hạn" : p.status === "no_progress" ? "Persistent: không tiến triển"
+          : p.status === "cancelled" ? "Persistent: đã dừng" : "Persistent: bật";
+        bar.append(el("span", "agent-badge agent-badge-mode", label));
+      }
+      if (Array.isArray(snap.test_allowed)) {
+        const lbl = snap.test_allowed.length ? `Test: [${snap.test_allowed.join(", ")}]` : "Test: [chặn hết]";
+        bar.append(el("span", "agent-badge agent-badge-mode", lbl));
+      }
+      if (Array.isArray(snap.test_blocked) && snap.test_blocked.length) {
+        bar.append(el("span", "agent-badge agent-badge-mode", `Test: -${snap.test_blocked.join(", -")}`));
+      }
+      if (snap.text_tools) bar.append(el("span", "agent-badge", "Công cụ văn bản"));
+      statusHost.replaceChildren(bar);
     }
-    if (snap.goal) bar.append(el("span", "agent-badge agent-badge-mode", `Mục tiêu: ${snap.goal}`));
-    if (snap.text_tools) bar.append(el("span", "agent-badge", "Công cụ văn bản"));
-
-    const statusSig = [state || "", snap.title || "", statsData.cost ?? "", snap.goal || "", snap.text_tools ? 1 : 0].join("|");
-    if ($("agent-status").dataset.sig !== statusSig) {
-      $("agent-status").dataset.sig = statusSig;
-      $("agent-status").replaceChildren(bar);
+    const ctxEl = $("app-context");
+    if (ctxEl && document.body.dataset.landingMode === "agent") {
+      const wsRaw = String(snap.workspace || $("agent-workspace")?.value || "").replace(/[\\/]+$/, "");
+      const wsName = wsRaw.split(/[\\/]/).pop() || "Chaos";
+      if (ctxEl.textContent !== wsName) ctxEl.textContent = wsName;
     }
     renderMetricsBar(snap, usage, statsData);
-    // A /effort typed in the chat moves the picker too.
+    // Sync /effort and /model changes without rebuilding the model picker on every SSE frame.
+    let picksDirty = false;
+    if (typeof snap.model === "string" && snap.model && $("agent-model").value !== snap.model) {
+      if (![...$("agent-model").options].some((o) => o.value === snap.model)) {
+        $("agent-model").append(new Option(snap.model, snap.model));
+      }
+      $("agent-model").value = snap.model;
+      picksDirty = true;
+    }
     if (typeof snap.effort === "string" && $("agent-effort").value !== snap.effort) {
       $("agent-effort").value = snap.effort;
-      showPicks();
+      picksDirty = true;
+    }
+    if (picksDirty) showPicks();
+    if (typeof snap.access_mode === "string" && snap.access_mode && accessMode !== snap.access_mode) {
+      setAccessModeUi(snap.access_mode);
     }
     const log = $("agent-log");
+    if (snap.status !== "waiting") {
+      log.querySelectorAll(".agent-approval").forEach((node) => node.remove());
+    }
     const live = snap.live;
 
     // Reuse live nodes in place across polls to avoid flicker and layout thrash.
@@ -774,39 +1168,58 @@
         liveThink = el("details", "agent-think agent-live-think");
         liveThink.open = true;
         const body = el("div", "agent-think-body");
+        body.dataset.autoScroll = "1";
+        body.addEventListener("wheel", (ev) => {
+          if (ev.deltaY < 0) {
+            body.dataset.autoScroll = "0";
+          } else if (ev.deltaY > 0 && (body.scrollHeight - body.scrollTop - body.clientHeight) <= 24) {
+            body.dataset.autoScroll = "1";
+          }
+        }, { passive: true });
+        body.addEventListener("scroll", () => {
+          const dist = body.scrollHeight - body.scrollTop - body.clientHeight;
+          if (dist <= 20) body.dataset.autoScroll = "1";
+        }, { passive: true });
         body.append(el("p", "agent-live-think-text", ""));
         liveThink.append(el("summary", "", "Suy luận…"), body);
         log.append(liveThink);
       }
+      const bodyEl = liveThink.querySelector(".agent-think-body");
       const txtEl = liveThink.querySelector(".agent-live-think-text");
+      const stick = bodyEl && bodyEl.dataset.autoScroll === "1";
       if (txtEl) smoothReveal(txtEl, live.reasoning);
+      if (bodyEl && stick) bodyEl.scrollTop = bodyEl.scrollHeight;
     } else if (liveThink) {
       liveThink.remove();
     }
 
     let liveEl = log.querySelector(".agent-live");
-    const liveText = live && (live.text || live.tools?.length)
-      ? (live.text || "") + (live.tools?.length ? `\nĐang gọi: ${live.tools.join(", ")}` : "")
-      : "";
+    const liveText = live && live.text ? live.text : "";
     if (liveText) {
       if (!liveEl) {
-        liveEl = el("pre", "agent-live", "");
+        liveEl = el("div", "agent-live", "");
+        liveEl.dataset.noI18n = "1";
         log.append(liveEl);
       }
-      smoothReveal(liveEl, liveText);
+      smoothReveal(liveEl, liveText, () => {
+        if (nearBottom()) follow(true);
+      });
     } else if (liveEl) {
       liveEl.remove();
     }
 
     let working = log.querySelector(".agent-working");
-    if (state) {
+    const workingText = live && live.tools?.length
+      ? `Đang gọi ${live.tools.join(", ")}`
+      : state;
+    if (workingText) {
       if (!working) {
         working = el("p", "agent-working");
         working.append(el("span", "agent-dot"), el("span", "agent-working-label", ""));
         log.append(working);
       }
       const labelEl = working.querySelector(".agent-working-label");
-      const nextLabel = `${state}…`;
+      const nextLabel = `${workingText}…`;
       if (labelEl && labelEl.textContent !== nextLabel) labelEl.textContent = nextLabel;
       // Keep working indicator as last node without recreating it if already last.
       if (log.lastElementChild !== working) log.append(working);
@@ -817,7 +1230,6 @@
     showTodos(snap.todos);
     showInfo(snap);
     showKeyPrompt(snap.key_prompt);
-    showPicks();
   }
 
   // The composer's menu names what is picked inside it.
@@ -913,9 +1325,19 @@
     const providerLabel = providerSelect.selectedOptions[0]?.textContent || "Chưa chọn";
     const currentModel = modelSelect.value.trim();
     const currentEffort = effortSelect.value;
+    const detailsMap = window.aiModelCache?.getModelDetails?.(currentProvider) || {};
     const models = [...modelSelect.options]
       .filter((o) => o.value.trim())
-      .map((o) => ({ value: o.value, ...splitModelId(o.value) }));
+      .map((o) => {
+        const split = splitModelId(o.value);
+        const det = detailsMap[o.value];
+        const apiName = det && typeof det.name === "string" && det.name.trim() ? det.name.trim() : "";
+        return {
+          value: o.value,
+          name: apiName && apiName !== o.value ? apiName : split.name,
+          org: apiName && apiName !== o.value ? o.value : (split.org || det?.owned_by || ""),
+        };
+      });
 
     let featured = models;
     let extra = [];
@@ -970,7 +1392,9 @@
           const itemsBox = el("div", "agent-subpop-list");
           const renderItems = (query = "") => {
             const q = query.trim().toLowerCase();
-            const filtered = q ? extra.filter((m) => m.value.toLowerCase().includes(q)) : extra;
+            const filtered = q
+              ? extra.filter((m) => m.value.toLowerCase().includes(q) || (m.name || "").toLowerCase().includes(q))
+              : extra;
             itemsBox.replaceChildren(...(filtered.length
               ? filtered.map((m) => buildMenuOption({
                   title: m.name,
@@ -1018,6 +1442,88 @@
     sheet.replaceChildren(...nodes);
   }
 
+  const ACCESS_MODES = [
+    {
+      id: "read_only",
+      label: "Chỉ đọc",
+      title: "Chỉ đọc (chặn sửa file, chạy lệnh và create)",
+      paths: ["M12 3 5 6v6c0 4.5 3 7.8 7 9 4-1.2 7-4.5 7-9V6l-7-3Z", "m9.5 12 2 2 3.5-4"],
+    },
+    {
+      id: "workspace_write",
+      label: "Ghi trong workspace",
+      title: "Đọc/ghi trong workspace hiện tại",
+      paths: ["M12 3 5 6v6c0 4.5 3 7.8 7 9 4-1.2 7-4.5 7-9V6l-7-3Z", "M9.5 14.5 14.5 9.5", "M13 9.5h1.5V11"],
+    },
+    {
+      id: "full_access",
+      label: "Toàn quyền",
+      title: "Toàn quyền (đọc/ghi cả ngoài workspace)",
+      paths: ["M12 3 5 6v6c0 4.5 3 7.8 7 9 4-1.2 7-4.5 7-9V6l-7-3Z", "M12 8.5v4.5", "M12 16h.01"],
+    },
+  ];
+  let accessMode = "workspace_write";
+
+  function makeShieldSvg(paths, cls) {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("aria-hidden", "true");
+    if (cls) svg.setAttribute("class", cls);
+    paths.forEach((d) => {
+      const p = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      p.setAttribute("d", d);
+      svg.append(p);
+    });
+    return svg;
+  }
+
+  function makeCheckSvg() {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("aria-hidden", "true");
+    svg.setAttribute("class", "agent-opt-check");
+    const p = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    p.setAttribute("d", "m5 12.5 4.5 4.5L19 7.5");
+    svg.append(p);
+    return svg;
+  }
+
+  function setAccessModeUi(mode) {
+    const picked = ACCESS_MODES.find((m) => m.id === mode) || ACCESS_MODES[1];
+    accessMode = picked.id;
+    const labelEl = $("agent-access-label");
+    if (labelEl) labelEl.textContent = picked.label;
+    const iconEl = $("agent-access-icon");
+    if (iconEl) {
+      const fresh = makeShieldSvg(picked.paths, "agent-access-icon");
+      fresh.id = "agent-access-icon";
+      iconEl.replaceWith(fresh);
+    }
+    const summary = $("agent-access-menu")?.querySelector("summary");
+    if (summary) summary.title = picked.title;
+    const pop = $("agent-access-pop");
+    if (pop) {
+      pop.replaceChildren(...ACCESS_MODES.map((m) => {
+        const btn = el("button", "agent-access-opt");
+        btn.type = "button";
+        btn.setAttribute("role", "menuitemradio");
+        btn.setAttribute("aria-checked", String(m.id === accessMode));
+        btn.title = m.title;
+        btn.append(makeShieldSvg(m.paths, "agent-access-icon"), el("span", "agent-access-opt-label", m.label));
+        if (m.id === accessMode) btn.append(makeCheckSvg());
+        btn.addEventListener("click", () => {
+          const menu = $("agent-access-menu");
+          if (menu) menu.open = false;
+          if (m.id === accessMode) return;
+          setAccessModeUi(m.id);
+          store("set", "manga_agent_access_mode", m.id);
+          if (session) void syncSession({ access_mode: m.id });
+        });
+        return btn;
+      }));
+    }
+  }
+
   function showPicks() {
     const provider = $("agent-provider").selectedOptions[0]?.textContent || "";
     const model = $("agent-model").value.trim();
@@ -1052,12 +1558,15 @@
 
   // A key that hit a limit with no wait named: ask in the middle of the screen whether to move on to the next stored key.
   let keyDialog = null;
+  let keyAnsweredShown = "";
   function showKeyPrompt(prompt) {
     if (!prompt) {
+      keyAnsweredShown = "";
       if (keyDialog?.open) keyDialog.close();
       return;
     }
     const shown = `${prompt.index}>${prompt.next}`;
+    if (shown === keyAnsweredShown) return;
     if (keyDialog?.open && keyDialog.dataset.shown === shown) return;
     if (!keyDialog) {
       keyDialog = el("dialog", "agent-key-dialog");
@@ -1074,9 +1583,13 @@
       }
       keyDialog.querySelectorAll("button").forEach((b) => { b.disabled = true; });
       post(`/api/agent/sessions/${sid}/key`, { decision })
-        .then(() => { keyDialog.close(); })
+        .then(() => {
+          keyAnsweredShown = shown;
+          keyDialog.close();
+        })
         .catch((error) => {
-          if (epoch !== sessionEpoch || !session || session.id !== sid) {
+          if (epoch !== sessionEpoch || !session || session.id !== sid || /409|not waiting/i.test(String(error?.message || ""))) {
+            keyAnsweredShown = shown;
             keyDialog.close();
             return;
           }
@@ -1102,26 +1615,83 @@
     next.focus();
   }
 
+  function stopStream() {
+    if (streamController) {
+      try { streamController.abort(); } catch (_) {}
+      streamController = null;
+    }
+  }
+
+  function applySnap(snap) {
+    const stick = nearBottom();
+    snap.events.forEach((event) => { render(event); lastSeq = Math.max(lastSeq, event.seq); });
+    showStatus(snap);
+    follow(stick && (snap.events.length > 0 || Boolean(snap.live)));
+  }
+
+  async function startStream(sid, generation) {
+    stopStream();
+    const ctrl = new AbortController();
+    streamController = ctrl;
+    try {
+      const res = await fetch(
+        `/api/agent/sessions/${encodeURIComponent(sid)}/stream?after=${lastSeq}&rev=${encodeURIComponent(infoRev)}`,
+        { headers: { "X-Manga-Agent": "1" }, signal: ctrl.signal },
+      );
+      if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
+      const reader = res.body.getReader();
+      const dec = new TextDecoder();
+      let buf = "";
+      let lastStatus = "running";
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        if (!session || session.id !== sid || generation !== pollGeneration) return;
+        buf += dec.decode(value, { stream: true });
+        let idx;
+        while ((idx = buf.indexOf("\n\n")) !== -1) {
+          const frame = buf.slice(0, idx);
+          buf = buf.slice(idx + 2);
+          const dataLines = frame.split("\n").filter((l) => l.startsWith("data:")).map((l) => l.slice(5).trim());
+          if (!dataLines.length) continue;
+          try {
+            const snap = JSON.parse(dataLines.join("\n"));
+            lastStatus = snap.status || lastStatus;
+            applySnap(snap);
+          } catch (_) {}
+        }
+      }
+      if (!session || session.id !== sid || generation !== pollGeneration) return;
+      if (lastStatus === "idle") loadSessions();
+      else pollTimer = setTimeout(() => poll(generation), POLL_MS);
+    } catch (err) {
+      if (ctrl.signal.aborted || !session || session.id !== sid || generation !== pollGeneration) return;
+      pollTimer = setTimeout(() => poll(generation), POLL_MS);
+    } finally {
+      if (streamController === ctrl) streamController = null;
+    }
+  }
+
   async function poll(generation) {
     clearTimeout(pollTimer);
+    stopStream();
     if (!session || session.saved_only) return;
     // Only the latest poll loop may apply responses; a fresh poll() (send,
     // approval, session open) supersedes any loop still awaiting a reply.
     if (generation === undefined) generation = ++pollGeneration;
     try {
-      const stick = nearBottom();
       const sid = session.id;
       const snap = await call(`/api/agent/sessions/${session.id}?after=${lastSeq}&rev=${encodeURIComponent(infoRev)}`);
       if (!session || session.id !== sid || generation !== pollGeneration) return;
-      snap.events.forEach((event) => { render(event); lastSeq = Math.max(lastSeq, event.seq); });
-      showStatus(snap);
-      follow(stick && (snap.events.length > 0 || Boolean(snap.live)));
-      if (snap.status !== "idle") pollTimer = setTimeout(() => poll(generation), snap.live ? POLL_MS / 2 : POLL_MS);
+      applySnap(snap);
+      if (snap.status !== "idle") void startStream(sid, generation);
       else loadSessions();
     } catch (error) {
       if (generation !== pollGeneration) return;
       $("agent-status").textContent = error.message;
-      pollTimer = setTimeout(() => poll(generation), POLL_MS * 4);
+      if (!/404|Không tìm thấy phiên/i.test(String(error?.message || ""))) {
+        pollTimer = setTimeout(() => poll(generation), POLL_MS * 4);
+      }
     }
   }
 
@@ -1257,7 +1827,9 @@
       items.forEach(([val, label]) => {
         const b = el("button", `agent-ws-pop-opt${cur === val ? " is-active" : ""}`);
         b.type = "button";
-        b.append(el("span", "", label), el("span", "agent-ws-pop-chk", cur === val ? "✓" : ""));
+        const chk = el("span", "agent-ws-pop-chk");
+        if (cur === val) chk.append(wsSvg(["M5 13l4 4L19 7"]));
+        b.append(el("span", "", label), chk);
         b.addEventListener("click", (e) => {
           e.stopPropagation();
           onPick(val);
@@ -1292,7 +1864,7 @@
     card.replaceChildren(
       el("div", "agent-ws-hc-title", row.title || "(chưa có tin nhắn)"),
       el("div", "agent-ws-hc-path", row.workspace || ""),
-      el("div", "agent-ws-hc-age", ageText ? (ageText === "now" ? "Just now" : `${ageText} ago`) : ""),
+      el("div", "agent-ws-hc-age", ageText ? (ageText === "now" ? "Vừa xong" : `${ageText} trước`) : ""),
       statusRow,
     );
     const rect = anchor.getBoundingClientRect();
@@ -1322,10 +1894,12 @@
     item.addEventListener("mouseenter", () => showWsHoverCard(item, row));
     item.addEventListener("mouseleave", hideWsHoverCard);
 
-    const age = el("span", "agent-ws-age", isPinned ? "📌" : relAge(row.updated_at));
+    const age = el("span", "agent-ws-age", isPinned ? "" : relAge(row.updated_at));
+    if (isPinned) age.append(wsSvg(["M12 17v5", "M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"]));
     const hoverActs = el("div", "agent-ws-row-acts");
     const delBtn = button("", "agent-ws-row-btn is-danger", async (e) => {
       e.stopPropagation();
+      if (!window.confirm(window.t ? window.t("Xóa phiên này? Toàn bộ lịch sử sẽ mất.") : "Xóa phiên này? Toàn bộ lịch sử sẽ mất.")) return;
       await call(`/api/agent/sessions/${row.id}`, { method: "DELETE" }).catch(() => {});
       wsState.pinned = wsState.pinned.filter((x) => x !== row.id);
       wsState.archived = wsState.archived.filter((x) => x !== row.id);
@@ -1340,25 +1914,27 @@
       $("agent-ws-toast")?.remove();
       const toast = el("div", "agent-ws-toast");
       toast.id = "agent-ws-toast";
-      toast.append(el("span", "agent-ws-toast-ico", "✓"));
+      const toastIco = el("span", "agent-ws-toast-ico");
+      toastIco.append(wsSvg(["M5 13l4 4L19 7"]));
+      toast.append(toastIco);
       if (isNowArchived) {
-        toast.append(el("span", "", "Session archived. You can "));
-        const undoBtn = button("undo", "agent-ws-toast-link", () => {
+        toast.append(el("span", "", "Đã lưu trữ phiên. Bạn có thể "));
+        const undoBtn = button("hoàn tác", "agent-ws-toast-link", () => {
           wsState.archived = wsState.archived.filter((x) => x !== sessionId);
           saveWsState();
           renderSessions();
           toast.remove();
         });
-        const filterBtn = button("filter archived sessions", "agent-ws-toast-link", () => {
+        const filterBtn = button("lọc phiên đã lưu trữ", "agent-ws-toast-link", () => {
           wsState.filter = "archived";
           saveWsState();
           renderViewOptionsPop();
           renderSessions();
           toast.remove();
         });
-        toast.append(undoBtn, el("span", "", " or "), filterBtn);
+        toast.append(undoBtn, el("span", "", " hoặc "), filterBtn);
       } else {
-        toast.append(el("span", "", "Session restored."));
+        toast.append(el("span", "", "Đã khôi phục phiên."));
       }
       document.body.append(toast);
       setTimeout(() => toast.remove(), 5500);
@@ -1366,6 +1942,7 @@
 
     const archBtn = button("", "agent-ws-row-btn", (e) => {
       e.stopPropagation();
+      hideWsHoverCard();
       const archiving = !isArchived;
       wsState.archived = archiving
         ? [...new Set([...wsState.archived, row.id])]
@@ -1409,7 +1986,7 @@
           saveWsState();
           renderSessions();
         }),
-        mkItem("Copy Session ID", () => {
+        mkItem("Sao chép ID phiên", () => {
           navigator.clipboard?.writeText(row.id).catch(() => {});
           window.showToast?.(`Copied ID: ${row.id}`, "success");
         }),
@@ -1423,6 +2000,7 @@
           showArchiveToast(row.id, archiving);
         }),
         mkItem("Delete session", async () => {
+          if (!window.confirm(window.t ? window.t("Xóa phiên này? Toàn bộ lịch sử sẽ mất.") : "Xóa phiên này? Toàn bộ lịch sử sẽ mất.")) return;
           await call(`/api/agent/sessions/${row.id}`, { method: "DELETE" }).catch(() => {});
           wsState.pinned = wsState.pinned.filter((x) => x !== row.id);
           wsState.archived = wsState.archived.filter((x) => x !== row.id);
@@ -1555,7 +2133,7 @@
         }
       });
     }
-    const emptyMsg = query ? "No matching sessions." : "No sessions yet.";
+    const emptyMsg = query ? "Không có phiên khớp." : "Chưa có phiên nào.";
     list.replaceChildren(...(out.length ? out : [el("li", "agent-muted", emptyMsg)]));
   }
 
@@ -1590,6 +2168,7 @@
       }
       $("agent-model").value = snap.model;
       $("agent-effort").value = snap.effort || "";
+      setAccessModeUi(snap.access_mode || "workspace_write");
       showPicks();
       const frag = document.createDocumentFragment();
       snap.events.forEach((event) => { if (event.type !== "approval") render(event, frag); lastSeq = Math.max(lastSeq, event.seq); });
@@ -1604,7 +2183,8 @@
       showStatus(snap);
       showHub(false);
       document.querySelectorAll(".agent-menu[open]").forEach((menu) => { menu.open = false; });
-      follow(true);
+      store("set", "manga_agent_last_session", snap.id);
+      jumpToBottom();
       renderSessions();
       if (!allSessions.some((row) => row.id === snap.id)) loadSessions();
       if (!snap.saved_only && snap.status !== "idle") poll();
@@ -1643,7 +2223,6 @@
     const kana = [..."カオス"].map((ch, i) => { const t = svg("text", { x: 572, y: 60 + i * 26, class: "chaos-kana" }); t.textContent = ch; return t; });
     return svg("svg", { class: "chaos-mark", viewBox: "0 0 600 260", role: "img", "aria-label": "Chaos" }, [
       svg("defs", {}, [
-        svg("filter", { id: "chaos-glow", x: "-50%", y: "-50%", width: "200%", height: "200%" }, [svg("feGaussianBlur", { stdDeviation: 5 })]),
         svg("path", { id: "chaos-ring", d: "M300 130m-138 0a138 138 0 1 1 276 0a138 138 0 1 1 -276 0" }),
         svg("g", { id: "chaos-glyphs" }, GLYPHS.map((d) => svg("path", { d }))),
       ]),
@@ -1655,7 +2234,7 @@
         svg("use", { href: "#chaos-glyphs", class: "chaos-shade", x: 3, y: 4 }),
         svg("use", { href: "#chaos-glyphs", class: "chaos-letters" }),
         svg("g", { class: "chaos-eye" }, [
-          svg("path", { d: EYE, class: "chaos-eye-glow", stroke: "#ff2a36", filter: "url(#chaos-glow)" }),
+          svg("path", { d: EYE, class: "chaos-eye-glow", stroke: "#ff2a36" }),
           svg("path", { d: EYE, class: "chaos-eye-lid", stroke: "#d0121b" }),
           svg("path", { d: "M408 88L418 120L408 152L398 120Z", class: "chaos-pupil", fill: "#d0121b" }),
         ]),
@@ -1713,7 +2292,8 @@
       iconWrap.append(svg("svg", { viewBox: "0 0 24 24", "aria-hidden": "true" }, item.icon.map((d) => svg("path", { d }))));
       const copy = el("span", "agent-starter-copy");
       const headRow = el("span", "agent-starter-head");
-      headRow.append(el("span", "agent-starter-title", item.title), el("span", "agent-starter-tag", item.tag));
+      headRow.append(el("span", "agent-starter-title", item.title));
+      if (item.tag) headRow.append(el("span", "agent-starter-tag", item.tag));
       copy.append(headRow, el("span", "agent-starter-desc", item.desc));
       card.append(iconWrap, copy);
       starters.append(card);
@@ -1722,16 +2302,30 @@
     return box;
   }
 
+  let createSessionPromise = null;
   function resetLog() {
     sessionEpoch += 1;
     hydratePromise = null;
+    createSessionPromise = null;
     clearTimeout(pollTimer);
+    stopStream();
     pollGeneration++;
     session = null;
     lastSeq = 0;
     infoRev = "";
+    agentRunning = false;
+    pendingQueue = [];
+    queueFlushing = false;
+    renderQueueTray();
+    todosDismissedSig = "";
+    todosLastSig = "";
+    todosRenderedKey = "";
+    turnCount = 0;
+    stepCount = 0;
+    keyAnsweredShown = "";
     if (keyDialog?.open) keyDialog.close();
     clearStepGroup();
+    turnChanges.clear();
     $("agent-log").replaceChildren(emptyState());
     $("agent-tools-info")?.replaceChildren();
     $("agent-stop").hidden = true;
@@ -1739,6 +2333,15 @@
     stopRequested = false;
     $("agent-send").hidden = false;
     $("agent-status").textContent = "";
+    const mBar = $("agent-metrics-bar");
+    if (mBar) {
+      mBar.hidden = true;
+      mBar.dataset.sig = "";
+      mBar.replaceChildren();
+    }
+    tpsTrack = { sid: "", output: 0, modelS: 0, tps: 0 };
+    metricsCache = { seq: -1, sid: "", textLen: 0 };
+    updateScrollBtn();
     showTodos([]);
   }
 
@@ -1764,24 +2367,37 @@
 
   async function ensureSession() {
     if (session) return hydrateSession();
+    if (createSessionPromise) return createSessionPromise;
     const epoch = sessionEpoch;
     const body = {
       provider: $("agent-provider").value, model: $("agent-model").value.trim(), effort: $("agent-effort").value,
-      workspace: $("agent-workspace").value.trim(),
+      workspace: $("agent-workspace").value.trim(), access_mode: accessMode,
     };
-    const created = await post("/api/agent/sessions", body);
-    if (epoch !== sessionEpoch || session) return session || null;
-    session = created;
-    store("set", "manga_agent_provider", body.provider);
-    store("set", `manga_agent_model_${body.provider}`, body.model);
-    store("set", "manga_agent_workspace", body.workspace);
-    return session;
+    createSessionPromise = (async () => {
+      const created = await post("/api/agent/sessions", body);
+      if (epoch !== sessionEpoch || session) return session || null;
+      session = created;
+      store("set", "manga_agent_provider", body.provider);
+      store("set", `manga_agent_model_${body.provider}`, body.model);
+      store("set", "manga_agent_workspace", body.workspace);
+      return session;
+    })();
+    try {
+      return await createSessionPromise;
+    } finally {
+      if (epoch === sessionEpoch) createSessionPromise = null;
+    }
   }
 
   function autosize() {
-    const input = $("agent-input");
-    input.style.height = "auto";
-    input.style.height = `${Math.min(240, input.scrollHeight)}px`;
+    if (autosizeRaf) return;
+    autosizeRaf = requestAnimationFrame(() => {
+      autosizeRaf = 0;
+      const input = $("agent-input");
+      if (!input) return;
+      input.style.height = "auto";
+      input.style.height = `${Math.min(240, input.scrollHeight)}px`;
+    });
   }
 
   UI.onDraftSkill = autosize;
@@ -1804,6 +2420,16 @@
     const input = $("agent-input");
     const text = input.value.trim();
     if (!text) return;
+    if (text === "/help") {
+      input.value = "";
+      $("agent-log").querySelector(".agent-empty")?.remove();
+      $("agent-log").append(renderCommandCard(text,
+        commands.map((c) => `/${c.name}: ${c.description || ""}`).join("\n")));
+      autosize();
+      showHints();
+      follow(true);
+      return;
+    }
     if (text === "/clear" || text === "/new") {
       input.value = "";
       pendingQueue = [];
@@ -1812,7 +2438,7 @@
       showHints();
       return;
     }
-    if (!$("agent-provider").value || !$("agent-model").value.trim()) {
+    if (!text.startsWith("/") && (!$("agent-provider").value || !$("agent-model").value.trim())) {
       window.showToast?.("Vui lòng chọn nhà cung cấp và mô hình.", "error");
       $("agent-model-menu").open = true;
       $("agent-model-sheet")?.querySelector("button")?.focus();
@@ -1892,6 +2518,10 @@
         if (launchFolder) store("set", "manga_agent_workspace", launchFolder);
         showFolder();
         await loadProviders(settingsData);
+        const lastSid = !launchFolder ? store("get", "manga_agent_last_session") : "";
+        if (lastSid && allSessions.some((row) => row.id === lastSid)) {
+          await resume(lastSid);
+        }
       }
     } catch (error) {
       loaded = false;
@@ -1908,13 +2538,16 @@
     $("agent-composer").addEventListener("submit", send);
     $("agent-input").addEventListener("keydown", (event) => {
       // Enter sends, Shift+Enter breaks the line, as in chat apps.
-      if (event.key === "Enter" && !event.shiftKey && !event.isComposing) send(event);
+      if (event.key === "Enter" && !event.shiftKey && !event.isComposing && !$("agent-send").disabled) send(event);
     });
     $("agent-input").addEventListener("input", () => { autosize(); showHints(); });
     const requestStop = async () => {
       const stopBtn = $("agent-stop");
       stopRequested = true;
       stopBtn.disabled = true;
+      pendingQueue = [];
+      renderQueueTray();
+      $("agent-log")?.querySelectorAll(".agent-approval").forEach((node) => node.remove());
       const activeBadge = document.querySelector("#agent-status .agent-badge-active span:last-child");
       if (activeBadge) activeBadge.textContent = "Đang dừng…";
       if (!session?.id) return;
@@ -1959,10 +2592,16 @@
       if (!narrow() || $("agent-view").classList.contains("agent-side-closed")) return;
       if (!event.target.closest("#agent-side, #agent-side-toggle, #agent-side-close")) showSide(false);
     });
-    $("agent-provider").addEventListener("change", () => {
-      store("set", "manga_agent_provider", $("agent-provider").value);
-      resetLog();
-      loadModels();
+    $("agent-provider").addEventListener("change", async () => {
+      const epoch = sessionEpoch;
+      const pid = $("agent-provider").value;
+      store("set", "manga_agent_provider", pid);
+      await loadModels();
+      if (epoch !== sessionEpoch) return;
+      if (session && pid) {
+        const mid = $("agent-model").value.trim();
+        void syncSession({ provider: pid, ...(mid ? { model: mid } : {}), effort: $("agent-effort").value });
+      }
     });
     document.addEventListener("ai-providers-updated", () => {
       if (loaded) loadProviders();
@@ -1983,13 +2622,14 @@
       }
       loadEffort();
       showPicks();
-      syncSession({ model: $("agent-model").value.trim(), effort: $("agent-effort").value });
+      syncSession({ provider: $("agent-provider").value, model: $("agent-model").value.trim(), effort: $("agent-effort").value });
     });
     $("agent-effort").addEventListener("change", () => {
       store("set", effortKey(), $("agent-effort").value);
       showPicks();
       syncSession({ effort: $("agent-effort").value });
     });
+    setAccessModeUi(store("get", "manga_agent_access_mode") || "workspace_write");
     $("agent-model").addEventListener("input", showPicks);
     document.querySelectorAll(".agent-menu").forEach((menu) => menu.addEventListener("toggle", () => {
       if (menu.open) {
@@ -2097,23 +2737,51 @@
     const dock = document.querySelector(".agent-dock");
     if (dock && !$("agent-scroll-bottom")) {
       const scrollBtn = button("", "agent-scroll-bottom", () => {
-        window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "smooth" });
+        const sc = getAgentScrollHost();
+        sc.scrollTo({ top: sc.scrollHeight, behavior: "smooth" });
       });
       scrollBtn.id = "agent-scroll-bottom";
       scrollBtn.title = "Cuộn xuống cuối";
       scrollBtn.setAttribute("aria-label", "Cuộn xuống cuối");
-      scrollBtn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>';
+      scrollBtn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6"/></svg>';
       scrollBtn.hidden = true;
       dock.prepend(scrollBtn);
+      const stage = document.querySelector(".app-stage");
+      if (stage) stage.addEventListener("scroll", updateScrollBtn, { passive: true });
       window.addEventListener("scroll", updateScrollBtn, { passive: true });
       window.addEventListener("resize", updateScrollBtn, { passive: true });
     }
   });
 
+  function getAgentScrollHost() {
+    const stage = document.querySelector(".app-stage");
+    if (stage && stage.scrollHeight > stage.clientHeight + 2) return stage;
+    return document.scrollingElement || document.documentElement;
+  }
+
+  function jumpToBottom() {
+    const snapDown = () => {
+      const sc = getAgentScrollHost();
+      sc.scrollTop = sc.scrollHeight;
+      updateScrollBtn();
+    };
+    snapDown();
+    requestAnimationFrame(snapDown);
+    setTimeout(snapDown, 140);
+    setTimeout(snapDown, 320);
+  }
+
   function updateScrollBtn() {
-    const btn = $("agent-scroll-bottom");
-    if (!btn) return;
-    const hasScroll = document.documentElement.scrollHeight > window.innerHeight + 120;
-    btn.hidden = !hasScroll || nearBottom();
+    if (scrollBtnRaf) return;
+    scrollBtnRaf = requestAnimationFrame(() => {
+      scrollBtnRaf = 0;
+      const btn = $("agent-scroll-bottom");
+      if (!btn) return;
+      const sc = getAgentScrollHost();
+      const hasScroll = sc.scrollHeight > sc.clientHeight + 120;
+      const atBottom = sc.clientHeight + sc.scrollTop >= sc.scrollHeight - 160;
+      const nextHidden = !hasScroll || atBottom;
+      if (btn.hidden !== nextHidden) btn.hidden = nextHidden;
+    });
   }
 })();

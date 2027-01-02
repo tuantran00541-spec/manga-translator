@@ -44,14 +44,6 @@ def get_font_object(font_path_str: str, size: int) -> ImageFont.FreeTypeFont:
     spec = str(font_path_str)
     if spec == str(DEFAULT_FONT) and not DEFAULT_FONT.is_file():
         spec = ZERO_FONT_SPEC
-    if is_zero_font_spec(spec):
-        from app.render.zero_font import get_active_zero_font_dna, get_zero_font_face_for_context
-
-        if get_active_zero_font_dna() is not None:
-            size_i = max(1, int(size))
-            if size_i > MAX_RASTER_FONT_PX:
-                raise MinimumReadableLayoutError("minimum readable layout: font allocation exceeds safe raster limit")
-            return get_zero_font_face_for_context(size_i)
     return _cached_font_object(spec, max(1, int(size)), _font_revision(spec))
 
 
@@ -177,13 +169,28 @@ def _resolved_font_face_ids(spec: str, default_font_key: str, catalog_key: tuple
     )
 
 
-def font_face_ids(spec: str | Path) -> list[str]:
-    spec_str = str(spec)
-    if is_zero_font_spec(spec_str):
-        return ["default"]
-    default_key = str(DEFAULT_FONT.resolve())
-    catalog_key = tuple((str(record.path.resolve()), record.id) for record in load_font_catalog().records)
-    return list(_resolved_font_face_ids(spec_str, default_key, catalog_key))
+def _strip_unsupported_symbols(text: str, check_fn) -> str:
+    """Remove emoji / variation selectors / unsupported pictographs so a single
+    stray emoji from an LLM translation can never crash page rendering."""
+    kept: list[str] = []
+    for cluster in graphemes(str(text or "")):
+        if cluster.isspace() or check_fn(cluster):
+            kept.append(cluster)
+            continue
+        # Drop variation selectors / ZWJ / emoji / pictographs / unsupported symbols
+        cats = {unicodedata.category(ch) for ch in cluster}
+        if cats <= {"So", "Cf", "Mn", "Sk", "Cn"} or any(ord(ch) >= 0x1F000 for ch in cluster):
+            continue
+        # Try stripping combining marks / variation selectors inside the cluster
+        stripped = "".join(
+            ch for ch in cluster
+            if unicodedata.category(ch) not in ("Cf", "So") and ord(ch) < 0x1F000
+        )
+        if stripped and check_fn(stripped):
+            kept.append(stripped)
+    out = "".join(kept)
+    out = "\n".join(" ".join(line.split()) for line in out.splitlines()).strip()
+    return out
 
 
 def drawable(font_path, text: str) -> tuple[Path | str, str]:
@@ -195,6 +202,9 @@ def drawable(font_path, text: str) -> tuple[Path | str, str]:
         plain = _plain_punctuation(font_path, text)
         if supports_zero_font_text(plain):
             return str(font_path), plain
+        cleaned = _strip_unsupported_symbols(plain, supports_zero_font_text)
+        if cleaned and supports_zero_font_text(cleaned):
+            return str(font_path), cleaned
         raise MinimumReadableLayoutError(
             "minimum readable layout: Zero-Font does not cover all graphemes in text "
             "(unsupported script or combining mark; no .ttf fallback fonts installed)"
@@ -220,6 +230,13 @@ def drawable(font_path, text: str) -> tuple[Path | str, str]:
     plain = _plain_punctuation(font_path,text)
     if font_draws_text(font_path,plain):
         return font_path,plain
+    cleaned = _strip_unsupported_symbols(plain, lambda g: font_draws_text(font_path, g))
+    if cleaned and font_draws_text(font_path, cleaned):
+        return font_path, cleaned
+    if cleaned:
+        paths2 = choose_faces(cleaned, candidates, _covers_grapheme)
+        if paths2 is not None:
+            return (Path(paths2[0]) if len(paths2) == 1 else _CASCADE_PREFIX + json.dumps(paths2)), cleaned
     raise MinimumReadableLayoutError("minimum readable layout: no installed font covers all graphemes")
 
 
@@ -279,11 +296,6 @@ def _contrast(a, b) -> float:
     return (la + 0.05) / (lb + 0.05)
 
 
-def _light_background_grey(image: Image.Image, box) -> float:
-    grey = np.asarray(image.crop(tuple(int(v) for v in box)).convert("L"))
-    if grey.size == 0:
-        return 255.0
-    return float(np.percentile(grey, 75))
 
 
 def get_font_path(font_name: str = "default") -> Path | str:
@@ -357,23 +369,3 @@ def _calc_line_height(draw, font, stroke_w: int = 0) -> int:
     return int(max(base_h, 8) * RENDER_LINE_HEIGHT_FACTOR) + stroke_w * 2
 
 
-def _line_start_x(
-    draw, line, font, *, x1, pad, box_w, h_align, centred, curved,
-    line_centres, draw_spans, i, line_count, stroke_w=0, bold_extra=0,
-):
-    gx0, _, gx1, _, ink_w, _ = measure_line_ink(draw, line, font, stroke_w=stroke_w, bold=bool(bold_extra))
-    if h_align == "left":
-        return x1 + pad - gx0, ink_w
-    if h_align == "right":
-        return (x1 + pad + box_w) - gx1, ink_w
-    if centred and curved and line_centres and len(line_centres) == line_count:
-        start_x = x1 + pad + round(line_centres[i] - (gx0 + gx1) / 2.0)
-        if draw_spans is not None and i < len(draw_spans):
-            lo, hi = draw_spans[i]
-            if ink_w <= (hi - lo):
-                return max(x1 + pad + lo - gx0, min(start_x, x1 + pad + hi - gx1)), ink_w
-            return round(x1 + pad + (lo + hi - ink_w) / 2.0 - gx0), ink_w
-        if ink_w <= box_w:
-            return max(x1 + pad - gx0, min(start_x, x1 + pad + box_w - gx1)), ink_w
-        return round(x1 + pad + (box_w - ink_w) / 2.0 - gx0), ink_w
-    return round(x1 + pad + (box_w - ink_w) / 2.0 - gx0), ink_w

@@ -179,7 +179,8 @@ def check(
             near = difflib.get_close_matches(name, all_names, n=3)
             problems.append(
                 f"line {call.lineno}: tools.{name} is not a tool this chain can reach"
-                + (f"; did you mean {', '.join(near)}?" if near else "")
+                + (f"; did you mean {', '.join(near)}?" if near else
+                   "; discover it with tools.find_tools(words) or create it first, then call tools.<exact name>(...)")
             )
             continue
         allowed = known[name]
@@ -189,6 +190,6 @@ def check(
             if arg not in allowed:
                 problems.append(
                     f"line {call.lineno}: tools.{name} has no argument {arg!r}; "
-                    f"it takes {', '.join(sorted(allowed)) or 'none'}"
+                    f"it takes {', '.join(sorted(allowed)) or 'none'} — call tools.{name}({', '.join(f'{a}=...' for a in sorted(allowed))})"
                 )
     return problems

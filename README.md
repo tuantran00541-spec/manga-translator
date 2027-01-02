@@ -1,8 +1,8 @@
 <div align="center">
-  <h1>Manga Translator</h1>
+  <h1>Chaos Studio</h1>
   <p><strong>Translate a manga, manhwa or webtoon chapter on your own computer. No GPU, no account.</strong></p>
   <p>
-    <a href="https://github.com/tuantran00541-spec/manga-translator/releases/latest">Download</a> ·
+    <a href="https://github.com/tuantran00541-spec/ChaosStudio/releases/latest">Download</a> ·
     <a href="#install">Install</a> ·
     <a href="docs/FEATURES.md">Features</a> ·
     <a href="docs/INSTALL.md">Install guide</a> ·
@@ -10,8 +10,8 @@
     <a href="docs/DEVELOPMENT.md">Development</a>
   </p>
   <p>
-    <a href="https://github.com/tuantran00541-spec/manga-translator/actions/workflows/release-gate.yml"><img src="https://github.com/tuantran00541-spec/manga-translator/actions/workflows/release-gate.yml/badge.svg" alt="Release gate"></a>
-    <a href="https://github.com/tuantran00541-spec/manga-translator/releases/latest"><img src="https://img.shields.io/github/v/release/tuantran00541-spec/manga-translator" alt="Latest release"></a>
+    <a href="https://github.com/tuantran00541-spec/ChaosStudio/actions/workflows/release-gate.yml"><img src="https://github.com/tuantran00541-spec/ChaosStudio/actions/workflows/release-gate.yml/badge.svg" alt="Release gate"></a>
+    <a href="https://github.com/tuantran00541-spec/ChaosStudio/releases/latest"><img src="https://img.shields.io/github/v/release/tuantran00541-spec/ChaosStudio" alt="Latest release"></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-blue" alt="AGPL-3.0"></a>
   </p>
 </div>
@@ -35,21 +35,21 @@ Give it a chapter link, a ZIP/CBZ or a folder of images. It erases the original 
 
 ## Install
 
-**Windows:** download [MangaTranslator-Setup.exe](https://github.com/tuantran00541-spec/manga-translator/releases/latest/download/MangaTranslator-Setup.exe) and double-click it. If SmartScreen says "Windows protected your PC", click **More info → Run anyway** (the setup is not code-signed yet).
+**Windows:** download [MangaTranslator-Setup.exe](https://github.com/tuantran00541-spec/ChaosStudio/releases/latest/download/MangaTranslator-Setup.exe) and double-click it. If SmartScreen says "Windows protected your PC", click **More info → Run anyway** (the setup is not code-signed yet).
 
 **Or one command**, nothing else needed first:
 
 ```powershell
 # Windows (PowerShell)
-powershell -ExecutionPolicy ByPass -c "irm https://raw.githubusercontent.com/tuantran00541-spec/manga-translator/main/install.ps1 | iex"
+powershell -ExecutionPolicy ByPass -c "irm https://raw.githubusercontent.com/tuantran00541-spec/ChaosStudio/main/install.ps1 | iex"
 ```
 
 ```bash
 # Linux / macOS
-curl -LsSf https://raw.githubusercontent.com/tuantran00541-spec/manga-translator/main/install.sh | sh
+curl -LsSf https://raw.githubusercontent.com/tuantran00541-spec/ChaosStudio/main/install.sh | sh
 ```
 
-The first install takes 5–15 minutes and about 5 GB free. Then open the **Manga Translator** icon (Windows), or type in a new terminal:
+The first install takes 5–15 minutes and about 5 GB free. Then open the **Chaos Studio** icon (Windows), or type in a new terminal:
 
 ```bash
 manga           # open the app

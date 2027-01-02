@@ -194,7 +194,14 @@ def render_input_signature(
         "stitch_core": {key: core.get(key) for key in ("source_y1", "source_y2", "core_y1", "core_y2", "core_source_y1", "core_source_y2", "source_height")}
         if isinstance(core, dict) else None,
         "preserve_regions": [
-            {k: int(region.get(k, 0)) for k in ("x1", "y1", "x2", "y2")}
+            {
+                **{k: int(region.get(k, 0)) for k in ("x1", "y1", "x2", "y2")},
+                # Ink mask changes what render may paint over; attaching
+                # one must invalidate a cached render.
+                "ink": hashlib.sha256(
+                    str(region.get("ink_mask") or "").encode()
+                ).hexdigest()[:16] if region.get("ink_mask") else None,
+            }
             for region in page_preserve_regions(page) if isinstance(region, dict)
         ],
         "fonts_revision": precomputed_fonts_rev if precomputed_fonts_rev is not None else _font_files_revision(),
@@ -232,6 +239,7 @@ def render_artifact_is_current(
     *,
     size_bands=None,
     precomputed_fonts_rev=None,
+    precomputed_group_key: str | None = None,
 ) -> bool:
     pages = manifest.get("pages", [])
     if page_index < 0 or page_index >= len(pages):
@@ -246,15 +254,78 @@ def render_artifact_is_current(
     if not expected_signature or not isinstance(expected_output_revision, (list, tuple)):
         return False
     try:
-        current_signature = render_input_signature(
-            manifest, page_index,
-            size_bands=size_bands, precomputed_fonts_rev=precomputed_fonts_rev,
-        )
+        # Check cheap stat revision before computing the expensive input signature.
         current_output_revision = file_revision(output_path)
         stored_output_revision = tuple(int(value) for value in expected_output_revision)
+        if current_output_revision != stored_output_revision:
+            return False
+        # Completed chapters whose intermediate sliced/clean files were pruned
+        # keep their verified rendered output intact as long as the output file matches.
+        if manifest.get("intermediates_pruned"):
+            return True
+        current_signature = render_input_signature(
+            manifest, page_index,
+            size_bands=size_bands,
+            precomputed_fonts_rev=precomputed_fonts_rev,
+            precomputed_group_key=precomputed_group_key,
+        )
     except (IndexError, OSError, TypeError, ValueError):
         return False
-    return (
-        current_signature == expected_signature
-        and current_output_revision == stored_output_revision
-    )
+    return current_signature == expected_signature
+
+
+def precompute_group_keys(manifest: dict, size_bands=None) -> dict[int, str]:
+    """Compute global-seam group_key once per distinct group across a chapter."""
+    pages = manifest.get("pages") or []
+    if not pages:
+        return {}
+    if not resolve_pipeline_profile(manifest).use_global_seam:
+        return {i: "" for i in range(len(pages))}
+    bands = size_bands if size_bands is not None else chapter_size_bands(pages)
+    keys: dict[int, str] = {}
+    for i in range(len(pages)):
+        if i in keys:
+            continue
+        grp = group_indices(pages, i)
+        if not grp:
+            keys[i] = ""
+            continue
+        gkey = group_key([(idx, pages[idx]) for idx in grp], bands)
+        for idx in grp:
+            keys[idx] = gkey
+    return keys
+
+
+def _signature_context(manifest: dict):
+    """Chapter-wide render-signature inputs, computed once per pass.
+
+    Bare per-page signature probes recompute chapter size bands (O(P*Q))
+    and the font-library revision for every page, making checkpoint /
+    finish / export loops quadratic. Compute both once and thread them.
+    Returns (size_bands, fonts_rev); either may be None on failure, in
+    which case the signature code falls back to computing it per page.
+    """
+    bands = None
+    frev = None
+    try:
+        from app.render.size_bands import chapter_size_bands
+        bands = chapter_size_bands(manifest.get("pages") or [])
+    except Exception:
+        bands = None
+    try:
+        from app.render.font_catalog import font_library_revision
+        frev = font_library_revision()
+    except Exception:
+        frev = None
+    return bands, frev
+
+
+def _signature_context_full(manifest: dict):
+    """Return (size_bands, fonts_rev, group_keys_by_page) computed once per pass."""
+    bands, frev = _signature_context(manifest)
+    try:
+        gkeys = precompute_group_keys(manifest, size_bands=bands)
+    except Exception:
+        gkeys = {}
+    return bands, frev, gkeys
+

@@ -13,17 +13,19 @@ from app.parameters import AGENT_MAX_STEPS
 from app.agent import context, plugin_api, roles
 
 GROUPS = {
-    "list_dir": "files", "read_file": "files", "search": "files", "glob": "files", "symbols": "files", "view_image": "files",
-    "write_file": "edit", "edit_file": "edit", "checkpoint": "files",
-    "run_command": "shell", "job_output": "shell", "job_input": "shell", "job_stop": "shell", "web_fetch": "web", "web_search": "web", "web_download": "web", "skill": "skills", "mcp_resource": "mcp", "plugin_write": "extensions", "todo_write": "todo", "memory": "memory", "ask_user": "ask_user",
+    "read": "files", "view_image": "files", "list_dir": "files", "read_file": "files", "search": "files", "glob": "files", "symbols": "files",
+    "write": "edit", "write_file": "edit", "edit_file": "edit", "checkpoint": "files",
+    "run_command": "shell", "job_output": "shell", "job_input": "shell", "job_stop": "shell",
+    "browser": "web", "web_fetch": "web", "web_search": "web", "web_download": "web",
+    "skill": "skills", "mcp_resource": "mcp", "plugin_write": "extensions", "todo_write": "todo", "memory": "memory", "ask_user": "ask_user",
     "task": "subagents", "fan_out": "subagents", "spawn_agent": "subagents", "wait_agent": "subagents", "send_input": "subagents", "close_agent": "subagents",
     "schedule_create": "schedule", "schedule_list": "schedule", "schedule_delete": "schedule", "context_notes": "goal", "new_context": "goal", "findings_append": "goal", "goal_done": "goal",
 
 }
 COMMAND_GROUPS = {"goal": "goal", "undo": "edit", "memory": "memory", "agents": "subagents", "skills": "skills", "models": "subagents", "intent": "subagents", "mcp": "mcp"}
 ALL_GROUPS = sorted(set(GROUPS.values()) | {"mcp", "app"})
-REPLACEABLE = frozenset({"list_dir", "read_file", "symbols", "view_image", "search", "glob", "write_file", "edit_file",
-                         "run_command", "web_fetch", "web_search", "web_download"})
+REPLACEABLE = frozenset({"read", "write", "browser", "view_image", "run_command", "web_download",
+                         "list_dir", "read_file", "symbols", "search", "glob", "write_file", "edit_file", "web_fetch", "web_search"})
 ROLES = ("read", "edit", "exec", "net")
 PROFILE_FILES = {"user": (".manga-agent/profile.json",), "workspace": (".agents/profile.json",)}
 NAME_RE = re.compile(r"^[a-z][a-z0-9_]{0,40}$")
@@ -36,9 +38,9 @@ def group_of(tool: str) -> str | None:
 
 def load_profile(workspace: Path, home: Path) -> dict:
     profile: dict = {"disable": [], "loop": "default", "echo_reasoning": None, "keep_jobs": False, "subagent_model": "",
-                     "compact_model": "", "untrusted_guard": True, "intent": True, "token_budget": 10_000_000, "max_steps": AGENT_MAX_STEPS,
-                     "models": {}, "prices": {}, "vision": None, "isolate_writers": True, "max_output_tokens": 8192, "goal_turns": 8, "stream_rules": [], "notes_context": False,
-                     "timeout_to_background": True, "compact_at_tokens": 400_000, "context_window": 0, "fallback_models": [], "prewalk_model": "",
+                     "compact_model": "", "untrusted_guard": True, "intent": True, "token_budget": 0, "max_steps": AGENT_MAX_STEPS,
+                     "models": {}, "prices": {}, "vision": None, "isolate_writers": True, "max_output_tokens": 8192, "goal_turns": 8, "persistent_max_rounds": 3, "persistent_token_budget": 0, "persistent_time_s": 0, "stream_rules": [], "notes_context": False,
+                     "timeout_to_background": True, "compact_at_tokens": 120_000, "context_window": 0, "fallback_models": [], "prewalk_model": "",
                      "replace": {}, "roles": {}, "model_roles": {}, "model_sources": {}, "plugins": {}, "adapters": {}, "skills_on": []}
     for scope, base in (("user", home), ("workspace", workspace)):
         for name in PROFILE_FILES[scope]:
@@ -66,7 +68,7 @@ def load_profile(workspace: Path, home: Path) -> dict:
                     profile["vision"] = data["vision"]
                 if isinstance(data.get("max_steps"), int) and data["max_steps"] > 0:
                     profile["max_steps"] = data["max_steps"]
-                if isinstance(data.get("token_budget"), int) and data["token_budget"] > 0:
+                if isinstance(data.get("token_budget"), int) and data["token_budget"] >= 0:
                     profile["token_budget"] = data["token_budget"]
                 if isinstance(data.get("stream_rules"), list):
                     for rule in data["stream_rules"][:10]:
@@ -87,6 +89,12 @@ def load_profile(workspace: Path, home: Path) -> dict:
                     profile["notes_context"] = data["notes_context"]
                 if isinstance(data.get("goal_turns"), int) and data["goal_turns"] > 0:
                     profile["goal_turns"] = data["goal_turns"]
+                if isinstance(data.get("persistent_max_rounds"), int) and 1 <= data["persistent_max_rounds"] <= 8:
+                    profile["persistent_max_rounds"] = data["persistent_max_rounds"]
+                if isinstance(data.get("persistent_token_budget"), int) and data["persistent_token_budget"] >= 0:
+                    profile["persistent_token_budget"] = data["persistent_token_budget"]
+                if isinstance(data.get("persistent_time_s"), int) and (data["persistent_time_s"] == 0 or 60 <= data["persistent_time_s"] <= 86400):
+                    profile["persistent_time_s"] = data["persistent_time_s"]
                 if isinstance(data.get("max_output_tokens"), int) and data["max_output_tokens"] > 0:
                     profile["max_output_tokens"] = data["max_output_tokens"]
                 if isinstance(data.get("isolate_writers"), bool):
@@ -134,6 +142,10 @@ class Registry:
         self.loops: dict[str, Callable] = {}
         self.providers: dict[str, Callable] = {}
         self.plugins: list[dict] = []
+        # Names registered by the built-in app bridge. Translator Mode keys
+        # off this set, never the group string: a plugin file named app.py
+        # gets group "app" from its stem and must not pass as a built-in.
+        self.app_tools: set[str] = set()
         self._current = ""
 
     def tool(self, spec: dict, handler: Callable, kind: str = "exec", group: str | None = None, always_ask: bool = False) -> None:

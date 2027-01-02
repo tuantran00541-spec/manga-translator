@@ -118,7 +118,7 @@ def test_prompts_nonempty_without_literal_prompt_asserts():
 
     for prompt in (cfg.SYSTEM_PROMPT, cfg.READ_ONLY_SYSTEM_PROMPT, cfg.LEAN_PROMPT):
         assert prompt.strip()
-        assert "SECURITY:" in prompt
+        assert "security:" in prompt.lower()
 
 
 def test_docs_and_ui_no_longer_advertise_sandbox():

@@ -28,7 +28,6 @@ MANHWA_DETECTOR_PROFILE = DetectorProfile(
     conf_threshold=None,
     max_detect_width=None,
     allow_end2end_contract=False,
-    use_global_s4_env=True,
 )
 
 MANHWA_PROFILE = PipelineProfile(
@@ -36,10 +35,6 @@ MANHWA_PROFILE = PipelineProfile(
     slice_mode="webtoon",
     use_shared_seam=True,
     use_global_seam=True,
-    allow_multi_box_balloon_merge=False,
-    clamp_compact_bubble_masks=True,
-    fill_flat_bubble_interiors=True,
-    reconstruct_broken_bubble_rims=True,
     mask_l1_sibling_regions=False,
     patterned_bg_halo=False,
     compact_word_floor=False,
@@ -166,6 +161,13 @@ def map_seam_detection_to_page(
                 else clipped_letters.shape[0]
             )
             clipped_letters = clipped_letters[clip_top:mask_end, :].copy()
+        elif box.mask is None and clipped_letters.shape[0] == (int(box.y2) - int(box.y1)):
+            mask_end = (
+                clipped_letters.shape[0] - clip_bottom
+                if clip_bottom
+                else clipped_letters.shape[0]
+            )
+            clipped_letters = clipped_letters[clip_top:mask_end, :].copy()
         else:
             clipped_letters = None
 
@@ -186,6 +188,14 @@ def map_seam_detection_to_page(
     if box.safe_to_inpaint and (clipped_mask is None or not np.any(clipped_mask > 0)):
         return None
 
+    dy = int(seam_source_y1) - int(page_source_y1)
+    obb = getattr(box, "obb", None)
+    shifted_obb = (
+        [[int(pt[0]), int(pt[1]) + dy] for pt in obb]
+        if isinstance(obb, (list, tuple)) and len(obb) == 4
+        else obb
+    )
+
     return replace(
         box,
         y1=clipped_source_y1 - int(page_source_y1),
@@ -193,8 +203,9 @@ def map_seam_detection_to_page(
         mask=clipped_mask,
         letters=clipped_letters,
         core=clipped_core,
+        obb=shifted_obb,
         bubble_mask=shift_bubble_mask(
-            box.bubble_mask, 0, int(seam_source_y1) - int(page_source_y1)
+            box.bubble_mask, 0, dy
         ),
     )
 
@@ -284,7 +295,8 @@ def collect_shared_seam_detections(
                 raise ValueError("empty seam detector strip")
             seam_image = provider_image[seam_local_y1:seam_local_y2, :]
             seam_source_y1 = provider_source_y1 + seam_local_y1
-            seam_boxes = detector.detect(seam_image)
+            seam_fn = getattr(detector, "detect_seam_strip", None)
+            seam_boxes = seam_fn(seam_image) if callable(seam_fn) else detector.detect(seam_image)
             detector_metrics = detector.last_metrics()
             return (
                 source_page,

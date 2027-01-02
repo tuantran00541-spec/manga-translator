@@ -40,7 +40,7 @@ from app.secret_store import (
     store_source,
 )
 from app.security import validate_url
-from app.visual_qc.gemini import DEFAULT_GEMINI_MODEL
+from app.visual_qc.gemini_interactions import DEFAULT_GEMINI_MODEL
 
 router = APIRouter(prefix="/api/visual_qc", tags=["visual-qc"])
 
@@ -299,6 +299,100 @@ def clear_provider_key(
     }
 
 
+def _extract_model_rows(payload: object, protocol: str) -> list:
+    if isinstance(payload, list):
+        return payload
+    if not isinstance(payload, dict):
+        return []
+    keys = ("models", "data", "items", "result") if protocol == "gemini" else ("data", "models", "items", "result")
+    for k in keys:
+        val = payload.get(k)
+        if isinstance(val, list):
+            return val
+        if isinstance(val, dict):
+            for sub in ("models", "data", "items"):
+                if isinstance(val.get(sub), list):
+                    return val[sub]
+    return []
+
+
+def _parse_model_detail(row: object, protocol: str) -> dict | None:
+    if isinstance(row, str):
+        mid = row.strip().removeprefix("models/")
+        return {"id": mid, "name": mid} if mid else None
+    if not isinstance(row, dict):
+        return None
+    if protocol == "gemini":
+        raw_id = row.get("name") or row.get("id") or row.get("model") or row.get("model_id")
+    else:
+        raw_id = row.get("id") or row.get("model") or row.get("model_id") or row.get("slug") or row.get("name")
+    model_id = str(raw_id).strip() if raw_id is not None else ""
+    if model_id.startswith("models/"):
+        model_id = model_id[7:]
+    if not model_id:
+        return None
+
+    # Display name: prefer explicit displayName / display_name / title / label / name (when different from raw models/id)
+    raw_name = (
+        row.get("displayName")
+        or row.get("display_name")
+        or row.get("title")
+        or row.get("label")
+        or (row.get("name") if protocol != "gemini" else None)
+    )
+    display_name = str(raw_name).strip() if raw_name is not None else ""
+    if display_name.startswith("models/"):
+        display_name = display_name[7:]
+    if not display_name:
+        display_name = model_id
+
+    top_prov = row.get("top_provider") if isinstance(row.get("top_provider"), dict) else {}
+    ctx = (
+        row.get("context_window")
+        or row.get("context_length")
+        or row.get("context_window_tokens")
+        or row.get("max_context_length")
+        or row.get("inputTokenLimit")
+        or top_prov.get("context_length")
+    )
+    max_out = (
+        row.get("max_output_tokens")
+        or row.get("max_completion_tokens")
+        or row.get("outputTokenLimit")
+        or top_prov.get("max_completion_tokens")
+    )
+
+    arch = row.get("architecture") if isinstance(row.get("architecture"), dict) else {}
+    modalities = row.get("modalities") if isinstance(row.get("modalities"), dict) else {}
+    in_mods = (
+        modalities.get("input")
+        or arch.get("input_modalities")
+        or row.get("input_modalities")
+    )
+    input_image = None
+    if isinstance(in_mods, list):
+        input_image = any("image" in str(m).lower() for m in in_mods)
+    elif isinstance(row.get("tags"), list) and any("vision" in str(t).lower() for t in row["tags"]):
+        input_image = True
+
+    detail: dict[str, object] = {"id": model_id, "name": display_name}
+    if isinstance(ctx, (int, float)) and ctx > 0:
+        detail["context_window"] = int(ctx)
+    if isinstance(max_out, (int, float)) and max_out > 0:
+        detail["max_output_tokens"] = int(max_out)
+    if input_image is not None:
+        detail["input_image"] = bool(input_image)
+    owned_by = str(row.get("owned_by") or row.get("provider") or "").strip()
+    if owned_by:
+        detail["owned_by"] = owned_by
+    return detail
+
+
+def _with_query_param(url: str, key: str, value: str) -> str:
+    sep = "&" if "?" in url else "?"
+    return f"{url}{sep}{key}={requests.utils.quote(str(value), safe='')}"
+
+
 @router.get("/providers/{provider_id}/models")
 def list_provider_models(provider_id: str, refresh: bool = False) -> dict:
     try:
@@ -327,6 +421,7 @@ def list_provider_models(provider_id: str, refresh: bool = False) -> dict:
                     "provider": entry["provider"],
                     "provider_label": entry["provider_label"],
                     "models": list(entry["models"]),
+                    "model_details": [dict(d) for d in entry.get("model_details", ())],
                 }
 
     headers = {"Accept": "application/json"}
@@ -334,55 +429,84 @@ def list_provider_models(provider_id: str, refresh: bool = False) -> dict:
         headers["x-goog-api-key"] = api_key
     else:
         headers.update(auth_headers(provider, api_key))
-    try:
-        response = safe_get(
-            provider.models_url,
-            headers=headers,
-            timeout=(10, 30),
-            stream=True,
-            max_redirects=0,
-        )
-    except (requests.RequestException, ValueError, HTTPException) as exc:
-        raise HTTPException(
-            502,
-            f"Could not load {provider.label} models",
-        ) from exc
-    try:
-        payload = _read_json_limited(response)
-    except (ValueError, UnicodeDecodeError) as exc:
-        raise HTTPException(
-            502,
-            f"{provider.label} returned an invalid models response",
-        ) from exc
-    finally:
-        if hasattr(response, "close"):
-            response.close()
 
-    if not isinstance(payload, dict):
-        raise HTTPException(
-            502,
-            f"{provider.label} returned an invalid models response",
-        )
+    base_models_url = provider.models_url
+    next_url = _with_query_param(base_models_url, "pageSize", "1000") if provider.protocol == "gemini" else base_models_url
+    details_by_id: dict[str, dict] = {}
+    seen_tokens: set[str] = set()
 
-    rows = (
-        payload.get("models")
-        if provider.protocol == "gemini"
-        else payload.get("data")
-    )
-    models = []
-    for row in rows if isinstance(rows, list) else []:
-        if not isinstance(row, dict):
-            continue
-        raw_id = row.get("name") if provider.protocol == "gemini" else row.get("id")
-        model_id = str(raw_id).strip() if raw_id is not None else ""
-        if model_id.startswith("models/"):
-            model_id = model_id[7:]
-        if model_id:
-            models.append(model_id)
+    for page_idx in range(10):
+        try:
+            response = safe_get(
+                next_url,
+                headers=headers,
+                timeout=(10, 30),
+                stream=True,
+                max_redirects=0,
+            )
+        except (requests.RequestException, ValueError, HTTPException) as exc:
+            if page_idx > 0 and details_by_id:
+                break
+            raise HTTPException(
+                502,
+                f"Could not load {provider.label} models",
+            ) from exc
+        try:
+            payload = _read_json_limited(response)
+        except (ValueError, UnicodeDecodeError) as exc:
+            if page_idx > 0 and details_by_id:
+                break
+            raise HTTPException(
+                502,
+                f"{provider.label} returned an invalid models response",
+            ) from exc
+        finally:
+            if hasattr(response, "close"):
+                response.close()
+
+        if not isinstance(payload, (dict, list)):
+            if page_idx > 0 and details_by_id:
+                break
+            raise HTTPException(
+                502,
+                f"{provider.label} returned an invalid models response",
+            )
+
+        rows = _extract_model_rows(payload, provider.protocol)
+        for row in rows:
+            detail = _parse_model_detail(row, provider.protocol)
+            if detail and detail["id"] not in details_by_id:
+                details_by_id[detail["id"]] = detail
+
+        # Follow pagination if present (Gemini nextPageToken, Anthropic/OpenAI has_more + last_id/next_cursor)
+        next_token = ""
+        if isinstance(payload, dict):
+            if provider.protocol == "gemini" and payload.get("nextPageToken"):
+                next_token = str(payload["nextPageToken"]).strip()
+                if next_token and next_token not in seen_tokens:
+                    seen_tokens.add(next_token)
+                    next_url = _with_query_param(
+                        _with_query_param(base_models_url, "pageSize", "1000"),
+                        "pageToken",
+                        next_token,
+                    )
+                    continue
+            elif payload.get("has_more") and (payload.get("last_id") or payload.get("next_cursor")):
+                next_token = str(payload.get("last_id") or payload.get("next_cursor")).strip()
+                if next_token and next_token not in seen_tokens:
+                    seen_tokens.add(next_token)
+                    param = "after_id" if payload.get("last_id") else "cursor"
+                    next_url = _with_query_param(base_models_url, param, next_token)
+                    continue
+        break
+
+    sorted_ids = sorted(details_by_id.keys())
+    sorted_details = [details_by_id[mid] for mid in sorted_ids]
     result = {
         "provider": provider.id,
         "provider_label": provider.label,
-        "models": sorted(set(models))[:500],
+        "models": sorted_ids,
+        "model_details": sorted_details,
     }
     with _MODELS_CACHE_LOCK:
         current_gen = (_MODELS_CACHE_GENERATION, _MODELS_CACHE_PROVIDER_GENERATIONS.get(provider.id, 0))
@@ -396,6 +520,7 @@ def list_provider_models(provider_id: str, refresh: bool = False) -> dict:
                     "provider": result["provider"],
                     "provider_label": result["provider_label"],
                     "models": tuple(result["models"]),
+                    "model_details": tuple(result["model_details"]),
                 },
             )
     return result

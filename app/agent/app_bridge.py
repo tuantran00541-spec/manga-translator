@@ -318,10 +318,13 @@ def _render_page(_session, args: dict) -> str:
             res = render_page(_render_request_from_page(chapter_id, page_index, page))
         except HTTPException as exc:
             raise _http_err(exc) from exc
+        from app.config import OUTPUT_DIR
         results.append({
             "page_index": page_index,
             "skipped_objects": list(res.get("skipped_objects") or []) if isinstance(res, dict) else [],
-            "rendered_path": _rel(res.get("rendered") if isinstance(res, dict) else None),
+            # render_page returns an /api/image URL in "output", not a path;
+            # the model needs the file path for view_image.
+            "rendered_path": _rel(str(OUTPUT_DIR / chapter_id / f"page_{page_index:03d}.png")),
         })
     return _json({"chapter_id": chapter_id, "results": results})
 
@@ -489,6 +492,20 @@ def _ai_mode_start(_session, args: dict) -> str:
     if not api_key:
         raise ToolError(f"API key is not configured for provider {provider.label}")
 
+    try:
+        budget_value = float(args.get("budget_usd") or 2.0)
+        workers_value = int(args.get("workers") or 2)
+    except (TypeError, ValueError) as exc:
+        raise ToolError(f"invalid budget_usd/workers: {exc}") from exc
+    if budget_value != budget_value or budget_value in (float("inf"), float("-inf")):
+        budget_value = 2.0
+    # Free-bytes preflight parity with the router start path (bug11).
+    from app.routers.ai_mode import MIN_FREE_BYTES, _free_bytes
+
+    free_bytes = _free_bytes()
+    if 0 <= free_bytes < MIN_FREE_BYTES:
+        raise ToolError(
+            f"low disk space ({free_bytes // (1024 * 1024)} MB free); clean old chapters first")
     comic_format = str(args.get("comic_format") or "manhwa").strip().lower()
     if comic_format not in ("auto", "manhwa", "manga"):
         comic_format = "manhwa"
@@ -498,8 +515,8 @@ def _ai_mode_start(_session, args: dict) -> str:
         provider=provider.id,
         model=model,
         target_lang=str(args.get("target_lang") or "vi").strip()[:16],
-        budget_usd=max(0.05, min(20.0, float(args.get("budget_usd") or 2.0))),
-        workers=max(1, min(8, int(args.get("workers") or 2))),
+        budget_usd=max(0.01, min(2.0, budget_value)),  # same cap as router (bug10c)
+        workers=max(1, min(8, workers_value)),
         story_notes=story_notes,
         execution_mode="reader_first",
         comic_format=comic_format,
@@ -972,3 +989,6 @@ def register(reg) -> None:
         if spec["name"] not in reg.tools and spec["name"] not in reg.reserved:
             close_object_schemas(spec["parameters"])
             reg.tool(spec, handler, kind=kind, group="app", always_ask=always_ask)
+            if not hasattr(reg, "app_tools"):
+                reg.app_tools = set()
+            reg.app_tools.add(spec["name"])

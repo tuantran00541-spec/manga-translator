@@ -34,6 +34,37 @@ _ENGLISH_CONTENT_WORDS = frozenset(
     "everyone somebody nobody where when why how which whose about after before because could "
     "should would there here then".split()
 )
+# Words that are common Titlecase comic/UI/action phrases (not personal names),
+# checked only inside the proper-name-only echo exemption in is_untranslated_leak.
+_COMMON_TITLECASE_NON_NAMES = frozenset(
+    "attack now skill activated level up down mission failed complete completed clear cleared "
+    "quest system error warning danger power magic sword shield battle fight kill die dead death "
+    "win lose game over start end open close next back chapter episode part page stage floor "
+    "rank class status window alert notice target locked unlocked acquired obtained gained lost "
+    "hit miss critical damage heal defend guard retreat charge fire ice wind dark light shadow "
+    "blood king queen lord master knight guild dungeon tower gate portal dragon demon monster "
+    "room hall academy records ruins northern southern eastern western european".split()
+)
+_NAME_PARTICLES = frozenset({"de", "del", "della", "la", "le", "van", "von", "da", "di", "du", "el", "al", "st"})
+
+
+def _is_proper_name_shape(raw_words: list[str]) -> bool:
+    """True for Titlecase/initial/Mc-prefixed/particle personal names (1-4 tokens)."""
+    if not raw_words or len(raw_words) > 4:
+        return False
+    has_substantive_name = False
+    for idx, w in enumerate(raw_words):
+        if w.lower() in _NAME_PARTICLES and 0 < idx < len(raw_words) - 1 or (
+            w.lower() in _NAME_PARTICLES and idx == 0 and len(raw_words) >= 2
+        ):
+            continue
+        if len(w) == 1 and w.isupper():
+            continue
+        if w[:1].isupper() and any(c.islower() for c in w[1:]) and not w.isupper():
+            has_substantive_name = True
+            continue
+        return False
+    return has_substantive_name
 _CONFUSABLES = str.maketrans({
     "\u2018": "'", "\u2019": "'", "\u201a": "'", "\u201c": '"', "\u201d": '"', "\u201e": '"',
     "\u00a0": " ", "\u2026": "...", "\u2014": "-", "\u2013": "-",
@@ -57,10 +88,6 @@ def _normalize_for_script_check(text: str) -> str:
         " " if char.isspace() else ("" if unicodedata.category(char) == "Cf" else char)
         for char in normalized
     )
-
-
-def _ascii_words(text: str) -> list[str]:
-    return _ASCII_WORD.findall(unicodedata.normalize("NFKC", text or ""))
 
 
 def _letter_words(text: str) -> list[str]:
@@ -95,20 +122,6 @@ def _english_segment_spans(line: str) -> list[tuple[int, int]]:
             flush()
     flush()
     return spans
-
-
-def _strip_english_segments(line: str) -> str:
-    spans = _english_segment_spans(line)
-    if not spans:
-        return line
-    out, pos = [], 0
-    for start, end in spans:
-        while end < len(line) and not line[end].isalnum() and not line[end].isspace():
-            end += 1
-        out.append(line[pos:start])
-        pos = end
-    out.append(line[pos:])
-    return re.sub(r"\s+", " ", "".join(out)).strip()
 
 
 def _line_is_english(line: str) -> bool:
@@ -170,6 +183,8 @@ def is_untranslated_leak(
             return False
     if all(w in _KEEP_VERBATIM_ASCII for w in words):
         return False
+    if _FOREIGN_SCRIPT.search(norm):
+        return True
     if _untranslated_english(text):
         return True
     if not _has_non_ascii_letter(norm):
@@ -180,77 +195,23 @@ def is_untranslated_leak(
         if src_words and not _has_non_ascii_letter(src_norm):
             joined = " ".join(words)
             if joined == " ".join(src_words) and sum(len(w) for w in words) >= 3:
+                # Proper-name-only line (Academy ch5 p020: source
+                # '"ESMERALDA RISNERGER."', model returned the name in
+                # Titlecase): the correct rendering IS the name verbatim.
+                # Flagging it as a leak dropped the id after repair
+                # returned the same name, blanking a cleaned bubble.
+                # All-caps echoes (untranslated signs/sentences) and any
+                # known English word stay leaks.
+                raw_words = _letter_words(norm)
+                if (_is_proper_name_shape(raw_words)
+                        and not any(w in _SINGLE_WORD_EN_LEAKS
+                                    or w in _ENGLISH_WORDS
+                                    or w in _ENGLISH_CONTENT_WORDS
+                                    or w in _COMMON_TITLECASE_NON_NAMES
+                                    for w in words)):
+                    return False
                 if len(words) >= 2 or words[0] in _SINGLE_WORD_EN_LEAKS or words[0] in _ENGLISH_WORDS or words[0] in _ENGLISH_CONTENT_WORDS:
                     return True
     return False
 
 
-def _missing_diacritics(text: str) -> bool:
-    for line in text.splitlines():
-        line = _normalize_for_script_check(line)
-        if _has_non_ascii_letter(line):
-            continue
-        words = [word.lower() for word in _ascii_words(line)]
-        if sum(word in _BARE_VIETNAMESE for word in words) >= 2:
-            return True
-    return False
-
-
-def _line_is_latin_noise(line: str) -> bool:
-    words = _ascii_words(line)
-    if any(len(word) >= 2 for word in words) or _has_non_ascii_letter(line):
-        return False
-    normalized = _normalize_for_script_check(line)
-    return "/" in normalized or len(words) >= 2
-
-
-def _latin_noise(text: str) -> bool:
-    return any(_line_is_latin_noise(line) for line in str(text or "").splitlines())
-
-
-def _line_is_hangul_misread(source: str, line: str) -> bool:
-    if not _HANGUL.search(source or ""):
-        return False
-    if _has_non_ascii_letter(line):
-        return False
-    words = _ascii_words(line)
-    return bool(words) and not any(
-        char.lower() in _VOWELS for word in words for char in word
-    )
-
-
-def _hangul_misread(source: str, text: str) -> bool:
-    if not _HANGUL.search(source or ""):
-        return False
-    return any(_line_is_hangul_misread(source, line) for line in str(text or "").splitlines())
-
-
-def _filter_foreign_lines(value: str, source: str) -> str:
-    lines = str(value or "").splitlines()
-    if not any(_has_non_ascii_letter(line) for line in lines):
-        if _untranslated_english(value):
-            return ""
-        kept = [line for line in lines
-                if not (_missing_diacritics(line) or _latin_noise(line)
-                        or _hangul_misread(source, line))]
-        return "\n".join(kept)
-    kept = []
-    ascii_lines = [line for line in lines if not _has_non_ascii_letter(line)]
-    ascii_group_english = (
-        bool(ascii_lines)
-        and not any(_untranslated_english(line) for line in ascii_lines)
-        and _untranslated_english("\n".join(ascii_lines)))
-    for line in lines:
-        if _FOREIGN_SCRIPT.search(line):
-            continue
-        if not _has_non_ascii_letter(line):
-            if (ascii_group_english or _untranslated_english(line) or _missing_diacritics(line)
-                    or _latin_noise(line)
-                    or _hangul_misread(source, line)):
-                continue
-            kept.append(line)
-        else:
-            stripped = _strip_english_segments(line)
-            if stripped.strip():
-                kept.append(stripped)
-    return "\n".join(kept)

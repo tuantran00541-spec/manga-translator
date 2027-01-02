@@ -317,18 +317,10 @@ class PipelineMasksMixin:
                     pack_atlas=bool(settings.get("pack_atlas", True)),
                     max_calls=max(1, min(20, int(settings.get("max_api_calls_per_chapter", 3)))),
                 )
+                from app.preserve_ink import restore_preserve_region
+
                 for region in preserve_regions or []:
-                    if not isinstance(region, dict):
-                        continue
-                    try:
-                        rx1, rx2 = sorted((int(region.get("x1", 0)), int(region.get("x2", 0))))
-                        ry1, ry2 = sorted((int(region.get("y1", 0)), int(region.get("y2", 0))))
-                    except (TypeError, ValueError):
-                        continue
-                    rx1, rx2 = max(0, rx1), min(img_w, rx2)
-                    ry1, ry2 = max(0, ry1), min(img_h, ry2)
-                    if rx2 > rx1 and ry2 > ry1:
-                        updated_clean[ry1:ry2, rx1:rx2] = original[ry1:ry2, rx1:rx2]
+                    restore_preserve_region(updated_clean, original, region)
 
                 changed_pixels = np.any(updated_clean != base_clean, axis=2)
                 ai_path, ai_mask_path = self._ai_repaint_paths(processed_dir, img_path)

@@ -12,7 +12,7 @@ from app.routers.ai_mode import AIModeStartRequest
 
 
 def test_provider_registry_uses_fixed_https_endpoints():
-    assert set(PROVIDERS) == {"gemini", "deepseek", "openai", "openrouter"}
+    assert set(PROVIDERS) == {"gemini", "deepseek", "openai", "openrouter", "fpt"}
     assert PROVIDERS["openai"].chat_url == "https://api.openai.com/v1/chat/completions"
     assert all(provider.api_base.startswith("https://") for provider in PROVIDERS.values())
 
@@ -68,6 +68,10 @@ def test_model_listing_normalizes_gemini_names(monkeypatch):
         "provider": "gemini",
         "provider_label": "Google Gemini",
         "models": ["gemini-flash", "gemini-pro"],
+        "model_details": [
+            {"id": "gemini-flash", "name": "gemini-flash"},
+            {"id": "gemini-pro", "name": "gemini-pro"},
+        ],
     }
 
 

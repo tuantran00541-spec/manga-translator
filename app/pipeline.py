@@ -22,11 +22,7 @@ from app.pipelines import (
     resolve_manga_model_path,
     resolve_pipeline_profile,
 )
-from app.pipelines.manhwa import (
-    collect_shared_seam_detections,
-    ingest_webtoon_pages,
-    map_seam_detection_to_page,
-)
+from app.pipelines.manhwa import collect_shared_seam_detections, ingest_webtoon_pages
 from app.detector.boxes import BubbleBox
 from app.detector.bubble_mask import shift_bubble_mask
 from app.detector.kiuyha_detector import KiuyhaTextDetector
@@ -414,27 +410,20 @@ class ChapterPipeline(PageProcessingMixin, PipelineEditingMixin):
             save_manifest_raw(chapter_id, manifest)
         return manifest
 
-    @staticmethod
-    def _map_seam_detection_to_page(
-        box: BubbleBox,
-        *,
-        seam_source_y1: int,
-        page_source_y1: int,
-        page_height: int,
-    ) -> BubbleBox | None:
-        return map_seam_detection_to_page(
-            box,
-            seam_source_y1=seam_source_y1,
-            page_source_y1=page_source_y1,
-            page_height=page_height,
-        )
 
     @staticmethod
     def _shift_detection_y(box: BubbleBox, offset_y: int) -> BubbleBox:
         core = getattr(box, "core", None)
         if core is not None:
             core = (core[0], core[1] + offset_y, core[2], core[3] + offset_y)
+        obb = getattr(box, "obb", None)
+        shifted_obb = (
+            [[int(pt[0]), int(pt[1]) + offset_y] for pt in obb]
+            if isinstance(obb, (list, tuple)) and len(obb) == 4
+            else obb
+        )
         return replace(box, y1=box.y1 + offset_y, y2=box.y2 + offset_y, core=core,
+                       obb=shifted_obb,
                        bubble_mask=shift_bubble_mask(getattr(box, "bubble_mask", None), 0, offset_y))
 
     def _shared_seam_detections(
@@ -509,6 +498,10 @@ class ChapterPipeline(PageProcessingMixin, PipelineEditingMixin):
                     target_page["boxes"] = committed_boxes
                     if page_data.get("balloons") or not target_page.get("balloons"):
                         target_page["balloons"] = page_data.get("balloons", [])
+                    if page_data.get("preserve_regions") is not None:
+                        # Persist ink_mask attached during clean so render/verify
+                        # and re-edits never regress to full-rect preserve restores.
+                        target_page["preserve_regions"] = list(page_data["preserve_regions"])
                     target_page["detection_state"] = page_data.get(
                         "detection_state", "verified"
                     )
@@ -680,7 +673,6 @@ class ChapterPipeline(PageProcessingMixin, PipelineEditingMixin):
         page_indices: list[int],
         workers: int = PIPELINE_DEFAULT_WORKERS,
         progress_callback: Callable[[int], None] | None = None,
-        screen=None,
         cancel_check=None,
     ) -> dict:
         run_started_at = time.perf_counter()
@@ -780,7 +772,6 @@ class ChapterPipeline(PageProcessingMixin, PipelineEditingMixin):
                 "stitch_core": stitch_core,
                 "supplemental_detections": shared_seam_detections.get(idx),
                 "seam_context_unavailable": idx in seam_context_unavailable,
-                "screen": screen,
                 "pre_detected": idx in pre_detected_indices,
             }
             if active_detector is not self.detector:
@@ -1008,7 +999,7 @@ class ChapterPipeline(PageProcessingMixin, PipelineEditingMixin):
         progress_callback: Callable[[int], None] | None,
         cancel_check=None,
     ) -> None:
-        from app.inpaint.api_inpaint import composite_api_region, inpaint_regions_via_api, is_unedited_ai_echo
+        from app.inpaint.api_inpaint import inpaint_regions_via_api
 
         # Pool complex clusters across EVERY pending page in the chapter and prioritize highest complexity.
         global_entries: list[dict] = []
@@ -1068,37 +1059,17 @@ class ChapterPipeline(PageProcessingMixin, PipelineEditingMixin):
                 tmp_clean_path = Path(tmp_clean_val)
                 clean_image = read_image(tmp_clean_path)
 
-                api_applied = 0
-                for item_idx, item in enumerate(deferred_items):
-                    ai_crop = resolved_by_key.get((slot_idx, item_idx))
-                    if ai_crop is not None and is_unedited_ai_echo(item.get("crop"), ai_crop, item["local_mask"]):
-                        logger.warning(
-                            "Chapter {} page {} rejecting AI inpaint crop at {}: near-identical unedited source",
-                            chapter_id,
-                            page_idx,
-                            item["crop_box"],
-                        )
-                        ai_crop = None
-                    if ai_crop is not None:
-                        x1,y1,x2,y2 = item["crop_box"]
-                        previous = clean_image[y1:y2,x1:x2].copy()
-                        clean_image = composite_api_region(
-                            clean_image,
-                            ai_crop,
-                            item["local_mask"],
-                            item["crop_box"],
-                            feather=True,
-                        )
-                        if not np.array_equal(clean_image[y1:y2,x1:x2], previous):
-                            api_applied += 1
-                            continue
-                    if not item.get("already_local"):
-                        clean_image = self.inpainter._smart_paint_region(
-                            clean_image,
-                            item["local_mask"],
-                            item["crop_box"],
-                            hole=item.get("hole"),
-                        )
+                from app.inpaint.router import apply_api_batch
+
+                page_outputs = [resolved_by_key.get((slot_idx, item_idx)) for item_idx in range(len(deferred_items))]
+                clean_image, api_applied = apply_api_batch(
+                    self.inpainter,
+                    clean_image,
+                    deferred_items,
+                    page_outputs,
+                    log_prefix=f"Chapter {chapter_id} page {page_idx}",
+                    record_metric=False,
+                )
                 logger.info(
                     "Chapter {} page {} Hybrid AI batch: {} candidates -> {} applied, {} fallback",
                     chapter_id,

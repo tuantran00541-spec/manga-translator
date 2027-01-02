@@ -26,10 +26,10 @@ from app.routers.image import _current_rendered_path, _fallback_page_path
 
 def _sig_ctx(manifest: dict):
     try:
-        from app.ai_mode.job_rendering import _signature_context
-        return _signature_context(manifest)
+        from app.render.identity import _signature_context_full
+        return _signature_context_full(manifest)
     except Exception:
-        return None, None
+        return None, None, {}
 from app.routers.render_commit import layout_conflict_reviews, render_page
 from app.schemas import RenderRequest
 from app.security import validate_chapter_id, validate_image_size, validate_managed_path
@@ -38,6 +38,17 @@ from app.region_policy import text_object_in_preserve_region
 
 
 router = APIRouter(prefix="/api", tags=["export"])
+
+
+def _render_group_workers(use_global_seam: bool, groups: list[list[int]]) -> int:
+    # A global-seam group commits every member page to the manifest at once.
+    # Rendering a singleton group beside it makes one commit stale the
+    # other's snapshot, so the whole chapter render dies with 409 even
+    # though nothing changed outside the render itself. The global group
+    # dominates the work, so serializing groups costs ~nothing.
+    if use_global_seam and any(len(group) > 1 for group in groups):
+        return 1
+    return min(4, max(1, len(groups)))
 
 
 BLOCKER_LABELS = {
@@ -210,15 +221,22 @@ def _stitch_png_to_file(
 
     if len(paths) == 1:
         width, y1, y2 = metadata[0]
+        if y1 == 0 and y2 == metadata[0][2] and paths[0].suffix.lower() == ".png":
+            with Image.open(paths[0]) as source:
+                full_h = source.height
+            if y1 == 0 and y2 == full_h:
+                import shutil
+                shutil.copyfile(paths[0], output_path)
+                return
         with Image.open(paths[0]) as source:
             image = source.convert("RGB")
             try:
                 if y1 == 0 and y2 == image.height:
-                    image.save(output_path, format="PNG")
+                    image.save(output_path, format="PNG", compress_level=1)
                 else:
                     cropped = image.crop((0, y1, width, y2))
                     try:
-                        cropped.save(output_path, format="PNG")
+                        cropped.save(output_path, format="PNG", compress_level=1)
                     finally:
                         cropped.close()
             finally:
@@ -245,16 +263,32 @@ def _stitch_png_to_file(
                 finally:
                     image.close()
             target_y += y2 - y1
-        canvas.save(output_path, format="PNG")
+        canvas.save(output_path, format="PNG", compress_level=1)
     finally:
         canvas.close()
 
 
-def _export_path_for_page(chapter_id: str, page_index: int, page: dict, manifest: dict) -> Path:
+def _export_path_for_page(
+    chapter_id: str,
+    page_index: int,
+    page: dict,
+    manifest: dict,
+    *,
+    size_bands=None,
+    precomputed_fonts_rev=None,
+    precomputed_group_key: str | None = None,
+) -> Path:
     if page.get("skipped"):
         path = _fallback_page_path(chapter_id, page)
     else:
-        path = _current_rendered_path(chapter_id, page_index, manifest)
+        path = _current_rendered_path(
+            chapter_id,
+            page_index,
+            manifest,
+            size_bands=size_bands,
+            precomputed_fonts_rev=precomputed_fonts_rev,
+            precomputed_group_key=precomputed_group_key,
+        )
         if path is None:
             raise HTTPException(
                 409,
@@ -385,9 +419,15 @@ def _snapshot_export_inputs(chapter_id: str, force: bool = False) -> list[dict]:
         if conflicts and not force:
             raise HTTPException(409, {"code": "render_incomplete", "blocker_count": len(conflicts), "reviews": conflicts[:20]})
         # I-J1/I-R3: stale renders and recorded fit blockers forbid export.
+        # Policy-only items (title_policy_pending) stay visible in reports
+        # without blocking export (aligned with blocker_ledger).
+        from app.blocker_ledger import _POLICY_KINDS
         from app.manifest_utils import finish_blockers as _finish_blockers
 
-        gate_blockers = _finish_blockers(manifest)
+        gate_blockers = [
+            b for b in _finish_blockers(manifest)
+            if not (isinstance(b, dict) and str(b.get("kind") or "") in _POLICY_KINDS)
+        ]
         if gate_blockers and not force:
             raise HTTPException(409, {
                 "code": "finish_blocked",
@@ -395,8 +435,13 @@ def _snapshot_export_inputs(chapter_id: str, force: bool = False) -> list[dict]:
                 "blockers": gate_blockers[:20],
             })
         snapshot: list[dict] = []
+        _b, _f, _gkeys = _sig_ctx(manifest)
         for page_index, page in enumerate(manifest.get("pages", [])):
-            path = _export_path_for_page(chapter_id, page_index, page, manifest)
+            path = _export_path_for_page(
+                chapter_id, page_index, page, manifest,
+                size_bands=_b, precomputed_fonts_rev=_f,
+                precomputed_group_key=_gkeys.get(page_index),
+            )
             try:
                 revision = _file_revision(path)
             except OSError as exc:
@@ -429,6 +474,7 @@ def _export_snapshot_is_current(chapter_id: str, snapshot: list[dict]) -> bool:
     pages = manifest.get("pages", [])
     if len(snapshot) != len(pages):
         return False
+    _b, _f, _gkeys = _sig_ctx(manifest)
     for item in snapshot:
         page_index = int(item["page_index"])
         if page_index < 0 or page_index >= len(pages):
@@ -445,21 +491,17 @@ def _export_snapshot_is_current(chapter_id: str, snapshot: list[dict]) -> bool:
         ):
             return False
         try:
-            path = _export_path_for_page(chapter_id, page_index, page, manifest)
+            path = _export_path_for_page(
+                chapter_id, page_index, page, manifest,
+                size_bands=_b, precomputed_fonts_rev=_f,
+                precomputed_group_key=_gkeys.get(page_index),
+            )
             revision = _file_revision(path)
         except (HTTPException, OSError):
             return False
         if path != item["path"] or revision != item["revision"]:
             return False
     return True
-
-
-@router.get("/export/{chapter_id}/preflight")
-def export_preflight(chapter_id: str) -> dict:
-    validate_chapter_id(chapter_id)
-    with get_manifest_lock(chapter_id):
-        manifest = load_manifest_raw(chapter_id)
-        return _preflight_copy(manifest)
 
 
 def _record_fit_blockers(
@@ -585,7 +627,7 @@ def render_chapter(chapter_id: str, force: bool = False) -> dict:
     skipped = 0
     restore_failures: list[dict] = []
     review_list: list[dict] = []
-    max_workers = min(4, max(1, len(groups)))
+    max_workers = _render_group_workers(profile.use_global_seam, groups)
     if max_workers <= 1:
         group_results = [_render_group(g) for g in groups]
     else:
@@ -715,7 +757,9 @@ def _refresh_stale_export_renders(chapter_id: str) -> None:
     stale: list[int] = []
     with get_manifest_lock(chapter_id):
         manifest = load_manifest_raw(chapter_id)
-        _b, _f = _sig_ctx(manifest)
+        if manifest.get("intermediates_pruned"):
+            return
+        _b, _f, _gkeys = _sig_ctx(manifest)
         for page_index, page in enumerate(manifest.get("pages") or []):
             if not isinstance(page, dict) or page.get("skipped") or page.get("process_required"):
                 continue
@@ -723,7 +767,8 @@ def _refresh_stale_export_renders(chapter_id: str) -> None:
             if not clean_rel:
                 continue
             if _current_rendered_path(chapter_id, page_index, manifest,
-                                      size_bands=_b, precomputed_fonts_rev=_f) is not None:
+                                      size_bands=_b, precomputed_fonts_rev=_f,
+                                      precomputed_group_key=_gkeys.get(page_index)) is not None:
                 continue
             try:
                 clean_path = validate_managed_path(clean_rel, PROCESSED_DIR / chapter_id)
@@ -739,7 +784,10 @@ def _refresh_stale_export_renders(chapter_id: str) -> None:
                 if page_index >= len(pages):
                     continue
                 page = pages[page_index]
-                if _current_rendered_path(chapter_id, page_index, latest) is not None:
+                _b2, _f2, _gkeys2 = _sig_ctx(latest)
+                if _current_rendered_path(chapter_id, page_index, latest,
+                                          size_bands=_b2, precomputed_fonts_rev=_f2,
+                                          precomputed_group_key=_gkeys2.get(page_index)) is not None:
                     continue
                 req = _render_request_from_page(chapter_id, page_index, page)
             render_page(req)
@@ -760,6 +808,12 @@ def write_chapter_archive(chapter_id: str, force: bool = False, options: ExportO
     tmp_archive = out_dir / f"chapter_{chapter_id}.export.{uuid.uuid4().hex[:12]}.tmp"
 
     _refresh_stale_export_renders(chapter_id)
+    manifest_path = PROCESSED_DIR / chapter_id / "manifest.json"
+    try:
+        st_before = manifest_path.stat()
+        manifest_rev_before = (st_before.st_mtime_ns, st_before.st_size)
+    except OSError:
+        manifest_rev_before = None
     snapshot = _snapshot_export_inputs(chapter_id, force)
     groups: dict[int, list[dict]] = {}
     for item in snapshot:
@@ -844,16 +898,28 @@ def write_chapter_archive(chapter_id: str, force: bool = False, options: ExportO
                                 pass
 
         with get_manifest_lock(chapter_id):
-            if not _export_snapshot_is_current(chapter_id, snapshot):
-                raise HTTPException(
-                    409,
-                    "Chapter changed while export was running. Export again to include the latest edits.",
-                )
-            current_manifest = load_manifest_raw(chapter_id)
-            _editorial_gate_or_409(current_manifest, require_final_approval=True, force=force)
-            conflicts = layout_conflict_reviews(current_manifest)
-            if conflicts and not force:
-                raise HTTPException(409, {"code": "render_incomplete", "blocker_count": len(conflicts), "reviews": conflicts[:20]})
+            manifest_unchanged = False
+            if manifest_rev_before is not None:
+                try:
+                    st_after = manifest_path.stat()
+                    if (st_after.st_mtime_ns, st_after.st_size) == manifest_rev_before:
+                        manifest_unchanged = all(
+                            item["path"].is_file() and _file_revision(item["path"]) == item["revision"]
+                            for item in snapshot
+                        )
+                except OSError:
+                    manifest_unchanged = False
+            if not manifest_unchanged:
+                if not _export_snapshot_is_current(chapter_id, snapshot):
+                    raise HTTPException(
+                        409,
+                        "Chapter changed while export was running. Export again to include the latest edits.",
+                    )
+                current_manifest = load_manifest_raw(chapter_id)
+                _editorial_gate_or_409(current_manifest, require_final_approval=True, force=force)
+                conflicts = layout_conflict_reviews(current_manifest)
+                if conflicts and not force:
+                    raise HTTPException(409, {"code": "render_incomplete", "blocker_count": len(conflicts), "reviews": conflicts[:20]})
             atomic_replace(tmp_archive, final_archive)
     finally:
         if tmp_archive.exists():

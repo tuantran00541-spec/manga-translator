@@ -138,38 +138,6 @@ def test_failed_render_commit_keeps_file_when_manifest_still_says_rendered(monke
 
 
 
-def test_rendered_image_endpoint_409s_when_no_current_render(monkeypatch, tmp_path):
-    manifest = _manifest_with_pages([{"rendered": False, "original": "000.png"}])
-    monkeypatch.setattr(image_router, "load_manifest_raw", lambda _: manifest)
-    with pytest.raises(HTTPException) as excinfo:
-        image_router.get_image(CHAPTER, 0, "rendered")
-    assert excinfo.value.status_code == 409
-
-
-def test_rendered_image_endpoint_serves_current_render(monkeypatch, tmp_path):
-    out_dir = tmp_path / "output"
-    rendered = _write_png(out_dir / CHAPTER / "page_000.png")
-    manifest = _manifest_with_pages([{"rendered": True, "original": "000.png"}])
-    monkeypatch.setattr(image_router, "OUTPUT_DIR", out_dir)
-    monkeypatch.setattr(image_router, "load_manifest_raw", lambda _: manifest)
-    monkeypatch.setattr(image_router, "render_artifact_is_current", lambda *_a, **_k: True)
-    response = image_router.get_image(CHAPTER, 0, "rendered")
-    assert response.status_code == 200
-    assert Path(str(response.path)).resolve() == rendered.resolve()
-
-
-def test_original_image_endpoint_still_serves(monkeypatch, tmp_path):
-    raw_dir = tmp_path / "raw"
-    original = _write_png(raw_dir / CHAPTER / "000.png")
-    manifest = _manifest_with_pages([{"rendered": False, "original": str(original)}])
-    monkeypatch.setattr(image_router, "RAW_DIR", raw_dir)
-    monkeypatch.setattr(image_router, "load_manifest_raw", lambda _: manifest)
-    response = image_router.get_image(CHAPTER, 0, "original")
-    assert response.status_code == 200
-
-
-
-
 def _sync_recorder(monkeypatch):
     from app.dependencies import pipeline as pipeline_instance
 

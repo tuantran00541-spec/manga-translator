@@ -123,34 +123,6 @@ class _BlobSession(_Session):
         return [cols]
 
 
-def test_second_pass_takes_only_first_pass_boxes_the_letter_model_still_reads():
-    image = _text_slice()
-    session = _BlobSession()
-    detector = KiuyhaTextDetector("unused", session=session)
-    first = detector.text_boxes(image)
-    runs = len(session.blobs)
-    clean = image.copy()
-    clean[1100:1400] = (250, 235, 220)
-    leftovers = detector.leftover_boxes(clean, first)
-    assert len(leftovers) == 2 and not any(1100 <= b.y1 < 1400 for b in leftovers)
-    assert len(session.blobs) == runs, "the box model is not run again"
-    assert detector.leftover_boxes(image, []) == []
-
-
-def test_leftover_mask_is_folded_into_the_saved_first_pass_box():
-    from app.detector.boxes import BubbleBox
-    from app.page_processing import _fold_leftover
-
-    record = {"x1": 10, "y1": 10, "x2": 50, "y2": 30, "_mask_array": np.full((20, 40), 255, np.uint8)}
-    leftover = BubbleBox(25, 20, 65, 40, 0.9, np.full((20, 40), 255, np.uint8))
-    _fold_leftover([record], leftover)
-    assert (record["x1"], record["y1"], record["x2"], record["y2"]) == (10, 10, 65, 40)
-    assert record["_mask_array"].shape == (30, 55)
-    assert record["_mask_array"][25, 50] == 255 and record["_mask_array"][25, 5] == 0
-
-
-
-
 def test_pipeline_detect_names_the_model_and_reports_timing():
     detector = KiuyhaTextDetector("models/kiuyha-tuned-1023.onnx", session=_BlobSession())
     boxes = detector.detect(_text_slice())
@@ -162,29 +134,6 @@ def test_pipeline_detect_names_the_model_and_reports_timing():
 
 
 
-
-
-def test_pieces_of_one_text_from_different_passes_become_one_box():
-    from app.detector.kiuyha_detector import _union_coherent
-
-    image = np.full((600, 800, 3), 255, np.uint8)
-    for x in range(110, 700, 40):
-        image[120:150, x:x + 20] = 0
-    for x in range(110, 300, 40):
-        image[415:445, x:x + 20] = 0
-    pieces = [(100, 100, 400, 160, 0.9), (350, 100, 700, 160, 0.8), (100, 400, 300, 450, 0.7)]
-    assert _union_coherent(image, pieces) == [(100, 100, 700, 160, 0.9), (100, 400, 300, 450, 0.7)]
-    assert len(_union_coherent(image, [(0, 0, 100, 100, 0.9), (95, 95, 200, 200, 0.9)])) == 2, "a touching corner is two texts"
-
-
-def test_two_texts_sharing_a_line_are_not_merged_before_letters():
-    from app.detector.kiuyha_detector import _union_coherent
-
-    image = np.full((300, 800, 3), 255, np.uint8)
-    cv2.putText(image, "HELLO", (120, 130), cv2.FONT_HERSHEY_DUPLEX, 1.2, (0, 0, 0), 3)
-    cv2.putText(image, "WORLD", (500, 190), cv2.FONT_HERSHEY_DUPLEX, 1.2, (0, 0, 0), 3)
-    pair = [(100, 100, 400, 200, 0.9), (350, 100, 700, 200, 0.9)]
-    assert len(_union_coherent(image, pair)) == 2
 
 
 def test_a_rescued_word_needs_a_letter_standing_inside_its_box():
@@ -306,16 +255,6 @@ def test_two_touching_lines_are_never_cut_through():
     letters[311:312, 300:340] = True
     box = _text_box(0, 338, 700, 758, 0.9, letters.copy(), "kiuyha", letters)
     assert len(_split_blocks(box)) == 1
-
-
-def test_two_bubbles_side_by_side_are_not_joined():
-    from app.detector.kiuyha_detector import _union_coherent
-
-    image = np.full((300, 700, 3), 255, np.uint8)
-    cv2.putText(image, "HELLO", (20, 120), cv2.FONT_HERSHEY_DUPLEX, 1.2, (0, 0, 0), 3)
-    cv2.putText(image, "WORLD", (420, 120), cv2.FONT_HERSHEY_DUPLEX, 1.2, (0, 0, 0), 3)
-    pair = [(0, 0, 300, 200, 0.9), (285, 10, 585, 210, 0.9)]
-    assert len(_union_coherent(image, pair)) == 2, "an edge sliver is a neighbour bubble, not a fragment"
 
 
 def test_two_texts_side_by_side_split_into_their_own_boxes():
@@ -466,53 +405,12 @@ def test_flat_lettering_without_the_flat_path_uses_a_local_ink_mask(monkeypatch)
     _assert_ink_mask_box(image, boxes[0])
 
 
-def test_one_connected_shape_the_letter_model_cannot_read_is_still_dropped(monkeypatch):
-    _blind_ctd(monkeypatch)
-    image = np.full((1280, 1280, 3), (230, 220, 210), np.uint8)
-    for x in range(100, 301, 40):
-        cv2.line(image, (x, 100), (x, 260), (60, 50, 40), 6)
-    for y in range(100, 261, 40):
-        cv2.line(image, (100, y), (300, y), (60, 50, 40), 6)
-    boxes = KiuyhaTextDetector("unused", session=_BlobSession()).text_boxes(image)
-    assert boxes == []
-
-
 def test_a_faint_box_the_letter_model_cannot_read_is_still_dropped(monkeypatch):
     _blind_ctd(monkeypatch)
     image = np.full((1280, 1280, 3), (200, 180, 160), np.uint8)
     image[100:160, 100:300] = (60, 50, 40)
     boxes = KiuyhaTextDetector("unused", session=_FixedSession([(100, 100, 300, 160, 0.4)])).text_boxes(image)
     assert boxes == []
-
-
-def test_a_vertical_sign_is_found_when_the_upright_passes_see_nothing(monkeypatch):
-    _blind_ctd(monkeypatch)
-    image = np.full((900, 300, 3), (200, 180, 160), np.uint8)
-    detector = KiuyhaTextDetector("unused", session=_FixedSession([]))
-    sideways = iter([[(101, 50, 201, 150, 0.8)], [(699, 150, 799, 250, 0.7)]])
-
-    def raw_boxes(blob_image):
-        if blob_image.shape[1] > blob_image.shape[0]:
-            return next(sideways)
-        return []
-
-    monkeypatch.setattr(detector, "raw_boxes", raw_boxes)
-    found = detector.detect_slice(image)
-    assert len(found) == 1, "both sideways passes map onto the one upright box"
-    from app.knobs import knob
-
-    pad = knob("detect.box_pad")
-    assert found[0][:4] == (50 - pad, 699 - pad, 150 + pad, 799 + pad)
-    assert found[0][4] == 0.8
-
-
-def test_sideways_boxes_below_the_page_bar_are_not_kept(monkeypatch):
-    _blind_ctd(monkeypatch)
-    image = np.full((900, 300, 3), (200, 180, 160), np.uint8)
-    detector = KiuyhaTextDetector("unused", session=_FixedSession([]))
-    monkeypatch.setattr(detector, "raw_boxes",
-                        lambda blob_image: [(100, 50, 200, 150, 0.4)] if blob_image.shape[1] > blob_image.shape[0] else [])
-    assert detector.detect_slice(image) == []
 
 
 class _GivenSession(_Session):
@@ -680,29 +578,6 @@ def test_page_pass_keeps_medium_scores_for_segmenter_verification(monkeypatch):
     assert [box[4] for box in rescue] == [0.18, 0.35]
 
 
-def test_a_small_box_with_no_letter_mask_is_kept_for_review(monkeypatch):
-    from app.detector import kiuyha_detector as kd
-
-    image = np.full((600, 800, 3), 255, np.uint8)
-
-    def no_mask(_image, core, with_letters=False):
-        x1, y1, x2, y2 = core
-        empty = np.zeros((y2 - y1, x2 - x1), bool)
-        return ((x1, y1, x2, y2), empty, empty)
-
-    monkeypatch.setattr(kd, "letter_mask", no_mask)
-    detector = KiuyhaTextDetector("unused", session=_Session([1, 3, 1280, 1280]))
-    monkeypatch.setattr(detector, "_raw_slice_boxes",
-                        lambda _image: [(100, 100, 220, 180, 0.9), (100, 300, 700, 600, 0.9)])
-    monkeypatch.setattr(detector, "_rescue_boxes", lambda _image, kept: [])
-    boxes = detector.text_boxes(image)
-    assert {(b.x1, b.y1, b.x2, b.y2) for b in boxes} == {(100, 100, 220, 180), (100, 300, 700, 600)}
-    for box in boxes:
-        assert box.needs_review and box.ocr_eligible and not box.safe_to_inpaint
-        assert box.deferred_reason in {"missing_glyph_mask", "insufficient_glyph_components"}
-        assert box.mask is None
-
-
 def test_a_detection_without_a_glyph_mask_keeps_textured_art_for_review(monkeypatch):
     _blind_ctd(monkeypatch)
     image = np.full((500, 600, 3), (160, 140, 215), np.uint8)
@@ -715,25 +590,6 @@ def test_a_detection_without_a_glyph_mask_keeps_textured_art_for_review(monkeypa
 
     assert box.needs_review and not box.safe_to_inpaint
     assert box.mask is None
-
-
-def test_a_leftover_without_a_usable_mask_leaves_its_record_unfolded():
-    from app.detector.boxes import BubbleBox
-    from app.page_processing import _fold_leftover
-
-    record = {"x1": 10, "y1": 10, "x2": 50, "y2": 30, "_mask_array": np.full((20, 40), 255, np.uint8)}
-    _fold_leftover([record], BubbleBox(25, 20, 65, 40, 0.9, None))
-    assert (record["x1"], record["y1"], record["x2"], record["y2"]) == (10, 10, 50, 30)
-    assert record["_mask_array"].shape == (20, 40)
-
-
-def test_a_leftover_matching_no_record_is_left_as_stored():
-    from app.detector.boxes import BubbleBox
-    from app.page_processing import _fold_leftover
-
-    record = {"x1": 10, "y1": 10, "x2": 50, "y2": 30, "_mask_array": np.full((20, 40), 255, np.uint8)}
-    _fold_leftover([record], BubbleBox(200, 200, 240, 220, 0.9, np.full((20, 40), 255, np.uint8)))
-    assert (record["x1"], record["y1"], record["x2"], record["y2"]) == (10, 10, 50, 30)
 
 
 def test_kiuyha_model_contract_validates_io_and_shipped_weights():
@@ -775,36 +631,6 @@ def test_kiuyha_model_contract_validates_io_and_shipped_weights():
             sess = ort.InferenceSession(str(path), providers=["CPUExecutionProvider"])
             c = validate_kiuyha_session(sess)
             assert c.input_size == 1280 and c.output_channels == 5
-
-
-def test_overview_pass_catches_oversized_display_text_and_skips_covered_boxes():
-    from app.detector.kiuyha_detector import OVERVIEW_GAP, OVERVIEW_PAD_Y, OVERVIEW_WIDTHS
-
-    image = np.full((2400, 900, 3), 255, np.uint8)
-    # Compute where the first overview column (315px) places a large display title at (40, 80, 860, 440)
-    size_h, size_w = 1280, 1280
-    scaled = []
-    for tw in OVERVIEW_WIDTHS:
-        sc = min(1.0, tw / 900, (size_h - OVERVIEW_PAD_Y) / 2400)
-        scaled.append((max(1, int(round(900 * sc))), max(1, int(round(2400 * sc))), sc))
-    total_w = sum(d[0] for d in scaled) + OVERVIEW_GAP * (len(scaled) - 1)
-    ox = max(OVERVIEW_GAP, (size_w - total_w) // 2)
-    sw, sh, sc = scaled[0]
-    oy = (size_h - sh) // 2
-    box_in_canvas = (ox + 40 * sc, oy + 80 * sc, ox + 860 * sc, oy + 440 * sc, 0.80)
-    small_noise = (ox + 50 * sc, oy + 1200 * sc, ox + 200 * sc, oy + 1300 * sc, 0.85)
-
-    primary = _FixedSession([])
-    aux = _FixedSession([box_in_canvas, small_noise])
-    detector = KiuyhaTextDetector("unused", session=primary, aux_session=aux)
-    ov = detector._overview_boxes(image, [])
-    assert len(ov) == 1, "only the oversized display block passes; small noise is ignored"
-    bx1, by1, bx2, by2, score = ov[0]
-    assert abs(bx1 - 40) <= 5 and abs(by1 - 80) <= 5 and abs(bx2 - 860) <= 5 and abs(by2 - 440) <= 5
-    assert score == pytest.approx(0.80, abs=1e-4)
-
-    # Already covered by primary detection -> suppressed so tight primary boxes are not disturbed
-    assert detector._overview_boxes(image, [(30, 70, 870, 450, 0.90)]) == []
 
 
 def test_bright_lines_without_glyph_evidence_cannot_authorize_inpainting(monkeypatch):
@@ -858,107 +684,3 @@ def test_white_bubble_display_mask_erases_letters_while_protecting_spiky_border(
     assert float((full & (text_only > 0)).sum()) >= 0.98 * float((text_only > 0).sum()), "bold letters are masked"
 
 
-def test_display_mask_recovers_a_small_outlined_mark_in_a_confirmed_text_row(monkeypatch):
-    from app.detector import kiuyha_detector as detector
-
-    monkeypatch.setattr(detector, "probability", lambda crop: np.ones(crop.shape[:2], dtype=np.float32))
-    image = np.full((300, 410, 3), 255, np.uint8)
-    frame = np.zeros(image.shape[:2], np.uint8)
-    cv2.rectangle(frame, (35, 40), (379, 258), 255, 3)
-    ink = np.zeros_like(frame)
-    cv2.putText(ink, "TEST", (110, 169), cv2.FONT_HERSHEY_DUPLEX, 1.55, 255, 4)
-    marked = np.zeros_like(ink)
-    cv2.polylines(marked, [np.array([(97, 160), (97, 137), (105, 137)], np.int32)], False, 255, 1)
-    image[(frame | ink | marked) > 0] = 0
-
-    (x1, y1, x2, y2), mask, _ = detector._white_bubble_display_mask(image, (53, 61, 350, 224))
-    full = np.zeros_like(frame)
-    full[y1:y2, x1:x2] = mask
-    assert np.all(full[marked > 0] == 255)
-    assert not np.any(full[frame > 0])
-
-
-def test_leftover_pass_stays_inside_original_text_mask_support(monkeypatch):
-    import app.detector.kiuyha_detector as detector_module
-
-    target_mask = np.zeros((80, 100), np.uint8)
-    target_mask[30:50, 35:65] = 255
-    target = BubbleBox(
-        50,
-        60,
-        150,
-        140,
-        0.8,
-        target_mask,
-        mask_source="text_segmenter",
-        safe_to_inpaint=True,
-    )
-    candidate = np.ones((120, 140), bool)
-    monkeypatch.setattr(detector_module, "still_reads", lambda *_args: True)
-    monkeypatch.setattr(
-        detector_module,
-        "letter_mask",
-        lambda *_args, **_kwargs: ((30, 40, 170, 160), candidate),
-    )
-    detector = KiuyhaTextDetector("unused", session=_FixedSession([]))
-
-    leftovers = detector.leftover_boxes(np.zeros((200, 200, 3), np.uint8), [target])
-
-    assert len(leftovers) == 1
-    leftover = leftovers[0]
-    assert leftover.x1 >= target.x1 and leftover.y1 >= target.y1
-    assert leftover.x2 <= target.x2 and leftover.y2 <= target.y2
-    assert (leftover.x1, leftover.y1, leftover.x2, leftover.y2) == (76, 81, 124, 119)
-
-
-def test_overview_pass_catches_medium_stylized_text_and_requires_ctd_confirmation(monkeypatch):
-    from app.detector.kiuyha_detector import OVERVIEW_GAP, OVERVIEW_PAD_Y, OVERVIEW_WIDTHS
-
-    image = np.full((2400, 900, 3), 255, np.uint8)
-    cv2.putText(image, "WHOA!", (160, 1280), cv2.FONT_HERSHEY_DUPLEX, 1.5, (10, 10, 10), 4)
-
-    size_h, size_w = 1280, 1280
-    scaled = []
-    for tw in OVERVIEW_WIDTHS:
-        sc = min(1.0, tw / 900, (size_h - OVERVIEW_PAD_Y) / 2400)
-        scaled.append((max(1, int(round(900 * sc))), max(1, int(round(2400 * sc))), sc))
-    total_w = sum(d[0] for d in scaled) + OVERVIEW_GAP * (len(scaled) - 1)
-    ox = max(OVERVIEW_GAP, (size_w - total_w) // 2)
-    _sw, sh, sc = scaled[0]
-    oy = (size_h - sh) // 2
-    med_in_canvas = (ox + 140 * sc, oy + 1210 * sc, ox + 380 * sc, oy + 1310 * sc, 0.78)
-
-    detector = KiuyhaTextDetector("unused", session=_FixedSession([]), aux_session=_FixedSession([med_in_canvas]))
-    medium_set: set[tuple[int, int, int, int]] = set()
-    ov = detector._overview_boxes(image, [], medium_out=medium_set)
-    assert len(ov) == 1 and len(medium_set) == 1
-
-    # With working CTD (autouse ink_model), medium aux text IS kept
-    kept = detector.text_boxes(image)
-    assert len(kept) == 1
-
-    # With blind CTD, medium aux text does NOT fall back to a blind maskless rectangle
-    _blind_ctd(monkeypatch)
-    assert detector.text_boxes(image) == []
-
-
-def test_rescue_skips_already_covered_low_boxes_without_running_ctd(monkeypatch):
-    from app.detector import kiuyha_detector as kd
-
-    image = _two_words()
-    ctd_calls = []
-    orig_letter_mask = kd.letter_mask
-
-    def spy_letter_mask(*args, **kwargs):
-        ctd_calls.append(args[1])
-        return orig_letter_mask(*args, **kwargs)
-
-    monkeypatch.setattr(kd, "letter_mask", spy_letter_mask)
-    session = _GivenSession([(80, 100, 400, 180, 0.90), (115, 125, 255, 155, 0.15)])
-    detector = KiuyhaTextDetector("unused", session=session)
-    boxes = detector.text_boxes(image)
-    assert len(boxes) == 1
-    assert boxes[0].mask_source == "closed_flat_island", "kept high box takes the flat fast-path"
-    assert len(session.blobs) == 1, "dynamic session runs once; rescue reuses cached low boxes"
-    assert all(tuple(call) != (115, 125, 255, 155) for call in ctd_calls), "covered low box is skipped before running CTD"
-    assert len(ctd_calls) <= 1, "CTD runs at most once across the kept and covered boxes"

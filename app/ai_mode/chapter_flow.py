@@ -2,13 +2,9 @@
 from __future__ import annotations
 
 import asyncio
-import json
-from pathlib import Path
 from collections import OrderedDict
 import math
 import os
-import re
-import time
 
 
 class _BoundedImageDict(OrderedDict):
@@ -30,587 +26,29 @@ class _BoundedImageDict(OrderedDict):
         while len(self) > self._max_items:
             self.popitem(last=False)
 
-from fastapi import HTTPException
 
-from app.ai_mode.job_utils import append_capped, detail
+from app.ai_mode.job_utils import detail
+from app.logging_config import logger
+from app.bubble_evidence import has_bubble_evidence, has_source_ink
 from app.translation.prompt_cache import merge_prompt_cache_with_ledger
 from app.translation.request_ledger import CHAPTER_REQUEST_LIMIT, request_lane
 
 MAX_CHAPTER_REQUEST_LIMIT = 240
 
 
-def chapter_request_limit(slice_count: int, planned_batches: int) -> int:
-    """Scale shared chapter request cap for long chapters with 90 as the floor."""
-    scaled = int(planned_batches) + max(45, int(math.ceil(max(0, int(slice_count)) * 0.85)))
-    return min(MAX_CHAPTER_REQUEST_LIMIT, max(CHAPTER_REQUEST_LIMIT, scaled))
-
-
-def _is_scanlator_watermark(text: str) -> bool:
-    from app.translation.waterfall_session import _WATERMARK_RE
-
-    compact = re.sub(r"\s+", "", str(text or "").strip())
-    if not compact or len(compact) > 64:
-        return False
-    return bool(_WATERMARK_RE.search(compact))
-
-
-def _hallucination_or_watermark_reason(
-    chapter_id: str,
-    pi: int,
-    obj: dict,
-    page: dict,
-    raw_src: str,
-    vi_text: str,
-    raw_cache: dict[int, object],
-) -> str | None:
-    if obj.get("verified_balloon"):
-        return None
-    if _is_scanlator_watermark(raw_src) or _is_scanlator_watermark(vi_text):
-        return "watermark"
-    if str(obj.get("ocr_text") or "").strip():
-        return None
-    if len(str(vi_text or "").split()) < 3 and len(str(raw_src or "").split()) < 3:
-        return None
-    refs = [str(x) for x in (obj.get("source_boxes") or []) if x]
-    if not refs:
-        return None
-    boxes_by_id = {
-        str(b.get("id")): b for b in (page.get("boxes") or [])
-        if isinstance(b, dict) and b.get("id")
-    }
-    linked = [boxes_by_id[r] for r in refs if r in boxes_by_id]
-    if not linked or any(b.get("manual") or b.get("origin") == "manual" for b in linked):
-        return None
-    if not all(
-        b.get("deferred_reason") or b.get("safe_to_inpaint") is False or float(b.get("confidence", 1.0)) < 0.72
-        for b in linked
-    ):
-        return None
-    if obj.get("letters_mask"):
-        from app.mask_store import decode_mask_value
-
-        decoded = decode_mask_value(obj.get("letters_mask"))
-        if decoded is not None and int(decoded.astype(bool).sum()) >= 12:
-            return None
-    reg = obj.get("region")
-    if not isinstance(reg, dict):
-        return None
-    try:
-        rect = (int(reg["x1"]), int(reg["y1"]), int(reg["x2"]), int(reg["y2"]))
-    except (KeyError, TypeError, ValueError):
-        return None
-    if rect[2] <= rect[0] or rect[3] <= rect[1]:
-        return None
-
-    if pi not in raw_cache:
-        orig_im = None
-        orig_p = page.get("original")
-        if isinstance(orig_p, str) and orig_p.strip():
-            try:
-                from app.config import RAW_DIR
-                from app.image_io import read_image
-                from app.security import validate_managed_path
-
-                mp = validate_managed_path(orig_p, RAW_DIR / chapter_id)
-                if mp.is_file():
-                    orig_im = read_image(mp)
-            except Exception:
-                orig_im = None
-        raw_cache[pi] = orig_im
-    raw_im = raw_cache.get(pi)
-    if raw_im is None:
-        return None
-    from app.render.source_size import source_cap_px
-
-    if source_cap_px(raw_im, rect, min_pieces=2) is None:
-        return "no_glyph_hallucination"
-    return None
-
-
-def _region_overlaps_any(reg: dict, others: list[dict]) -> bool:
-    try:
-        ax1, ay1, ax2, ay2 = (int(reg[k]) for k in ("x1", "y1", "x2", "y2"))
-    except (KeyError, TypeError, ValueError):
-        return True
-    for o in others:
-        try:
-            bx1, by1, bx2, by2 = (int(o[k]) for k in ("x1", "y1", "x2", "y2"))
-        except (KeyError, TypeError, ValueError):
-            continue
-        if ax1 < bx2 and bx1 < ax2 and ay1 < by2 and by1 < ay2:
-            return True
-    return False
-
-
-def _looks_like_art_text(text: str, kind: str) -> bool:
-    """Strict non-speech evidence for title/sfx auto-preserve.
-
-    SFX art is short onomatopoeia: one token, a repeated token (BOOM
-    BOOM), two shouted tokens (HUFF HUFF), or short CJK/kana/hangul
-    lettering. Anything sentence-like is dialogue until reviewed —
-    rotation alone never decides.
-
-    Titles are NOT artwork by default (B3a, night dig 4B): a readable
-    chapter title ("Episode 1", "CHEONMA") is reader-facing content
-    and must flag for review instead of silently preserving in the
-    source language. Only glyph/logo evidence auto-preserves: a
-    single CJK glyph (seal/logo lettering) or a read with no readable
-    word tokens at all (logo garble, digits, symbols).
-    """
-    cleaned = str(text or "").strip()
-    if not cleaned:
-        return True
-    cjk = sum(1 for ch in cleaned if "\u3040" <= ch <= "\u30ff" or "\u4e00" <= ch <= "\u9fff" or "\uac00" <= ch <= "\ud7a3")
-    tokens = re.findall(r"[A-Za-zÀ-ỹ]+", cleaned)
-    if kind == "title":
-        if any(len(t) >= 2 for t in tokens):
-            return False
-        return cjk <= 1
-    if cjk:
-        return cjk <= 8
-    if len(tokens) <= 1:
-        return True
-    lowered = [t.lower() for t in tokens]
-    if len(set(lowered)) == 1:
-        return True
-    if len(tokens) == 2 and all(t.isupper() for t in tokens):
-        return True
-    return False
-
-
-def _collect_pass1_skip_and_preserve(items, objs_by_page, pending_set):
-    """Single source of truth for Pass-1 skip-clean boxes + preserve regions.
-
-    Used by the parallel-clean callback after Pass 1 AND precomputed for
-    the post-Pass-2 branch, so both paths apply identical conditions
-    (review 3 P1.1): watermark reads, items L1 never read, i_t3
-    skipped-ink objects, bubbles, readable SFX-as-speech, and skip
-    verdicts on real ink never get pass1_skip_clean / preserve_regions —
-    LaMa must still erase those pixels. Readable titles keep pixels
-    (preserve only, B3a) without a skip flag.
-    """
-    skip_ids_by_page: dict[int, set[str]] = {}
-    preserve_by_page: dict[int, list[dict]] = {}
-    items_by_page: dict[int, list] = {}
-    for it in items:
-        if it.page_index in pending_set:
-            items_by_page.setdefault(it.page_index, []).append(it)
-    non_story_pages: set[int] = set()
-    for pi_k, p_items in items_by_page.items():
-        if len(p_items) < 2 or not all(it.l1_done for it in p_items):
-            continue
-        has_story_or_bubble = False
-        has_skip_or_title = False
-        for it in p_items:
-            obj = objs_by_page.get(pi_k, {}).get(str(it.obj_id))
-            if obj is not None and (
-                obj.get("verified_balloon")
-                or str(obj.get("container") or "").lower() in ("bubble", "spiky")
-            ):
-                has_story_or_bubble = True
-                break
-            if it.kind in ("skip", "title"):
-                has_skip_or_title = True
-            elif it.kind != "sfx":
-                has_story_or_bubble = True
-                break
-        if has_skip_or_title and not has_story_or_bubble:
-            # Whole page has multiple read items, zero dialogue/bubbles, and
-            # at least one skip/title (credit/staff/banner page): preserve
-            # non-watermark text instead of wiping it with LaMa.
-            non_story_pages.add(pi_k)
-    for it in items:
-        if it.page_index not in pending_set:
-            continue
-        obj = objs_by_page.get(it.page_index, {}).get(str(it.obj_id))
-        if obj is None or not it.l1_done:
-            continue
-        if _is_scanlator_watermark(it.raw_text):
-            continue
-        if obj.get("i_t3_skipped_ink"):
-            continue
-        is_bubble = bool(
-            obj.get("verified_balloon")
-            or str(obj.get("container") or "").lower() in ("bubble", "spiky")
-        )
-        if is_bubble:
-            continue
-        kind = it.kind
-        if it.page_index in non_story_pages and kind in ("skip", "title", "sfx"):
-            preserve = skip = True
-        elif kind == "title":
-            preserve = True
-            skip = _looks_like_art_text(it.raw_text, kind)
-        elif kind == "sfx":
-            if not _looks_like_art_text(it.raw_text, kind):
-                continue
-            preserve = skip = True
-        elif kind == "skip":
-            cur_vk = str(obj.get("vision_kind") or "").strip().lower()
-            is_dialogue_kind = cur_vk in ("speech", "dialogue", "narration", "system", "ui")
-            try:
-                stroke_cov = float(obj.get("source_stroke_cov") or 0.0)
-            except (TypeError, ValueError):
-                stroke_cov = 0.0
-            has_ink = bool(
-                stroke_cov > 0.02
-                or obj.get("source_cap_px") is not None
-                or str(obj.get("source_read") or "").strip()
-            )
-            if has_ink and not is_dialogue_kind:
-                continue
-            preserve = skip = True
-        else:
-            continue
-        if skip:
-            for ref in (obj.get("source_boxes") or []):
-                skip_ids_by_page.setdefault(it.page_index, set()).add(str(ref))
-        if preserve and isinstance(obj.get("region"), dict):
-            preserve_by_page.setdefault(it.page_index, []).append(dict(obj["region"]))
-    return skip_ids_by_page, preserve_by_page
-
-
-def _fast_paste_preserve_page(chapter_id: str, pi: int, regions: list[dict]) -> None:
-    from app.config import PROCESSED_DIR, RAW_DIR
-    from app.image_io import read_image, write_image
-    from app.manifest_utils import get_manifest_lock, invalidate_page_render, load_manifest_raw, save_manifest_raw
-    from app.security import validate_managed_path
-
-    with get_manifest_lock(chapter_id):
-        cur = load_manifest_raw(chapter_id)
-        page = cur["pages"][pi]
-        if not page.get("original") or not page.get("clean"):
-            return
-        orig_p = validate_managed_path(page["original"], RAW_DIR / chapter_id)
-        clean_p = validate_managed_path(page["clean"], PROCESSED_DIR / chapter_id)
-        orig_im = read_image(orig_p)
-        clean_im = read_image(clean_p)
-        if orig_im is None or clean_im is None or orig_im.shape != clean_im.shape:
-            return
-        h_im, w_im = clean_im.shape[:2]
-        preserves = page.setdefault("preserve_regions", [])
-        for reg in regions:
-            x1 = max(0, min(w_im, int(reg["x1"])))
-            y1 = max(0, min(h_im, int(reg["y1"])))
-            x2 = max(0, min(w_im, int(reg["x2"])))
-            y2 = max(0, min(h_im, int(reg["y2"])))
-            if x2 > x1 and y2 > y1:
-                clean_im[y1:y2, x1:x2] = orig_im[y1:y2, x1:x2]
-                preserves.append({"x1": x1, "y1": y1, "x2": x2, "y2": y2})
-        write_image(clean_p, clean_im)
-        invalidate_page_render(cur, pi)
-        save_manifest_raw(chapter_id, cur)
-
-
-def _proposal_box_ink_mask(
-    orig_im,
-    clean_im,
-    src_box: dict | None,
-    rect: tuple[int, int, int, int],
-    preserve_regions: list[dict] | None,
-):
-    """Build a non-rectangular foreground ink mask for an uncleaned proposal box (B12)."""
-    import cv2
-    import numpy as np
-    from app.detector.ink_mask import fills_rectangle, flat_background_ink
-    from app.inpaint.cleanup_verification import retained_source_ink_stats
-    from app.mask_store import decode_mask_value
-
-    x1, y1, x2, y2 = rect
-    box_h, box_w = y2 - y1, x2 - x1
-    if box_h <= 0 or box_w <= 0:
-        return None
-    if isinstance(src_box, dict):
-        decoded = decode_mask_value(src_box.get("mask"))
-        if (
-            decoded is not None
-            and decoded.shape == (box_h, box_w)
-            and np.any(decoded)
-            and not fills_rectangle(decoded)
-        ):
-            return (decoded > 0).astype(np.uint8) * 255
-        letters = decode_mask_value(src_box.get("letters_mask"))
-        if letters is not None and letters.shape == (box_h, box_w) and np.any(letters):
-            kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
-            return cv2.dilate((letters > 0).astype(np.uint8) * 255, kernel)
-    if orig_im is not None and orig_im.shape[:2] == clean_im.shape[:2]:
-        ink_stats = retained_source_ink_stats(
-            orig_im, clean_im, rect, preserve_regions=preserve_regions,
-            bubble_mask=src_box.get("bubble_mask") if isinstance(src_box, dict) else None,
-        )
-        if ink_stats is not None:
-            (rx1, ry1, rx2, ry2), fg_mask, ink_cnt, _, _ = ink_stats
-            if ink_cnt > 0 and fg_mask.shape == (ry2 - ry1, rx2 - rx1):
-                local = np.zeros((box_h, box_w), dtype=np.uint8)
-                ox1, oy1 = max(x1, rx1), max(y1, ry1)
-                ox2, oy2 = min(x2, rx2), min(y2, ry2)
-                if ox2 > ox1 and oy2 > oy1:
-                    sub = fg_mask[oy1 - ry1:oy2 - ry1, ox1 - rx1:ox2 - rx1]
-                    local[oy1 - y1:oy2 - y1, ox1 - x1:ox2 - x1] = (sub > 0).astype(np.uint8) * 255
-                if np.any(local):
-                    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7))
-                    return cv2.dilate(local, kernel)
-    crop = clean_im[y1:y2, x1:x2]
-    ink = flat_background_ink(crop)
-    if ink is not None and np.any(ink):
-        kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7))
-        return cv2.dilate((ink > 0).astype(np.uint8) * 255, kernel)
-    if crop.ndim == 3 and crop.shape[0] >= 4 and crop.shape[1] >= 4:
-        gray = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY)
-        thresh, _ = cv2.threshold(gray, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
-        pos = gray > thresh
-        fg = (~pos) if (np.count_nonzero(pos) > pos.size / 2) else pos
-        cov = float(np.count_nonzero(fg)) / float(max(1, fg.size))
-        if 0.005 <= cov <= 0.60:
-            kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7))
-            return cv2.dilate(fg.astype(np.uint8) * 255, kernel)
-    return None
-
-
-def _inpaint_proposal_regions(chapter_id: str, pi: int, proposal_rects: list[dict], pipeline) -> None:
-    from app.config import PROCESSED_DIR, RAW_DIR
-    from app.detector.boxes import BubbleBox
-    from app.image_io import read_image, write_image
-    from app.manifest_utils import get_manifest_lock, invalidate_page_render, load_manifest_raw, save_manifest_raw
-    from app.security import validate_managed_path
-
-    with get_manifest_lock(chapter_id):
-        cur = load_manifest_raw(chapter_id)
-        page = cur["pages"][pi]
-        if not page.get("clean"):
-            return
-        clean_p = validate_managed_path(page["clean"], PROCESSED_DIR / chapter_id)
-        clean_im = read_image(clean_p)
-        if clean_im is None:
-            return
-        orig_im = None
-        if page.get("original"):
-            try:
-                orig_p = validate_managed_path(page["original"], RAW_DIR / chapter_id)
-                if orig_p.is_file():
-                    orig_im = read_image(orig_p)
-            except Exception:
-                orig_im = None
-        h_im, w_im = clean_im.shape[:2]
-        boxes_by_id = {
-            str(b.get("id")): b
-            for b in (page.get("boxes") or [])
-            if isinstance(b, dict) and b.get("id")
-        }
-        preserves = page.get("preserve_regions") or None
-        dedup_ids: set[str] = set()
-        inpaint_boxes: list[BubbleBox] = []
-        for item in proposal_rects:
-            bid = str(item.get("id") or "")
-            if bid and bid in dedup_ids:
-                continue
-            try:
-                x1 = max(0, min(w_im, int(item["x1"])))
-                y1 = max(0, min(h_im, int(item["y1"])))
-                x2 = max(0, min(w_im, int(item["x2"])))
-                y2 = max(0, min(h_im, int(item["y2"])))
-            except (KeyError, TypeError, ValueError):
-                continue
-            if x2 <= x1 or y2 <= y1:
-                continue
-            mask_arr = _proposal_box_ink_mask(
-                orig_im, clean_im, boxes_by_id.get(bid), (x1, y1, x2, y2), preserves
-            )
-            if mask_arr is None:
-                continue
-            if bid:
-                dedup_ids.add(bid)
-            inpaint_boxes.append(
-                BubbleBox(
-                    x1=x1, y1=y1, x2=x2, y2=y2,
-                    confidence=0.8,
-                    mask=mask_arr,
-                    mask_source="local_ink",
-                    safe_to_inpaint=True,
-                )
-            )
-        if not inpaint_boxes:
-            return
-        # I-M1: proposal-region repaints carry the profile rim guard too.
-        from app.pipelines import resolve_pipeline_profile
-
-        updated = pipeline.inpainter.inpaint(
-            clean_im,
-            inpaint_boxes,
-            protected_regions=preserves,
-            **resolve_pipeline_profile(cur).inpaint_kwargs(),
-        )
-        write_image(clean_p, updated)
-        for b in page.get("boxes") or []:
-            if isinstance(b, dict) and str(b.get("id") or "") in dedup_ids:
-                b["safe_to_inpaint"] = True
-        invalidate_page_render(cur, pi)
-        save_manifest_raw(chapter_id, cur)
-
-
-def glossary_names_from_cast(cast_chars, learned_terms=None) -> list[dict[str, str]]:
-    """Build report/series_memory glossary.names entries from cast_bible characters."""
-    gloss_lookup: dict[str, str] = {}
-    for item in learned_terms or []:
-        if isinstance(item, dict):
-            s = str(item.get("source") or "").strip()
-            t = str(item.get("target") or "").strip()
-            if s and t:
-                gloss_lookup[s.lower()] = t
-    names: list[dict[str, str]] = []
-    seen: set[str] = set()
-    if isinstance(cast_chars, dict):
-        items = [(k, v) for k, v in cast_chars.items()]
-    elif isinstance(cast_chars, list):
-        items = [
-            (
-                entry.get("name") or entry.get("source"),
-                entry.get("note") or entry.get("role") or entry.get("description") or "",
-            )
-            for entry in cast_chars
-            if isinstance(entry, dict)
-        ]
-    else:
-        items = []
-    for raw_name, raw_note in items:
-        src = str(raw_name or "").strip()
-        if not src or src.lower() in seen:
-            continue
-        seen.add(src.lower())
-        names.append({
-            "source": src,
-            "target": gloss_lookup.get(src.lower()) or src,
-            "note": str(raw_note or "").strip(),
-        })
-    return names
-
-
-def _review_page_digest(page: dict) -> str:
-    """Identity of chapter-local review inputs for one page.
-
-    Covers everything _verify_repaint reads: clean/source revisions,
-    stitch core, preserve regions, box geometry/flags, and the
-    original/clean file revisions. Any change busts the checkpoint
-    entry and the page is re-reviewed.
-    """
-    import hashlib
-
-    def _file_rev(value) -> list:
-        try:
-            st = Path(str(value)).stat()
-            return [int(st.st_size), int(st.st_mtime_ns)]
-        except (OSError, TypeError, ValueError):
-            return []
-
-    boxes = []
-    for box in page.get("boxes") or []:
-        if not isinstance(box, dict) or box.get("removed"):
-            continue
-        boxes.append([
-            str(box.get("id") or ""),
-            box.get("x1"), box.get("y1"), box.get("x2"), box.get("y2"),
-            bool(box.get("safe_to_inpaint")),
-            str(box.get("deferred_reason") or ""),
-            bool(box.get("overlap_context_only")),
-        ])
-    payload = json.dumps({
-        "clean_revision": int(page.get("clean_revision") or 0),
-        "source_revision": int(page.get("source_revision") or 0),
-        "stitch_core": page.get("stitch_core"),
-        "preserve_regions": page.get("preserve_regions") or [],
-        "boxes": boxes,
-        "original_rev": _file_rev(page.get("original")),
-        "clean_rev": _file_rev(page.get("clean")),
-    }, ensure_ascii=False, sort_keys=True, default=str)
-    return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16]
+from app.ai_mode.pass1_policy import _collect_pass1_skip_and_preserve, _fast_paste_preserve_page, _hallucination_or_watermark_reason, _inpaint_proposal_regions, _looks_like_art_text, _promote_skipped_bubble_ocr, _region_overlaps_any, chapter_request_limit, glossary_names_from_cast
 
 
 class ChapterFlowMixin:
     async def chapter_local_review(self):
+        # Seam-mirror ink erase was queued during translate (clean did
+        # not exist yet); apply it now. (Item 36: removed dead local CTD loop.)
+        await self._apply_pending_seam_repaints()
         indices = self._active_pages()
-        self.report["review_strategy"] = "local_mask_and_ctd"
         self.report["review_sheets"] = 0
         self.report["chapter_local_qc_pending"] = []
-        manifest = self._manifest()
-        pages = manifest.get("pages") or []
-        # Per-page review checkpoint (night dig 2B R1): pages whose
-        # review inputs are unchanged since a recorded outcome skip the
-        # CTD/repaint re-verify on resume. Entries are digest-bound
-        # hints; persistence is batched with rollback on write failure,
-        # mirroring the render checkpoint.
-        from app.ai_mode.checkpoint import load_review_state, save_review_state
-
-        chapter_id = str(self.job.chapter_id or "")
-        review_state = load_review_state(chapter_id) if chapter_id else None
-        review_pages: dict[str, dict] = {}
-        if isinstance(review_state, dict) and isinstance(review_state.get("pages"), dict):
-            review_pages = dict(review_state["pages"])
-        review_dirty: dict[str, dict | None] = {}
-        metrics = {"hits": 0, "misses": 0, "saved": 0}
-        self.report["review_checkpoint"] = metrics
-
-        def _flush_review() -> bool:
-            if not review_dirty or not chapter_id:
-                return True
-            state = {"version": 1, "chapter_id": chapter_id, "pages": review_pages}
-            if save_review_state(chapter_id, state) is None:
-                for key, previous in review_dirty.items():
-                    if previous is None:
-                        review_pages.pop(key, None)
-                    else:
-                        review_pages[key] = previous
-                review_dirty.clear()
-                return False
-            metrics["saved"] += len(review_dirty)
-            review_dirty.clear()
-            return True
-
-        for done, index in enumerate(indices, 1):
-            self._check_cancel()
-            page = pages[index] if 0 <= index < len(pages) else {}
-            if page.get("cleanup_verified") is True:
-                self._progress(done, len(indices), "Kiểm tra nền cục bộ")
-                continue
-            digest = _review_page_digest(page)
-            entry = review_pages.get(str(index))
-            if isinstance(entry, dict) and str(entry.get("page_digest") or "") == digest:
-                metrics["hits"] += 1
-                if entry.get("outcome") in ("residue", "error"):
-                    self.report["chapter_local_qc_pending"].append(index + 1)
-                self._progress(done, len(indices), "Kiểm tra nền cục bộ")
-                continue
-            metrics["misses"] += 1
-            outcome = "verified"
-            try:
-                boxes = self._in_core(index, self._page_boxes(index, for_repaint=True))
-                if boxes:
-                    await self._verify_repaint(index, list(boxes))
-                fresh = self._manifest()
-                fresh_pages = fresh.get("pages") or []
-                fresh_page = fresh_pages[index] if 0 <= index < len(fresh_pages) else {}
-                if fresh_page.get("cleanup_verified") is not True:
-                    outcome = "residue"
-                    self.report["chapter_local_qc_pending"].append(index + 1)
-            except (HTTPException, RuntimeError, ValueError, OSError, KeyError) as exc:
-                outcome = "error"
-                append_capped(self.report["qc_errors"], f"Lát {index + 1}: {detail(exc)[:160]}")
-                self.report["chapter_local_qc_pending"].append(index + 1)
-            if chapter_id:
-                key = str(index)
-                if key not in review_dirty:
-                    review_dirty[key] = review_pages.get(key)
-                review_pages[key] = {
-                    "page_digest": digest,
-                    "clean_revision": int(page.get("clean_revision") or 0),
-                    "outcome": outcome,
-                    "completed_at": time.time(),
-                }
-                # Flush per page: the checkpoint exists so a kill
-                # mid-review keeps finished pages (batching would lose
-                # exactly the pages the checkpoint protects).
-                _flush_review()
-            self._progress(done, len(indices), "Kiểm tra nền cục bộ")
-        _flush_review()
+        self.report["review_strategy"] = "seam_only_fast"
+        self._progress(len(indices), len(indices), "Đã xử lý seam")
 
     async def chapter_waterfall_translate(self):
         """Waterfall V2.5 + Hybrid Agent Session (L0->L5) chapter translation."""
@@ -642,7 +80,7 @@ class ChapterFlowMixin:
             SESSION_PAGES_PER_TURN,
             ReaderFirstClient,
         )
-        from app.translation.waterfall_session import (
+        from app.translation.types import (
             KIND_TO_TYPOGRAPHY_ROLE,
             dedup_chapter_items,
         )
@@ -655,11 +93,12 @@ class ChapterFlowMixin:
         self.report["polish_policy"] = "reader_first_chapter_context"
         indices = self._active_pages()
 
-        key = series_memory.series_key(self.settings.url)
+        key = series_memory.resolve_key(getattr(self.settings, "series_key", ""), self.settings.url)
         series = self._series = series_memory.load(key)
+        settled_mem = series_memory.settled_glossary(series, {})
         self._memory = ChapterMemory(
             self.settings.story_notes or series["notes"],
-            series_memory.settled_glossary(series, {}),
+            settled_mem,
         )
         self._memory.seed_characters(series["characters"])
 
@@ -703,14 +142,23 @@ class ChapterFlowMixin:
                 latest = load_manifest_raw(self.job.chapter_id)
                 for pi, oids in dropped_by_page.items():
                     oid_set = set(oids)
-                    for obj in latest["pages"][pi].get("text_objects") or []:
+                    page_objs = latest["pages"][pi].get("text_objects") or []
+                    surviving_box_ids = {
+                        str(ref)
+                        for o in page_objs
+                        if isinstance(o, dict) and str(o.get("id")) not in oid_set
+                        and not o.get("source_missing") and not o.get("joined_into") and not o.get("overlap_dropped")
+                        for ref in (o.get("source_boxes") or [])
+                    }
+                    orphan_skip_boxes: set[str] = set()
+                    for obj in page_objs:
                         if isinstance(obj, dict) and str(obj.get("id")) in oid_set:
-                            is_bubble_obj = bool(
-                                obj.get("verified_balloon")
-                                or str(obj.get("container") or "").lower() in ("bubble", "spiky")
-                            )
+                            is_bubble_obj = has_bubble_evidence(obj)
                             obj["translation"] = ""
                             obj["translation_attempted"] = True
+                            for ref in (obj.get("source_boxes") or []):
+                                if str(ref) not in surviving_box_ids:
+                                    orphan_skip_boxes.add(str(ref))
                             if is_bubble_obj:
                                 # L0 only drops a verified/bubble object when >=0.70 covered by a
                                 # surviving sibling on the same page; mark it as an explicit duplicate
@@ -723,6 +171,10 @@ class ChapterFlowMixin:
                             else:
                                 obj["vision_kind"] = "fragment"
                                 obj["typography_role"] = "sfx"
+                    if orphan_skip_boxes:
+                        for b in latest["pages"][pi].get("boxes") or []:
+                            if isinstance(b, dict) and str(b.get("id")) in orphan_skip_boxes:
+                                b["pass1_skip_clean"] = True
                 save_manifest_raw(self.job.chapter_id, latest)
 
         ledger = self.job.request_ledger
@@ -791,10 +243,10 @@ class ChapterFlowMixin:
             dict(a) for a in (settled_mem.get("address") or [])
             if isinstance(a, dict) and a.get("from") and a.get("to")
         ]
-        existing_setting = parse_setting(cur_manifest.get("setting"))
+        existing_setting = parse_setting(cur_manifest.get("setting")) or parse_setting(series.get("setting"))
         from app.translation.genre_menus import parse_genre, select_genre
 
-        manifest_genre = parse_genre(cur_manifest.get("genre"))
+        manifest_genre = parse_genre(cur_manifest.get("genre")) or parse_genre(series.get("genre"))
         comic_format = str(cur_manifest.get("comic_format") or getattr(self.settings, "comic_format", "manhwa") or "manhwa")
         saved_state = await asyncio.to_thread(load_waterfall_state, self.job.chapter_id)
 
@@ -806,8 +258,8 @@ class ChapterFlowMixin:
             save_waterfall_state(self.job.chapter_id, st)
             try:
                 save_job_checkpoint(self.job)
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.warning("Translate checkpoint job-ledger persist failed: {}", exc)
 
         client = ReaderFirstClient(
             self.provider,
@@ -828,8 +280,52 @@ class ChapterFlowMixin:
         loop = asyncio.get_running_loop()
         parallel_clean_started = False
 
+        series_title = str(
+            series.get("title")
+            or cur_manifest.get("series_title")
+            or cur_manifest.get("title")
+            or ""
+        ).strip()
+        src_lang_for_ocr = str(cur_manifest.get("source_lang") or "auto")
+
+        def _rf_ocr_fn(it) -> str:
+            im = _load_page_image(it.page_index)
+            if im is None:
+                return ""
+            h_im, w_im = im.shape[:2]
+            r = it.region
+            x1 = max(0, int(r["x1"]) - 6)
+            y1 = max(0, int(r["y1"]) - 6)
+            x2 = min(w_im, int(r["x2"]) + 6)
+            y2 = min(h_im, int(r["y2"]) + 6)
+            if x2 <= x1 or y2 <= y1:
+                return ""
+            crop_bgr = im[y1:y2, x1:x2]
+            crop_rgb = crop_bgr[:, :, ::-1] if crop_bgr.ndim == 3 and crop_bgr.shape[2] >= 3 else crop_bgr
+            from app.dependencies import get_ocr
+
+            res = get_ocr().read_detailed(crop_rgb, src_lang_for_ocr)
+            if getattr(res, "quality", None) in ("good", "review"):
+                return str(getattr(res, "text", "") or "").strip()
+            return ""
+
         def _on_pass1_complete(p1_items) -> None:
             nonlocal parallel_clean_started
+            # OCR promotion first, unconditionally: it must land before
+            # Pass 2 builds its script and before clean skip/preserve
+            # collection below reads item kinds, even when parallel
+            # clean is unavailable.
+            try:
+                _promote_skipped_bubble_ocr(
+                    p1_items, _rf_ocr_fn,
+                    cancel_check=lambda: self.job.cancel_requested,
+                )
+            except Exception as exc:
+                # Never swallow silently: a dead promotion leaves
+                # verified bubbles blank with no signal anywhere.
+                self.report.setdefault("translate_errors", []).append(
+                    f"skipped-bubble OCR promotion failed: {type(exc).__name__}: {exc}"
+                )
             if self.job.cancel_requested or not hasattr(self, "_start_parallel_clean"):
                 return
             from app.config import PROCESSED_DIR
@@ -897,35 +393,6 @@ class ChapterFlowMixin:
                 # Pass-1 flags are already persisted above either way.
                 parallel_clean_started = True
 
-        series_title = str(
-            series.get("title")
-            or cur_manifest.get("series_title")
-            or cur_manifest.get("title")
-            or ""
-        ).strip()
-        src_lang_for_ocr = str(cur_manifest.get("source_lang") or "auto")
-
-        def _rf_ocr_fn(it) -> str:
-            im = _load_page_image(it.page_index)
-            if im is None:
-                return ""
-            h_im, w_im = im.shape[:2]
-            r = it.region
-            x1 = max(0, int(r["x1"]) - 6)
-            y1 = max(0, int(r["y1"]) - 6)
-            x2 = min(w_im, int(r["x2"]) + 6)
-            y2 = min(h_im, int(r["y2"]) + 6)
-            if x2 <= x1 or y2 <= y1:
-                return ""
-            crop_bgr = im[y1:y2, x1:x2]
-            crop_rgb = crop_bgr[:, :, ::-1] if crop_bgr.ndim == 3 and crop_bgr.shape[2] >= 3 else crop_bgr
-            from app.dependencies import get_ocr
-
-            res = get_ocr().read_detailed(crop_rgb, src_lang_for_ocr)
-            if getattr(res, "quality", None) in ("good", "review"):
-                return str(getattr(res, "text", "") or "").strip()
-            return ""
-
         with request_lane("primary"):
             ctx = copy_context()
             wf_res = await asyncio.to_thread(
@@ -947,61 +414,11 @@ class ChapterFlowMixin:
                 ocr_fn=_rf_ocr_fn,
             )
 
-        for err_msg in wf_res.errors:
-            append_capped(self.report["translate_errors"], err_msg)
-        self.report["waterfall_blockers"] = list(wf_res.blockers)
-
-        # Bounded OCR fallback for verified bubbles that L1 returned as skip/empty
-        # so I-T3 / postprocess / editorial gate have real source text instead of
-        # leaving a cleaned speech bubble silently blank.
-        skipped_bubbles = [
-            it for it in wf_res.items
-            if (it.verified_balloon or it.container_hint == "bubble")
-            and (it.kind == "skip" or not (it.raw_text or "").strip())
-            and not (it.ocr_text or "").strip()
-        ]
-        if skipped_bubbles:
-            try:
-                from app.dependencies import ocr as _ocr_engine
-                from app.dependencies import pipeline as _pipeline
-                from app.ocr.service import OCRService
-
-                ocr_svc = OCRService(_ocr_engine, _pipeline)
-                pre_manifest = load_manifest_raw(self.job.chapter_id)
-                src_lang = str(pre_manifest.get("source_lang") or "auto")
-                pages_ref = pre_manifest.get("pages") or []
-                for it in skipped_bubbles:
-                    if self.job.cancel_requested or not (0 <= it.page_index < len(pages_ref)):
-                        break
-                    p_objs = pages_ref[it.page_index].get("text_objects") or []
-                    t_obj = next(
-                        (o for o in p_objs if isinstance(o, dict) and str(o.get("id")) == it.obj_id),
-                        None,
-                    )
-                    s_boxes = (t_obj or {}).get("source_boxes") or []
-                    if not s_boxes:
-                        continue
-                    try:
-                        res = await asyncio.to_thread(
-                            ocr_svc.inspect_box_id,
-                            self.job.chapter_id,
-                            it.page_index,
-                            str(s_boxes[0]),
-                            src_lang,
-                        )
-                        rec_text = str((res or {}).get("text") or "").strip()
-                        if rec_text:
-                            it.ocr_text = rec_text
-                            it.raw_text = rec_text
-                            it.kind = "speech"
-                    except Exception:
-                        continue
-            except Exception as exc:
-                # Never swallow silently: a dead fallback leaves verified
-                # bubbles blank with no signal anywhere.
-                self.report.setdefault("translate_errors", []).append(
-                    f"skipped-bubble OCR fallback failed: {type(exc).__name__}: {exc}"
-                )
+        # Waterfall errors live in ONE key. They used to be copied into
+        # translate_errors + waterfall_blockers + waterfall.blockers and
+        # counted three times (Academy ch1 seq-189 error). translate_
+        # errors keeps non-waterfall stage errors only.
+        self.report["waterfall_blockers"] = list(dict.fromkeys(wf_res.blockers))
 
         spk_map = (wf_res.director.get("speaker_map") or {}) if isinstance(wf_res.director, dict) else {}
         art_preserve_by_page: dict[int, list[dict]] = {}
@@ -1017,12 +434,29 @@ class ChapterFlowMixin:
             latest = load_manifest_raw(self.job.chapter_id)
             if parse_setting(wf_res.setting) and parse_setting(latest.get("setting")) is None:
                 latest["setting"] = parse_setting(wf_res.setting)
+            resolved_wf_genre = parse_genre(getattr(wf_res, "genre", ""))
             if parse_genre(latest.get("genre")) is None:
-                latest["genre"] = select_genre(
+                latest["genre"] = resolved_wf_genre or select_genre(
                     parse_setting(latest.get("setting")) or existing_setting,
                     manifest_genre,
                     comic_format,
                 )
+            # Items 33 & 54: persist low-risk series genre/setting immediately so later
+            # chapters never re-classify or flip genre even if finish blockers defer glossary.
+            if key and (latest.get("genre") or latest.get("setting")):
+                _g_persist = str(latest.get("genre") or "").strip()
+                _s_persist = str(latest.get("setting") or "").strip()
+                try:
+                    def _learn_genre_setting(current: dict) -> dict:
+                        updated = dict(current)
+                        if _g_persist and not updated.get("genre"):
+                            updated["genre"] = _g_persist
+                        if _s_persist and not updated.get("setting"):
+                            updated["setting"] = _s_persist
+                        return updated
+                    series_memory.update(key, _learn_genre_setting)
+                except Exception:
+                    pass
             if wf_res.director:
                 latest["cast_bible"] = {
                     k: wf_res.director[k]
@@ -1060,25 +494,18 @@ class ChapterFlowMixin:
                 if obj is None:
                     continue
                 role = KIND_TO_TYPOGRAPHY_ROLE.get(it.kind, "dialogue")
-                hall_reason = _hallucination_or_watermark_reason(
-                    self.job.chapter_id, pi, obj, page, it.raw_text, it.vi_text, raw_cache_wf,
+                hall_reason = _hallucination_or_watermark_reason(it.raw_text, it.vi_text)
+                _bubble_evidence = has_bubble_evidence(obj)
+                # Policy: standalone art SFX outside bubbles stays untouched
+                # (preserved raw, not translated/cleaned). Bubble-enclosed SFX
+                # and title that Pass 2 translated, or readable skip sentences,
+                # are lettered normally.
+                _translated_bubble_item = bool(it.vi_text) and (
+                    it.kind == "skip"
+                    or (it.kind in ("sfx", "title") and _bubble_evidence)
                 )
-                _bubble_evidence = bool(
-                    obj.get("verified_balloon")
-                    or str(obj.get("container") or "").lower() in ("bubble", "spiky")
-                )
-                # B2 (night dig 4B): a bubble sfx L4 actually translated is
-                # lettered dialogue, not preserved art — fall through to the
-                # normal translation write below. Blank bubble sfx keep the
-                # flag/blocker path inside the branch.
-                _translated_bubble_item = (
-                    it.kind in ("sfx", "title", "skip") and _bubble_evidence and bool(it.vi_text)
-                )
-                if it.kind in ("title", "sfx") and not hall_reason and not _translated_bubble_item:
-                    is_bubble = bool(
-                        obj.get("verified_balloon")
-                        or str(obj.get("container") or "").lower() in ("bubble", "spiky")
-                    )
+                if it.kind in ("sfx", "title") and not hall_reason and not _translated_bubble_item:
+                    is_bubble = has_bubble_evidence(obj)
                     if (
                         it.kind == "title"
                         and not is_bubble
@@ -1089,10 +516,13 @@ class ChapterFlowMixin:
                         # policy call (B3b), not done here. Pixels stay
                         # (preserve region) so the source title remains
                         # visible, but no preserve disposition/reviewed
-                        # stamp: needs_review + title_untranslated make
-                        # I-T3 block the finish until a human dispositions
-                        # it. Stale auto-preserve from a pre-B3a run is
-                        # cleared so I-T3 cannot skip it.
+                        # stamp: needs_review + title_untranslated surface
+                        # as title_policy_pending at finish until a human
+                        # dispositions it -- a policy decision, not missing
+                        # dialogue, and not an unchecked-coverage slice
+                        # (that double-counted title pages). Stale
+                        # auto-preserve from a pre-B3a run is cleared so
+                        # the finish gate cannot skip it.
                         obj["translation"] = ""
                         obj["translation_attempted"] = True
                         obj["needs_review"] = True
@@ -1105,7 +535,6 @@ class ChapterFlowMixin:
                             it.raw_text or obj.get("ocr_text") or "").strip()
                         obj.pop("editorial_disposition", None)
                         obj.pop("editorial_reviewed", None)
-                        unchecked_pages.add(pi + 1)
                         continue
                     if not is_bubble and not _looks_like_art_text(it.raw_text, it.kind):
                         # L1 called it sfx/title but the text reads as
@@ -1123,10 +552,11 @@ class ChapterFlowMixin:
                             it.raw_text or obj.get("ocr_text") or "").strip()
                         unchecked_pages.add(pi + 1)
                         continue
-                    # Policy: keep glyph/logo titles and non-bubble SFX as
-                    # preserved original artwork (readable titles took the
-                    # B3a flag arm above). Never silently preserve a real
-                    # bubble misclassified by L1 as sfx/title.
+                    # Policy: keep glyph/logo titles as preserved artwork
+                    # (readable titles took the B3a flag arm above). Blank
+                    # SFX never reaches here: it falls through to the
+                    # missing_translation flag below instead of a
+                    # self-signed preserve disposition.
                     obj["translation"] = ""
                     obj["translation_attempted"] = True
                     obj["vision_kind"] = it.kind
@@ -1134,32 +564,30 @@ class ChapterFlowMixin:
                     obj["source_read"] = it.raw_text
                     obj["translation_input_text"] = str(
                         it.raw_text or obj.get("ocr_text") or "").strip()
-                    if is_bubble:
-                        obj["needs_review"] = True
-                        obj["i_t3_skipped_bubble"] = True
-                    else:
-                        # A title that now reads as glyph/logo art clears
-                        # any stale B3a flag from an earlier run.
-                        if obj.pop("title_untranslated", None) and (
-                            obj.get("review_reason") == "title_untranslated"
-                        ):
-                            obj.pop("review_reason", None)
-                            obj.pop("needs_review", None)
-                        obj["editorial_disposition"] = "preserve"
-                        obj["editorial_reviewed"] = True
-                        clear_resolved_untranslated(obj)
-                        blank_count += 1
+                    # Item 45: preserve confirmed SFX/glyph art uniformly (both inside
+                    # and outside bubbles) per the preserve-SFX law; dialogue-like text
+                    # already took the sfx_speech_conflict branch above.
+                    if obj.pop("title_untranslated", None) and (
+                        obj.get("review_reason") == "title_untranslated"
+                    ):
+                        obj.pop("review_reason", None)
+                        obj.pop("needs_review", None)
+                    obj.pop("i_t3_skipped_bubble", None)
+                    obj["editorial_disposition"] = "preserve"
+                    obj["editorial_reviewed"] = True
+                    clear_resolved_untranslated(obj)
+                    blank_count += 1
                     continue
                 if (it.kind == "skip" and not _translated_bubble_item) or not it.raw_text or hall_reason:
                     if not it.l1_done and not hall_reason:
                         unchecked_pages.add(pi + 1)
                         continue
-                    is_bubble = bool(
-                        obj.get("verified_balloon")
-                        or str(obj.get("container") or "").lower() in ("bubble", "spiky")
-                    )
+                    is_bubble = has_bubble_evidence(obj)
                     obj["translation"] = ""
                     obj["translation_attempted"] = True
+                    if it.raw_text:
+                        obj["source_read"] = it.raw_text
+                        obj["translation_input_text"] = str(it.raw_text).strip()
                     if is_bubble and not hall_reason:
                         # I-T3: never silently downgrade a real bubble to fragment/sfx.
                         cur_vk = str(obj.get("vision_kind") or "").strip().lower()
@@ -1171,19 +599,11 @@ class ChapterFlowMixin:
                     else:
                         cur_vk = str(obj.get("vision_kind") or "").strip().lower()
                         is_dialogue_kind = cur_vk in ("speech", "dialogue", "narration", "system", "ui")
-                        try:
-                            stroke_cov = float(obj.get("source_stroke_cov") or 0.0)
-                        except (TypeError, ValueError):
-                            stroke_cov = 0.0
                         # A skip verdict on a box with real source ink (e.g. a
                         # punctuation-only "..." / "?" crop L1 calls "no
                         # readable letters") must never silently erase the
                         # glyphs: keep pixels, flag review, let I-T3 block.
-                        has_ink = bool(
-                            stroke_cov > 0.02
-                            or obj.get("source_cap_px") is not None
-                            or str(obj.get("source_read") or "").strip()
-                        )
+                        has_ink = has_source_ink(obj, it.raw_text)
                         if it.kind == "skip" and not hall_reason and has_ink and not is_dialogue_kind:
                             obj["vision_kind"] = "fragment"
                             obj["typography_role"] = "dialogue"
@@ -1192,7 +612,7 @@ class ChapterFlowMixin:
                             obj.pop("editorial_disposition", None)
                             obj.pop("editorial_reviewed", None)
                         else:
-                            obj["vision_kind"] = "fragment" if obj.get("verified_balloon") else (cur_vk if is_dialogue_kind else "skip")
+                            obj["vision_kind"] = "fragment" if is_bubble else (cur_vk if is_dialogue_kind else "skip")
                             obj["typography_role"] = "dialogue" if is_dialogue_kind else "sfx"
                             if hall_reason == "watermark" or (it.kind == "skip" and not is_bubble and not is_dialogue_kind):
                                 obj["editorial_disposition"] = "non_story"
@@ -1200,7 +620,7 @@ class ChapterFlowMixin:
                             elif not is_bubble and not is_dialogue_kind and not obj.get("i_t3_skipped_ink"):
                                 obj["editorial_disposition"] = "preserve"
                                 obj["editorial_reviewed"] = True
-                        if (obj.get("verified_balloon") or is_dialogue_kind) and not hall_reason and not str(obj.get("ocr_text") or "").strip():
+                        if (is_bubble or is_dialogue_kind) and not hall_reason and not str(obj.get("ocr_text") or "").strip():
                             obj["needs_review"] = True
                     if hall_reason:
                         obj["hallucination_blocked"] = hall_reason
@@ -1215,11 +635,22 @@ class ChapterFlowMixin:
                     obj["translation_attempted"] = True
                     obj["needs_review"] = True
                     obj["review_reason"] = "missing_translation"
+                    # A stale auto-preserve stamp (pre-flip SFX policy)
+                    # must not exempt this blank from the finish gate.
+                    if not obj.get("human_reviewed"):
+                        obj.pop("editorial_disposition", None)
+                        obj.pop("editorial_reviewed", None)
+                    if _bubble_evidence:
+                        obj["i_t3_skipped_bubble"] = True
                     obj["vision_kind"] = it.kind
                     obj["typography_role"] = role
                     obj["source_read"] = it.raw_text
                     obj["translation_input_text"] = str(
                         it.raw_text or obj.get("ocr_text") or "").strip()
+                    # Never leave a blank cleaned bubble when Pass 2 failed to
+                    # translate an item: restore its raw pixels from original.
+                    if isinstance(obj.get("region"), dict):
+                        art_preserve_by_page.setdefault(pi, []).append(dict(obj["region"]))
                     unchecked_pages.add(pi + 1)
                     continue
                 obj["translation"] = it.vi_text
@@ -1292,7 +723,15 @@ class ChapterFlowMixin:
             # When parallel clean already started after Pass 1, boxes and
             # preserve_regions were already written before clean's snapshot —
             # do not mutate them mid-flight (keeps is_processing_state_current).
+            # Always record pages already clean before this Pass-2 commit so
+            # partial resumes (where some pages are already clean and others
+            # launched parallel clean) still run post-Pass-2 proposal/preserve patching.
             pages_already_clean: set[int] = set()
+            for pi_k in set(art_preserve_by_page) | set(uncleaned_proposals_by_page):
+                if 0 <= pi_k < len(latest["pages"]):
+                    pg_k = latest["pages"][pi_k]
+                    if pg_k.get("clean") and not pg_k.get("process_required"):
+                        pages_already_clean.add(pi_k)
             if not parallel_clean_started and not getattr(self, "_parallel_clean_job_id", None):
                 for pi_k, skip_ids in pass1_skip_box_ids_by_page.items():
                     if 0 <= pi_k < len(latest["pages"]):
@@ -1390,7 +829,8 @@ class ChapterFlowMixin:
             self.lane_router.snapshot() if getattr(self, "lane_router", None) is not None else {}
         )
         self.report["waterfall"] = {
-            "blockers": list(wf_res.blockers),
+            # Blockers live in report["waterfall_blockers"] only.
+            "blocker_count": len(self.report.get("waterfall_blockers") or []),
             "peek_pages": [p + 1 for p in wf_res.peek_pages],
             "l5_fixes": len(wf_res.applied_fixes),
             "l5_fix_samples": list(wf_res.applied_fixes.items())[:10],

@@ -19,8 +19,6 @@ def uses_dialogue_size(obj: dict) -> bool:
                 and obj.get("container") == "bubble" and _role_of(obj) == "dialogue")
 
 
-def preferred_dialogue_cap(band: tuple[float, float]) -> int:
-    return round(band[0] / BAND_LO_FACTOR)
 
 
 def chapter_size_bands(pages) -> dict[str, tuple[float, float]]:

@@ -95,104 +95,8 @@ def closed_flat_island_fill(
     return med.astype(np.uint8), mask_u8, letters
 
 
-def _is_eligible_letter_component(area: int, w: int, h: int, cw: int, ch: int) -> bool:
-    """Candidate-eligible letter component: not a speck, not a thin rim arc.
-
-    Single source for the letters-fill candidate filter and the coverage
-    guard's eligible-pixel denominator, so the two cannot drift apart.
-    Border-touching components are excluded separately by the caller.
-    """
-    if area < 8:
-        return False
-    if float(area) / max(1, w * h) < 0.12 and (w > 0.50 * cw or h > 0.50 * ch):
-        return False
-    return True
 
 
-def try_flat_interior_letters_fill(
-    crop: np.ndarray,
-    letters_mask: np.ndarray,
-) -> tuple[np.ndarray, np.ndarray] | None:
-    """Fill enclosed glyph components sitting inside a uniform bubble interior.
-
-    Guards against bloated bubble masks touching spiky/sunburst rims by using
-    the tighter ``letters_mask``, dropping border-touching components and thin
-    outline arcs, and verifying both per-component and global surround flatness.
-    Returns ``(fill_bgr_u8, fill_mask_bool)`` or ``None``.
-    """
-    if crop.ndim != 3 or letters_mask is None or letters_mask.shape[:2] != crop.shape[:2]:
-        return None
-    ch, cw = crop.shape[:2]
-    if ch < 16 or cw < 16:
-        return None
-    fg = (letters_mask > 127).astype(np.uint8) if letters_mask.dtype != bool else letters_mask.astype(np.uint8)
-    if not fg.any():
-        return None
-    n, labels, stats, _ = cv2.connectedComponentsWithStats(fg, connectivity=8)
-    ring = np.zeros((ch, cw), dtype=bool)
-    ring[:2, :] = True
-    ring[-2:, :] = True
-    ring[:, :2] = True
-    ring[:, -2:] = True
-    bad = set(np.unique(labels[ring]))
-    bad.discard(0)
-
-    candidates: list[tuple[int, np.ndarray, int]] = []
-    eligible_px = 0
-    for lbl in range(1, n):
-        if lbl in bad:
-            continue
-        x, y, w, h, area = (int(v) for v in stats[lbl])
-        if not _is_eligible_letter_component(area, w, h, cw, ch):
-            continue
-        eligible_px += area
-        px1, py1 = max(0, x - 6), max(0, y - 6)
-        px2, py2 = min(cw, x + w + 6), min(ch, y + h + 6)
-        sub_fg = (labels[py1:py2, px1:px2] == lbl).astype(np.uint8)
-        sub_all = (fg[py1:py2, px1:px2] > 0).astype(np.uint8)
-        sub_near = (cv2.dilate(sub_fg, np.ones((13, 13), np.uint8)) > 0) & ~(
-            cv2.dilate(sub_all, np.ones((5, 5), np.uint8)) > 0
-        )
-        if not sub_near.any():
-            continue
-        px = crop[py1:py2, px1:px2][sub_near]
-        c_med = np.median(px, axis=0).astype(np.int16)
-        agree = float((np.max(np.abs(px.astype(np.int16) - c_med), axis=1) <= 18).mean())
-        if agree >= 0.90:
-            candidates.append((lbl, c_med, area))
-    if not candidates:
-        return None
-
-    # Anchor global fill color to the largest valid glyph cluster so specks on dark art outside
-    # the bubble rim are never painted with the bubble's white interior color.
-    dominant_med = max(candidates, key=lambda c: c[2])[1]
-    keep_ids = [lbl for lbl, c_med, _area in candidates
-                if int(np.max(np.abs(c_med - dominant_med))) <= 25]
-    keep = np.isin(labels, np.asarray(keep_ids)).astype(np.uint8) if keep_ids else np.zeros_like(fg)
-    if not keep.any():
-        return None
-
-    # Coverage guard: the caller treats any non-None result as "handled" and
-    # skips LaMa, so a fill covering only specks would leave the main glyphs
-    # unerased (BB ch.2 p122 "DA-DUM": 166px fill vs 46,522px glyphs). Bail
-    # to LaMa unless the kept components cover >=90% of candidate-eligible
-    # letter pixels (eligible_px, accumulated with the candidate filter
-    # above). Border-touching and thin-arc components are rim ink by
-    # design (dropped above), so they do not count against coverage.
-    if eligible_px > 0 and int(keep.sum()) < 0.90 * eligible_px:
-        return None
-
-    dil = cv2.dilate(keep * 255, np.ones((5, 5), np.uint8)) > 127
-    dil[ring] = False
-    near = (cv2.dilate(keep, np.ones((15, 15), np.uint8)) > 0) & ~dil & (fg == 0)
-    if not near.any():
-        return None
-    px = crop[near]
-    med = np.median(px, axis=0).astype(np.int16)
-    agree = float((np.max(np.abs(px.astype(np.int16) - med), axis=1) <= 18).mean())
-    if agree < 0.85:
-        return None
-    return med.astype(np.uint8), dil
 _TONE_MATCH_VALID_DRIFT_MAX = 24.0
 _TONE_MATCH_MIN_SHIFT = 0.5
 _SHARPNESS_MIN_CONTEXT_ACUTANCE = 3.0
@@ -859,33 +763,7 @@ def blend_painted(
 
     dist = cv2.distanceTransform(mask_bool.astype(np.uint8), cv2.DIST_L2, 3)
     if float(dist.max()) >= 3.0 and original_crop.ndim == 3 and original_crop.shape == painted.shape:
-        # 2-Band Low-Frequency Harmonic Seam Diffusion inside mask_bool before perimeter feathering.
-        painted_work = painted
         _, smooth = _clean_context_mask(original_crop, mask_bool, radius_px=6, hole=hole)
-        if int(np.count_nonzero(smooth)) >= 16:
-            orig_f = original_crop.astype(np.float32)
-            paint_f = painted.astype(np.float32)
-            known = ~mask_bool if hole is None else ~(mask_bool | (hole > 127))
-            outer_anchor = (cv2.dilate(mask_bool.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0) & smooth & known
-            inner_anchor = mask_bool & (dist <= 2.5)
-            if int(np.count_nonzero(outer_anchor)) >= 12 and int(np.count_nonzero(inner_anchor)) >= 12:
-                comp_f = orig_f.copy()
-                comp_f[mask_bool] = paint_f[mask_bool]
-                low_orig = cv2.GaussianBlur(orig_f, (0, 0), sigmaX=4.0, borderType=cv2.BORDER_REPLICATE)
-                low_paint = cv2.GaussianBlur(comp_f, (0, 0), sigmaX=4.0, borderType=cv2.BORDER_REPLICATE)
-                seam_field = np.zeros_like(orig_f)
-                seam_wt = np.zeros(original_crop.shape[:2], dtype=np.float32)
-                ring_delta = np.clip(low_orig[outer_anchor] - low_paint[outer_anchor], -14.0, 14.0)
-                seam_field[outer_anchor] = ring_delta
-                seam_wt[outer_anchor] = 1.0
-                s_num = cv2.GaussianBlur(seam_field, (0, 0), sigmaX=6.0, borderType=cv2.BORDER_REPLICATE)
-                s_den = cv2.GaussianBlur(seam_wt, (0, 0), sigmaX=6.0, borderType=cv2.BORDER_REPLICATE)
-                valid_d = s_den > 1e-4
-                diff_offset = np.zeros_like(orig_f)
-                diff_offset[valid_d] = (s_num[valid_d] / s_den[valid_d, None]) * np.exp(-dist[valid_d, None] / 10.0)
-                diff_offset = np.clip(diff_offset, -14.0, 14.0)
-                painted_work = painted.copy()
-                painted_work[mask_bool] = np.clip(np.rint(paint_f[mask_bool] + diff_offset[mask_bool]), 0, 255).astype(np.uint8)
 
         # Soften only the outermost 2.5px rim where original pixel is already background-like,
         # preserving full alpha=1.0 over any stroke/fringe at the perimeter while never altering ~mask.
@@ -898,7 +776,7 @@ def blend_painted(
                 rim &= ~near_other
         if np.any(rim) and int(np.count_nonzero(smooth)) >= 16:
             orig_f = original_crop.astype(np.float32)
-            paint_f = painted_work.astype(np.float32)
+            paint_f = painted.astype(np.float32)
             ctx_vals = orig_f[smooth]
             ctx_mad = float(np.max(1.4826 * np.median(np.abs(ctx_vals - np.median(ctx_vals, axis=0)), axis=0)))
             rim_tol = max(18.0, min(42.0, ctx_mad * 4.5 + 12.0))
@@ -916,7 +794,7 @@ def blend_painted(
                 t = np.clip((dist[ys, xs] - 1.0) / 1.5, 0.0, 1.0)
                 alpha[ys, xs] = 0.35 + 0.65 * (0.5 - 0.5 * np.cos(np.pi * t))
         alpha_3d = alpha[:, :, None]
-        blended = painted_work.astype(np.float32) * alpha_3d + original_crop.astype(np.float32) * (1.0 - alpha_3d)
+        blended = painted.astype(np.float32) * alpha_3d + original_crop.astype(np.float32) * (1.0 - alpha_3d)
         image[cy1:cy2, cx1:cx2] = np.clip(np.rint(blended), 0, 255).astype(np.uint8)
     else:
         mask_3d = mask_bool[:, :, None]

@@ -1,700 +1,50 @@
-import copy
-import hashlib
+"""Manifest I/O, locking, revisioning, and compatibility facade."""
+from __future__ import annotations
+
 import json
 import marshal
 import os
-import shutil
+import threading
 import time
 import uuid
 from contextlib import contextmanager
 from pathlib import Path
 from fastapi import HTTPException
-from PIL import Image
 from filelock import FileLock, Timeout
 
 from app.config import OUTPUT_DIR, PROCESSED_DIR
-from app.inpaint.mask_geometry import reconcile_detector_geometry_override
 from app.logging_config import logger
 from app.mask_store import externalize_page_masks, prune_page_masks
-from app.ocr.identity import (
-    OCR_CACHE_FIELDS,
-    clear_ocr_cache,
-    geometry_signature,
-    ocr_crop_signature,
+from app.manifest_blockers import (  # noqa: F401
+    RENDER_FIT_FAILURE_GUARDS,
+    capture_processing_state,
+    clear_render_fit_blockers,
+    collect_render_fit_blockers,
+    enforce_finish_gate,
+    finish_blockers,
+    is_processing_state_current,
+    page_finish_blockers,
+    record_render_fit_blockers,
+    stale_clean_by_fingerprint,
 )
-from app.parameters import (
-    DETECTOR_STABLE_ID_IOU_MIN,
-    MANIFEST_LOCK_TIMEOUT_SECONDS,
-    PAGE_LOCK_TIMEOUT_SECONDS,
-    STALE_TEMP_MAX_AGE_SECONDS,
+from app.manifest_schema import (  # noqa: F401
+    assign_stable_detector_box_ids,
+    bump_page_revision,
+    new_box_id,
+    normalize_manifest_schema,
 )
+from app.manifest_transactions import (  # noqa: F401
+    _STALE_TEMP_PATTERNS,
+    PageArtifactTransaction,
+    atomic_replace,
+    cleanup_stale_temp_artifacts,
+    publish_group_then_commit,
+    publish_then_commit,
+    recover_page_artifact_transactions,
+)
+from app.parameters import MANIFEST_LOCK_TIMEOUT_SECONDS, PAGE_LOCK_TIMEOUT_SECONDS
 from app.security import validate_chapter_id, validate_managed_path
 
-MANIFEST_SCHEMA_VERSION = 4
-
-_STALE_TEMP_PATTERNS = (
-    "manifest.json.*.tmp",
-    "clean_*.tmp.png",
-    "auto_clean_*.tmp.png",
-    "manual_mask_*.tmp.png",
-    "manual_lama_mask_*.tmp.png",
-    "page_*.rendering.*.tmp",
-    "masks/**/*.tmp.png",
-    "masks/*.tmp.masks",
-    ".page-*.artifact-txn.json.*.tmp",
-    ".*.rollback",
-)
-
-_ARTIFACT_TRANSACTION_PATTERN = ".page-*.artifact-txn.json"
-
-
-def atomic_replace(src: Path | str, dst: Path | str, max_retries: int = 8, delay: float = 0.05) -> None:
-    if max_retries < 1:
-        raise ValueError("max_retries must be >= 1")
-    if delay < 0:
-        raise ValueError("delay must be >= 0")
-    src_path, dst_path = Path(src), Path(dst)
-    last_error = None
-    for attempt in range(max_retries):
-        try:
-            os.replace(src_path, dst_path)
-            return
-        except PermissionError as exc:
-            last_error = exc
-            if attempt + 1 < max_retries and delay:
-                time.sleep(delay)
-    raise last_error
-
-
-def _copy_rollback_snapshot(src: Path, dst: Path) -> None:
-    try:
-        with src.open("rb") as source, dst.open("xb") as backup:
-            shutil.copyfileobj(source, backup, length=1024 * 1024)
-            backup.flush()
-            os.fsync(backup.fileno())
-        try:
-            shutil.copystat(src, dst, follow_symlinks=False)
-        except OSError:
-            pass
-    except Exception:
-        dst.unlink(missing_ok=True)
-        raise
-
-
-def publish_then_commit(src: Path | str, dst: Path | str, commit_callback) -> None:
-    src_path, dst_path = Path(src), Path(dst)
-    rollback = None
-    if dst_path.is_symlink():
-        raise ValueError(f"Refusing symlink publication target: {dst_path}")
-    if dst_path.is_file():
-        rollback = dst_path.with_name(f".{dst_path.name}.{uuid.uuid4().hex}.publish-rollback")
-        _copy_rollback_snapshot(dst_path, rollback)
-    published = committed = False
-    try:
-        atomic_replace(src_path, dst_path)
-        published = True
-        commit_callback()
-        committed = True
-    except Exception:
-        if published:
-            if rollback is not None and rollback.is_file():
-                atomic_replace(rollback, dst_path)
-                rollback = None
-            else:
-                dst_path.unlink(missing_ok=True)
-        raise
-    finally:
-        if committed and rollback is not None:
-            rollback.unlink(missing_ok=True)
-
-
-def publish_group_then_commit(pairs: list[tuple[Path, Path]], commit_callback) -> None:
-    """Publish a source-page generation; rollback every replaced file on failure.
-
-    The caller holds the manifest lock, stages all PNGs before entering, and
-    commits all artifact identities in one atomic manifest save. A hard crash
-    before the manifest save cannot make a partial generation current because
-    output revisions are checked against the old manifest.
-    """
-    backups: dict[Path, Path | None] = {}
-    published: list[Path] = []
-    committed = False
-    try:
-        for src, dst in pairs:
-            if dst in backups or dst.is_symlink():
-                raise ValueError(f"Invalid group publication target: {dst}")
-            backup = None
-            if dst.is_file():
-                backup = dst.with_name(f".{dst.name}.{uuid.uuid4().hex}.publish-rollback")
-                _copy_rollback_snapshot(dst, backup)
-            backups[dst] = backup
-            atomic_replace(src, dst)
-            published.append(dst)
-        commit_callback()
-        committed = True
-    except Exception:
-        for dst in reversed(published):
-            backup = backups[dst]
-            if backup is not None and backup.is_file():
-                atomic_replace(backup, dst)
-                backups[dst] = None
-            else:
-                dst.unlink(missing_ok=True)
-        raise
-    finally:
-        if committed:
-            for backup in backups.values():
-                if backup is not None:
-                    backup.unlink(missing_ok=True)
-
-
-def _artifact_path_under(root: Path, value: str | Path) -> Path:
-    root = root.resolve()
-    raw_path = Path(value)
-    path = (raw_path if raw_path.is_absolute() else root / raw_path).resolve()
-    try:
-        path.relative_to(root)
-    except ValueError as exc:
-        raise ValueError(f"Artifact path escapes chapter directory: {value}") from exc
-    return path
-
-
-def _manifest_page_artifact_state(
-    chapter_dir: Path,
-    page_index: int,
-) -> tuple[bool, int, str | None]:
-    try:
-        raw = json.loads((chapter_dir / "manifest.json").read_text(encoding="utf-8"))
-        pages = raw.get("pages") if isinstance(raw, dict) else None
-        if isinstance(pages, list) and 0 <= page_index < len(pages):
-            page = pages[page_index]
-            if isinstance(page, dict):
-                generation = int(page.get("artifact_generation") or 0)
-                transaction_id = page.get("artifact_transaction_id")
-                return True, generation, str(transaction_id) if transaction_id else None
-    except (OSError, TypeError, ValueError, json.JSONDecodeError):
-        pass
-    return False, 0, None
-
-
-class PageArtifactTransaction:
-    def __init__(
-        self,
-        chapter_dir: Path,
-        page_index: int,
-        paths: list[Path],
-        target_clean_revision: int,
-    ) -> None:
-        self.chapter_dir = Path(chapter_dir).resolve()
-        self.page_index = int(page_index)
-        self.target_clean_revision = int(target_clean_revision)
-        if self.page_index < 0 or self.target_clean_revision < 1:
-            raise ValueError("Invalid page artifact transaction revision")
-        unique: dict[str, Path] = {}
-        for value in paths:
-            path = _artifact_path_under(self.chapter_dir, value)
-            unique[str(path)] = path
-        self.paths = list(unique.values())
-        self.transaction_id = uuid.uuid4().hex
-        self.journal_path = self.chapter_dir / (
-            f".page-{self.page_index:04d}.{self.transaction_id}.artifact-txn.json"
-        )
-        self.records: list[dict[str, object]] = []
-        self.target_artifact_generation: int | None = None
-        self._closed = False
-
-    def _cleanup_backups(self) -> None:
-        for record in self.records:
-            backup_value = record.get("backup")
-            if not backup_value:
-                continue
-            try:
-                _artifact_path_under(self.chapter_dir, str(backup_value)).unlink(
-                    missing_ok=True
-                )
-            except OSError:
-                pass
-
-    def _write_journal(self) -> None:
-        tmp_path = self.journal_path.with_name(
-            f"{self.journal_path.name}.{uuid.uuid4().hex}.tmp"
-        )
-        if self.target_artifact_generation is None:
-            raise RuntimeError("Artifact transaction generation was not initialized")
-        payload = {
-            "version": 2,
-            "page_index": self.page_index,
-            "target_clean_revision": self.target_clean_revision,
-            "transaction_id": self.transaction_id,
-            "target_artifact_generation": self.target_artifact_generation,
-            "artifacts": self.records,
-        }
-        try:
-            with tmp_path.open("w", encoding="utf-8") as output:
-                json.dump(payload, output, ensure_ascii=False, separators=(",", ":"))
-                output.flush()
-                os.fsync(output.fileno())
-            atomic_replace(tmp_path, self.journal_path)
-        finally:
-            tmp_path.unlink(missing_ok=True)
-
-    def __enter__(self) -> "PageArtifactTransaction":
-        self.chapter_dir.mkdir(parents=True, exist_ok=True)
-        readable, current_generation, _current_transaction_id = (
-            _manifest_page_artifact_state(self.chapter_dir, self.page_index)
-        )
-        if not readable:
-            raise RuntimeError(
-                f"Cannot establish artifact generation for page {self.page_index}"
-            )
-        self.target_artifact_generation = current_generation + 1
-        try:
-            for path in self.paths:
-                if path.is_symlink():
-                    raise ValueError(f"Refusing symlink page artifact: {path}")
-                existed = path.is_file()
-                backup: Path | None = None
-                if existed:
-                    backup = self.chapter_dir / (
-                        f".{path.name}.{self.transaction_id}.rollback"
-                    )
-                    _copy_rollback_snapshot(path, backup)
-                self.records.append(
-                    {
-                        "path": path.relative_to(self.chapter_dir).as_posix(),
-                        "existed": existed,
-                        "backup": (
-                            backup.relative_to(self.chapter_dir).as_posix()
-                            if backup is not None
-                            else None
-                        ),
-                    }
-                )
-            self._write_journal()
-        except Exception:
-            self._cleanup_backups()
-            self.journal_path.unlink(missing_ok=True)
-            raise
-        return self
-
-    def mark_manifest_commit(self, page: dict) -> None:
-        if self.target_artifact_generation is None:
-            raise RuntimeError("Artifact transaction generation was not initialized")
-        try:
-            current_generation = int(page.get("artifact_generation") or 0)
-            current_clean_revision = int(page.get("clean_revision") or 0)
-        except (TypeError, ValueError) as exc:
-            raise RuntimeError("Invalid page artifact generation state") from exc
-        expected_previous_generation = self.target_artifact_generation - 1
-        if current_generation != expected_previous_generation:
-            raise RuntimeError("Page artifact generation changed during transaction")
-        if current_clean_revision != self.target_clean_revision:
-            raise RuntimeError(
-                "Page clean revision changed before artifact transaction commit"
-            )
-        page["artifact_generation"] = self.target_artifact_generation
-        page["artifact_transaction_id"] = self.transaction_id
-
-    def commit(self) -> None:
-        if self._closed:
-            return
-        self._closed = True
-        self._cleanup_backups()
-        try:
-            self.journal_path.unlink(missing_ok=True)
-        except OSError:
-            pass
-
-    def rollback(self) -> bool:
-        if self._closed:
-            return True
-        restored = True
-        for record in self.records:
-            try:
-                path = _artifact_path_under(self.chapter_dir, str(record["path"]))
-                backup_value = record.get("backup")
-                if backup_value:
-                    backup = _artifact_path_under(
-                        self.chapter_dir, str(backup_value)
-                    )
-                    if backup.is_file():
-                        path.unlink(missing_ok=True)
-                        os.replace(backup, path)
-                elif not bool(record.get("existed")):
-                    path.unlink(missing_ok=True)
-            except (KeyError, TypeError, ValueError, OSError):
-                restored = False
-        if not restored:
-            return False
-        try:
-            self.journal_path.unlink(missing_ok=True)
-        except OSError:
-            return False
-        self._closed = True
-        self._cleanup_backups()
-        return True
-
-    def __exit__(self, exc_type, exc, traceback) -> None:
-        if self._closed:
-            return
-        readable, current_generation, current_transaction_id = (
-            _manifest_page_artifact_state(self.chapter_dir, self.page_index)
-        )
-        if not readable or self.target_artifact_generation is None:
-            return
-        if current_generation > self.target_artifact_generation:
-            self.commit()
-            return
-        if (
-            current_generation == self.target_artifact_generation
-            and current_transaction_id == self.transaction_id
-        ):
-            self.commit()
-            return
-        if (
-            current_generation == self.target_artifact_generation
-            and current_transaction_id not in {None, self.transaction_id}
-        ):
-            return
-        self.rollback()
-
-
-def recover_page_artifact_transactions(chapter_dir: Path) -> int:
-    chapter_dir = Path(chapter_dir).resolve()
-    if not chapter_dir.is_dir():
-        return 0
-    recovered = 0
-    for journal_path in chapter_dir.glob(_ARTIFACT_TRANSACTION_PATTERN):
-        try:
-            payload = json.loads(journal_path.read_text(encoding="utf-8"))
-            page_index = int(payload["page_index"])
-            target_revision = int(payload["target_clean_revision"])
-            transaction_id = str(payload.get("transaction_id") or "")
-            target_generation = int(payload.get("target_artifact_generation") or 0)
-            records = payload["artifacts"]
-            if (
-                page_index < 0
-                or target_revision < 1
-                or not transaction_id
-                or target_generation < 1
-                or not isinstance(records, list)
-            ):
-                logger.warning("Skipping artifact journal {}: invalid payload", journal_path.name)
-                continue
-            readable, current_generation, current_transaction_id = (
-                _manifest_page_artifact_state(chapter_dir, page_index)
-            )
-            if not readable:
-                logger.warning("Skipping artifact journal {}: page {} state is unreadable",
-                               journal_path.name, page_index)
-                continue
-            if current_generation > target_generation:
-                committed = True
-            elif current_generation < target_generation:
-                committed = False
-            elif current_transaction_id == transaction_id:
-                committed = True
-            else:
-                continue
-            for record in records:
-                if not isinstance(record, dict) or "path" not in record:
-                    raise ValueError("Invalid artifact transaction record")
-                path = _artifact_path_under(chapter_dir, str(record["path"]))
-                backup_value = record.get("backup")
-                backup = (
-                    _artifact_path_under(chapter_dir, str(backup_value))
-                    if backup_value
-                    else None
-                )
-                if committed:
-                    if backup is not None:
-                        backup.unlink(missing_ok=True)
-                elif backup is not None and backup.is_file():
-                    path.unlink(missing_ok=True)
-                    os.replace(backup, path)
-                elif not bool(record.get("existed")):
-                    path.unlink(missing_ok=True)
-            journal_path.unlink(missing_ok=True)
-            recovered += 1
-        except (KeyError, TypeError, ValueError, OSError) as exc:
-            logger.warning("Skipping corrupt artifact journal {}: {}", journal_path.name, str(exc)[:150])
-            continue
-    return recovered
-
-
-def cleanup_stale_temp_artifacts(
-    directory: Path,
-    *,
-    max_age_seconds: float = STALE_TEMP_MAX_AGE_SECONDS,
-    now: float | None = None,
-) -> int:
-    if max_age_seconds < 0:
-        raise ValueError("max_age_seconds must be >= 0")
-    if not directory.exists() or not directory.is_dir():
-        return 0
-
-    cutoff = (time.time() if now is None else float(now)) - float(max_age_seconds)
-    removed = 0
-    seen: set[Path] = set()
-    active_transaction_ids = {
-        parts[2]
-        for journal_path in directory.glob(_ARTIFACT_TRANSACTION_PATTERN)
-        if len(parts := journal_path.name.split(".")) == 5
-        and parts[2]
-        and parts[3] == "artifact-txn"
-        and parts[4] == "json"
-    }
-    for pattern in _STALE_TEMP_PATTERNS:
-        for path in directory.glob(pattern):
-            if path in seen:
-                continue
-            seen.add(path)
-            try:
-                if path.is_symlink() or not path.is_file():
-                    continue
-                if path.name.endswith(".rollback") and any(
-                    path.name.endswith(f".{transaction_id}.rollback")
-                    for transaction_id in active_transaction_ids
-                ):
-                    continue
-                if path.stat().st_mtime > cutoff:
-                    continue
-                path.unlink()
-                removed += 1
-            except OSError:
-                continue
-    return removed
-
-
-def new_box_id() -> str:
-    return f"box_{uuid.uuid4().hex[:16]}"
-
-
-def _legacy_box_id(chapter_id: str, page_index: int, box_index: int, box: dict) -> str:
-    fingerprint = {
-        "chapter_id": chapter_id,
-        "page_index": page_index,
-        "box_index": box_index,
-        "x1": box.get("x1"), "y1": box.get("y1"),
-        "x2": box.get("x2"), "y2": box.get("y2"),
-        "manual": bool(box.get("manual", False)),
-    }
-    raw = json.dumps(fingerprint, sort_keys=True, separators=(",", ":")).encode("utf-8")
-    return f"box_{hashlib.sha256(raw).hexdigest()[:16]}"
-
-
-def _try_image_dimensions(path_value: str | None) -> tuple[int, int] | None:
-    if not path_value:
-        return None
-    try:
-        with Image.open(Path(path_value)) as image:
-            w, h = image.size
-        if w > 0 and h > 0:
-            return int(w), int(h)
-    except (OSError, ValueError):
-        return None
-    return None
-
-
-def _try_file_revision(path_value: str | None) -> tuple[int, int, int] | None:
-    if not path_value:
-        return None
-    try:
-        st = Path(path_value).stat()
-        return (int(st.st_size), int(st.st_mtime_ns), int(st.st_ctime_ns))
-    except OSError:
-        return None
-
-
-def _normalize_box_ocr_cache(
-    box: dict,
-    *,
-    source_revision: int,
-    original_revision: tuple[int, int, int] | None,
-) -> bool:
-    if not any(key in box for key in OCR_CACHE_FIELDS):
-        return False
-    if box.get("ocr_source") == "manual":
-        return False
-    valid = box.get("ocr_source") == "machine" and original_revision is not None
-    if valid:
-        try:
-            cached_source = int(box.get("ocr_source_revision"))
-            cached_file = tuple(int(value) for value in box.get("ocr_file_revision", ()))
-            cached_geometry = tuple(int(value) for value in box.get("ocr_geometry", ()))
-        except (TypeError, ValueError):
-            valid = False
-        else:
-            valid = (
-                bool(box.get("ocr_engine"))
-                and cached_source == int(source_revision)
-                and cached_file == original_revision
-                and cached_geometry == geometry_signature(box)
-                and box.get("ocr_crop_signature") == ocr_crop_signature(box)
-            )
-    if valid:
-        return False
-    clear_ocr_cache(box)
-    return True
-
-
-def normalize_manifest_schema(manifest: dict) -> bool:
-    changed = False
-    if int(manifest.get("schema_version") or 0) < MANIFEST_SCHEMA_VERSION:
-        manifest["schema_version"] = MANIFEST_SCHEMA_VERSION
-        changed = True
-
-    chapter_id = str(manifest.get("chapter_id") or "")
-    for page_index, page in enumerate(manifest.get("pages", [])):
-        if not isinstance(page, dict):
-            continue
-
-        legacy_regions = page.pop("excluded_regions", None)
-        preserve_regions = page.get("preserve_regions")
-        if not isinstance(preserve_regions, list):
-            page["preserve_regions"] = (
-                copy.deepcopy(legacy_regions) if isinstance(legacy_regions, list) else []
-            )
-            changed = True
-        elif isinstance(legacy_regions, list) and legacy_regions and not preserve_regions:
-            page["preserve_regions"] = copy.deepcopy(legacy_regions)
-            changed = True
-        elif legacy_regions is not None:
-            changed = True
-        if page.get("process_required") is None:
-            page["process_required"] = bool(not page.get("skipped") and not page.get("clean"))
-            changed = True
-
-        if page.get("width") is None or page.get("height") is None:
-            dims = _try_image_dimensions(page.get("original"))
-            if dims is not None:
-                page["width"], page["height"] = dims
-                changed = True
-
-        if page.get("skipped") and page.get("clean") == page.get("original"):
-            page["clean"] = None
-            changed = True
-
-        revision_defaults = {
-            "source_revision": 1,
-            "process_revision": 1 if (page.get("clean") or page.get("boxes")) else 0,
-            "clean_revision": 1 if page.get("clean") else 0,
-            "render_revision": 1 if page.get("rendered") else 0,
-        }
-        for key, default in revision_defaults.items():
-            if page.get(key) is None:
-                page[key] = default
-                changed = True
-        if page.get("artifact_generation") is None:
-            page["artifact_generation"] = 0
-            changed = True
-
-        source_revision = int(page.get("source_revision") or 0)
-        boxes = page.get("boxes") or []
-        has_ocr_cache = any(
-            isinstance(box, dict) and any(key in box for key in OCR_CACHE_FIELDS)
-            for box in boxes
-        )
-        original_revision = (
-            _try_file_revision(page.get("original")) if has_ocr_cache else None
-        )
-        for box_index, box in enumerate(boxes):
-            if not isinstance(box, dict):
-                continue
-            if not box.get("id"):
-                box["id"] = _legacy_box_id(chapter_id, page_index, box_index, box)
-                changed = True
-            expected_origin = "manual" if box.get("manual") else "detector"
-            if box.get("origin") not in ("manual", "detector"):
-                box["origin"] = expected_origin
-                changed = True
-            if _normalize_box_ocr_cache(
-                box,
-                source_revision=source_revision,
-                original_revision=original_revision,
-            ):
-                changed = True
-
-        box_ids = [b.get("id") if isinstance(b, dict) else None for b in boxes]
-        for obj in page.get("text_objects") or []:
-            if not isinstance(obj, dict):
-                continue
-            refs = obj.get("source_boxes")
-            if not isinstance(refs, list):
-                continue
-            migrated: list[str] = []
-            for ref in refs:
-                if isinstance(ref, int):
-                    if 0 <= ref < len(box_ids) and box_ids[ref]:
-                        migrated.append(str(box_ids[ref]))
-                elif isinstance(ref, str) and ref:
-                    migrated.append(ref)
-            if refs != migrated:
-                obj["source_boxes"] = migrated
-                changed = True
-    return changed
-
-
-def bump_page_revision(page: dict, field: str) -> int:
-    if field not in {"source_revision", "process_revision", "clean_revision", "render_revision"}:
-        raise ValueError(f"Unsupported page revision field: {field}")
-    try:
-        current = int(page.get(field) or 0)
-    except (TypeError, ValueError):
-        current = 0
-    page[field] = current + 1
-    return page[field]
-
-
-def _box_iou(a: dict, b: dict) -> float:
-    ax1, ay1, ax2, ay2 = (float(a.get(k, 0)) for k in ("x1", "y1", "x2", "y2"))
-    bx1, by1, bx2, by2 = (float(b.get(k, 0)) for k in ("x1", "y1", "x2", "y2"))
-    ix1, iy1 = max(ax1, bx1), max(ay1, by1)
-    ix2, iy2 = min(ax2, bx2), min(ay2, by2)
-    iw, ih = max(0.0, ix2 - ix1), max(0.0, iy2 - iy1)
-    inter = iw * ih
-    area_a = max(0.0, ax2 - ax1) * max(0.0, ay2 - ay1)
-    area_b = max(0.0, bx2 - bx1) * max(0.0, by2 - by1)
-    union = area_a + area_b - inter
-    return inter / union if union > 0 else 0.0
-
-
-def assign_stable_detector_box_ids(
-    new_boxes: list[dict],
-    existing_boxes: list[dict],
-    min_iou: float = DETECTOR_STABLE_ID_IOU_MIN,
-) -> list[dict]:
-    candidates = [
-        b for b in existing_boxes
-        if isinstance(b, dict) and b.get("origin", "manual" if b.get("manual") else "detector") == "detector" and b.get("id")
-    ]
-    used: set[str] = set()
-    for box in new_boxes:
-        box["origin"] = "detector"
-        if box.get("id"):
-            used.add(str(box["id"]))
-            continue
-        best = None
-        best_iou = min_iou
-        for old in candidates:
-            old_id = str(old.get("id"))
-            if old_id in used:
-                continue
-            match_geometry = old.get("detector_anchor") if isinstance(old.get("detector_anchor"), dict) else old
-            score = _box_iou(box, match_geometry)
-            if old.get("removed") and (old.get("screened_art") or score < 0.90):
-                continue
-            if score >= best_iou:
-                best_iou = score
-                best = old
-        if best is not None:
-            box["id"] = str(best["id"])
-            reconcile_detector_geometry_override(box, best)
-            used.add(str(best["id"]))
-        else:
-            box["id"] = new_box_id()
-            used.add(str(box["id"]))
-    return new_boxes
 
 
 @contextmanager
@@ -793,6 +143,51 @@ def _apply_translations_checkpoint(manifest: dict, chapter_dir: Path) -> bool:
     return changed
 
 
+_READONLY_MANIFEST_LOCK = threading.Lock()
+_READONLY_MANIFEST_CACHE: dict[str, tuple[tuple[int, int], dict]] = {}
+_READONLY_MANIFEST_CACHE_MAX = 8
+
+
+def invalidate_manifest_cache(chapter_id: str | None = None) -> None:
+    with _READONLY_MANIFEST_LOCK:
+        if chapter_id is None:
+            _READONLY_MANIFEST_CACHE.clear()
+        else:
+            _READONLY_MANIFEST_CACHE.pop(str(chapter_id), None)
+
+
+def load_manifest_readonly(chapter_id: str) -> dict:
+    """Return a stat-cached manifest dict for strictly read-only callers (image serving, probes).
+
+    Callers MUST NOT mutate the returned dict or its nested lists/dicts.
+    """
+    validate_chapter_id(chapter_id)
+    chapter_dir = PROCESSED_DIR / chapter_id
+    manifest_path = chapter_dir / "manifest.json"
+    try:
+        st = manifest_path.stat()
+        key = (st.st_mtime_ns, st.st_size)
+    except OSError:
+        return load_manifest_raw(chapter_id)
+    if _checkpoint_is_newer_than_manifest(chapter_dir, manifest_path):
+        return load_manifest_raw(chapter_id)
+    with _READONLY_MANIFEST_LOCK:
+        cached = _READONLY_MANIFEST_CACHE.get(chapter_id)
+        if cached is not None and cached[0] == key:
+            return cached[1]
+    manifest = load_manifest_raw(chapter_id)
+    try:
+        st2 = manifest_path.stat()
+        key2 = (st2.st_mtime_ns, st2.st_size)
+    except OSError:
+        return manifest
+    with _READONLY_MANIFEST_LOCK:
+        if len(_READONLY_MANIFEST_CACHE) >= _READONLY_MANIFEST_CACHE_MAX:
+            _READONLY_MANIFEST_CACHE.pop(next(iter(_READONLY_MANIFEST_CACHE)), None)
+        _READONLY_MANIFEST_CACHE[chapter_id] = (key2, manifest)
+    return manifest
+
+
 def load_manifest_raw(chapter_id: str) -> dict:
     validate_chapter_id(chapter_id)
     chapter_dir = PROCESSED_DIR / chapter_id
@@ -808,6 +203,7 @@ def load_manifest_raw(chapter_id: str) -> dict:
                 return manifest
         raise HTTPException(404, f"Chapter {chapter_id} not found")
     manifest = _load_valid_manifest_json(manifest_path)
+    already_normalized = False
     if manifest is None:
         manifest = _load_valid_manifest_json(backup_path) if backup_path.is_file() else None
         if manifest is None:
@@ -817,7 +213,14 @@ def load_manifest_raw(chapter_id: str) -> dict:
     elif _checkpoint_is_newer_than_manifest(chapter_dir, manifest_path):
         logger.warning("Chapter {} applying newer translations_checkpoint.json over manifest.json", chapter_id)
         _apply_translations_checkpoint(manifest, chapter_dir)
-    normalize_manifest_schema(manifest)
+    else:
+        try:
+            st = manifest_path.stat()
+            already_normalized = _LAST_WRITTEN_MANIFEST.get(str(manifest_path)) == (st.st_mtime_ns, st.st_size)
+        except OSError:
+            already_normalized = False
+    if not already_normalized:
+        normalize_manifest_schema(manifest)
     if not manifest.get("chapter_coverage_recorded"):
         try:
             report_dir = (OUTPUT_DIR / chapter_id).resolve()
@@ -1095,6 +498,7 @@ def save_manifest_raw(
             backup_path=backup_path,
             backup_tmp=backup_tmp,
         )
+        invalidate_manifest_cache(chapter_id)
         try:
             (processed_dir / "translations_checkpoint.json").unlink(missing_ok=True)
         except OSError:
@@ -1171,379 +575,4 @@ def stamp_render_revision(page: dict) -> int:
     return render_revision
 
 
-RENDER_FIT_FAILURE_GUARDS = frozenset({
-    "balloon_overset",
-    "placement_overset",
-    "below_readable_floor",
-    "below_source_floor",
-    "skipped_collision",
-    "placement_outside_bounds",
-    "no_visible_ink",
-    "low_render_contrast",
-    "placement_unverified",
-    "invalid_geometry",
-})
 
-
-def collect_render_fit_blockers(
-    skipped_objects,
-    layout_issue_types,
-) -> list[dict]:
-    """Single-source I-R3 blocker collector across render_commit, AI mode, and export."""
-    issues = layout_issue_types or {}
-    seen: set[str] = set()
-    blockers: list[dict] = []
-    for oid in skipped_objects or []:
-        oid_s = str(oid)
-        if not oid_s or oid_s in seen:
-            continue
-        seen.add(oid_s)
-        blockers.append({
-            "object_id": oid_s,
-            "reason": str(issues.get(oid_s) or "render_fit_failed"),
-        })
-    for oid, issue in issues.items():
-        oid_s = str(oid)
-        if not oid_s or oid_s in seen:
-            continue
-        if str(issue) in RENDER_FIT_FAILURE_GUARDS:
-            seen.add(oid_s)
-            blockers.append({"object_id": oid_s, "reason": str(issue)})
-    return blockers
-
-
-def record_render_fit_blockers(
-    page: dict,
-    blockers: list[dict],
-    *,
-    page_index: int | None = None,
-) -> list[dict]:
-    """I-R3: record placement-fit failures as blockers on the page.
-
-    Each blocker is ``{object_id, reason, region?}``. The page keeps a
-    ``render_blockers`` list (one entry per object, latest reason wins),
-    each object carries ``render_blocker`` + ``needs_review``, and the
-    page is flagged for review. Source pixels are never restored here.
-    """
-    by_id: dict[str, dict] = {}
-    for entry in page.get("render_blockers") or []:
-        if isinstance(entry, dict) and entry.get("object_id"):
-            by_id[str(entry["object_id"])] = entry
-    objects = {
-        str(obj.get("id")): obj
-        for obj in page.get("text_objects") or []
-        if isinstance(obj, dict) and obj.get("id")
-    }
-    recorded: list[dict] = []
-    for blocker in blockers or []:
-        if not isinstance(blocker, dict):
-            continue
-        object_id = str(blocker.get("object_id") or blocker.get("id") or "")
-        if not object_id:
-            continue
-        reason = str(blocker.get("reason") or "render_fit_failed")
-        entry = {
-            "object_id": object_id,
-            "reason": reason,
-            "kind": "render_fit",
-        }
-        if page_index is not None:
-            entry["page_index"] = int(page_index)
-        region = blocker.get("region")
-        obj = objects.get(object_id)
-        if not isinstance(region, dict) and obj is not None:
-            region = obj.get("region")
-        if isinstance(region, dict):
-            entry["region"] = {
-                k: int(region[k]) for k in ("x1", "y1", "x2", "y2") if k in region
-            }
-        by_id[object_id] = entry
-        recorded.append(entry)
-        if obj is not None:
-            obj["render_blocker"] = reason
-            obj["needs_review"] = True
-    if by_id:
-        page["render_blockers"] = [by_id[key] for key in sorted(by_id)]
-        page["needs_review"] = True
-    return recorded
-
-
-def clear_render_fit_blockers(page: dict, object_ids=None) -> None:
-    """Clear I-R3 blockers (all, or only ``object_ids``) after a clean fit."""
-    if object_ids is None:
-        page.pop("render_blockers", None)
-        for obj in page.get("text_objects") or []:
-            if isinstance(obj, dict):
-                obj.pop("render_blocker", None)
-        return
-    clear = {str(oid) for oid in object_ids}
-    kept = [
-        entry for entry in page.get("render_blockers") or []
-        if isinstance(entry, dict) and str(entry.get("object_id")) not in clear
-    ]
-    if kept:
-        page["render_blockers"] = kept
-    else:
-        page.pop("render_blockers", None)
-    for obj in page.get("text_objects") or []:
-        if isinstance(obj, dict) and str(obj.get("id")) in clear:
-            obj.pop("render_blocker", None)
-
-
-def page_finish_blockers(
-    page: dict,
-    page_index: int,
-    *,
-    rendered_current=None,
-) -> list[dict]:
-    """I-J1 blockers for one page: stale/unrendered render or fit blockers."""
-    blockers: list[dict] = []
-    if not isinstance(page, dict) or page.get("skipped"):
-        return blockers
-    clean_revision = int(page.get("clean_revision") or 0)
-    render_revision = int(page.get("render_revision") or 0)
-    rendered_clean = page.get("rendered_clean_revision")
-    if not page.get("rendered"):
-        blockers.append({
-            "kind": "render_stale",
-            "page_index": int(page_index),
-            "reason": "rendered_false",
-            "clean_revision": clean_revision,
-            "render_revision": render_revision,
-        })
-    elif rendered_clean is not None and clean_revision > int(rendered_clean or 0):
-        blockers.append({
-            "kind": "render_stale",
-            "page_index": int(page_index),
-            "reason": "clean_newer_than_render",
-            "clean_revision": clean_revision,
-            "render_revision": render_revision,
-            "rendered_clean_revision": int(rendered_clean or 0),
-        })
-    elif clean_revision > render_revision and (
-        rendered_current is None or not rendered_current(page_index, page)
-    ):
-        blockers.append({
-            "kind": "render_stale",
-            "page_index": int(page_index),
-            "reason": "clean_newer_than_render",
-            "clean_revision": clean_revision,
-            "render_revision": render_revision,
-        })
-    elif rendered_current is not None and not rendered_current(page_index, page):
-        blockers.append({
-            "kind": "render_stale",
-            "page_index": int(page_index),
-            "reason": "render_signature_stale",
-            "clean_revision": clean_revision,
-            "render_revision": render_revision,
-        })
-    if page.get("process_required"):
-        blockers.append({
-            "kind": "process_required",
-            "page_index": int(page_index),
-            "reason": "page_not_processed",
-        })
-    for entry in page.get("render_blockers") or []:
-        if isinstance(entry, dict):
-            blockers.append({
-                "kind": "render_fit",
-                "page_index": int(page_index),
-                "object_id": entry.get("object_id"),
-                "reason": entry.get("reason") or "render_fit_failed",
-            })
-    if not page.get("render_blockers"):
-        for oid in page.get("render_skipped_objects") or []:
-            blockers.append({
-                "kind": "render_fit",
-                "page_index": int(page_index),
-                "object_id": str(oid),
-                "reason": "render_skipped",
-            })
-    # Preserve conflict: an active speech object inside a preserve
-    # region renders nothing (raw pixels restored) and is invisible to
-    # every completeness guard. Surface it as a blocker instead of a
-    # silent blank (night dig 2A P8; BB1 p146 witness).
-    from app.region_policy import geometry_in_preserve_regions, is_active_speech_object
-
-    for obj in page.get("text_objects") or []:
-        if not isinstance(obj, dict) or not obj.get("id"):
-            continue
-        if is_active_speech_object(obj) and geometry_in_preserve_regions(page, obj.get("region")):
-            blockers.append({
-                "kind": "preserve_conflict",
-                "page_index": int(page_index),
-                "object_id": str(obj["id"]),
-                "reason": "speech_object_inside_preserve_region",
-            })
-
-    # I-T3: dialogue bubble objects with source ink/text must never finish silently untranslated.
-    for obj in page.get("text_objects") or []:
-        if not isinstance(obj, dict):
-            continue
-        if (
-            obj.get("source_missing")
-            or obj.get("joined_into")
-            or obj.get("overlap_dropped")
-            or obj.get("seam_owner")
-            or obj.get("removed")
-            or obj.get("hallucination_blocked")
-        ):
-            continue
-        disposition = str(obj.get("editorial_disposition") or "").strip().lower()
-        if disposition in {"duplicate", "non_story", "noise", "preserve"}:
-            continue
-        is_bubble = bool(
-            obj.get("verified_balloon")
-            or str(obj.get("container") or "").strip().lower() in ("bubble", "spiky")
-        )
-        cur_vk = str(obj.get("vision_kind") or "").strip().lower()
-        is_dialogue_or_fragment = cur_vk in {"speech", "dialogue", "narration", "system", "ui", "fragment"}
-        # B3a: a readable chapter title flagged title_untranslated is
-        # I-T3-visible even though it is neither bubble nor dialogue;
-        # a reviewed preserve disposition above remains the human exit.
-        is_title_untranslated = bool(obj.get("title_untranslated"))
-        if not is_bubble and not is_dialogue_or_fragment and not is_title_untranslated:
-            continue
-        try:
-            stroke_cov = float(obj.get("source_stroke_cov") or 0.0)
-        except (TypeError, ValueError):
-            stroke_cov = 0.0
-        has_source = bool(
-            obj.get("verified_balloon")
-            or str(obj.get("ocr_text") or "").strip()
-            or str(obj.get("source_read") or "").strip()
-            or obj.get("source_cap_px") is not None
-            or stroke_cov > 0.02
-            or obj.get("i_t3_skipped_bubble")
-            or obj.get("i_t3_skipped_ink")
-            or is_title_untranslated
-        )
-        if has_source and not str(obj.get("translation") or "").strip():
-            blockers.append({
-                "kind": "dialogue_missing_translation",
-                "page_index": int(page_index),
-                "object_id": str(obj.get("id") or ""),
-                "reason": (
-                    "readable chapter title has source text but empty translation (I-T3, B3a)"
-                    if is_title_untranslated
-                    else "bubble dialogue has source text/ink but empty translation (I-T3)"
-                ),
-            })
-    return blockers
-
-
-def finish_blockers(
-    manifest: dict,
-    *,
-    expected_page_count: int | None = None,
-    rendered_current=None,
-) -> list[dict]:
-    """I-J1: every reason this chapter must not finish clean."""
-    pages = manifest.get("pages") or []
-    active_count = sum(1 for p in pages if isinstance(p, dict) and not p.get("skipped"))
-    blockers: list[dict] = []
-    if expected_page_count is not None and int(expected_page_count) not in (len(pages), active_count):
-        blockers.append({
-            "kind": "stage_count_mismatch",
-            "page_index": -1,
-            "reason": f"stage_count={int(expected_page_count)} manifest_count={len(pages)} active_count={active_count}",
-        })
-    for page_index, page in enumerate(pages):
-        blockers.extend(
-            page_finish_blockers(page, page_index, rendered_current=rendered_current)
-        )
-    return blockers
-
-
-def enforce_finish_gate(
-    manifest: dict,
-    *,
-    rerender=None,
-    expected_page_count: int | None = None,
-    rendered_current=None,
-) -> list[dict]:
-    """I-J1 gate: re-render stale pages once, then report what still blocks.
-
-    ``rerender(page_index)`` re-renders one page against the live manifest
-    (it must reload/mutate the on-disk manifest itself); after the single
-    retry round the caller reloads the manifest and re-checks. Returns the
-    blockers computed before any retry when no rerender is supplied, and
-    the stale page indices are exposed via the returned blockers.
-    """
-    blockers = finish_blockers(
-        manifest,
-        expected_page_count=expected_page_count,
-        rendered_current=rendered_current,
-    )
-    if rerender is None:
-        return blockers
-    stale_pages = sorted({
-        int(b["page_index"]) for b in blockers
-        if b.get("kind") == "render_stale" and int(b.get("page_index", -1)) >= 0
-    })
-    for page_index in stale_pages:
-        try:
-            rerender(page_index)
-        except Exception as exc:
-            logger.warning(
-                "I-J1 finish-gate re-render failed for page {}: {}", page_index, exc
-            )
-    return blockers
-
-
-def _get_manual_mask_state(
-    processed_dir: Path, img_path: Path, *, force_lama: bool = False
-) -> tuple[bool, int, int]:
-    if not img_path.name:
-        return (False, 0, 0)
-    prefix = "manual_lama_mask" if force_lama else "manual_mask"
-    mask_path = processed_dir / f"{prefix}_{img_path.name}"
-    try:
-        st = mask_path.stat()
-        return (True, st.st_mtime_ns, st.st_size)
-    except OSError:
-        return (False, 0, 0)
-
-
-def capture_processing_state(manifest: dict, page_index: int, processed_dir: Path) -> dict | None:
-    pages = manifest.get("pages", [])
-    if page_index < 0 or page_index >= len(pages):
-        return None
-    page = pages[page_index]
-    img_path = Path(page.get("original", ""))
-    return {
-        "original": page.get("original"),
-        "clean_revision": page.get("clean_revision", 0),
-        "skipped": page.get("skipped", False),
-        "process_required": bool(page.get("process_required", False)),
-        "preserve_regions": copy.deepcopy(page.get("preserve_regions", [])),
-        "boxes": copy.deepcopy(page.get("boxes", [])),
-        "manual_mask": page.get("manual_mask"),
-        "manual_lama_mask": page.get("manual_lama_mask"),
-        "disk_mask_state": _get_manual_mask_state(processed_dir, img_path),
-        "disk_lama_mask_state": _get_manual_mask_state(
-            processed_dir, img_path, force_lama=True
-        ),
-    }
-
-
-def is_processing_state_current(
-    manifest: dict, page_index: int, snapshot: dict | None, processed_dir: Path
-) -> bool:
-    if snapshot is None:
-        return False
-    current = capture_processing_state(manifest, page_index, processed_dir)
-    return current == snapshot
-
-
-def stale_clean_by_fingerprint(manifest: dict, current_fingerprint: str) -> list[int]:
-    """Return page indices whose recorded clean_pipeline_fingerprint differs from current."""
-    stale: list[int] = []
-    for idx, page in enumerate(manifest.get("pages") or []):
-        if not isinstance(page, dict) or page.get("skipped") or not page.get("clean"):
-            continue
-        recorded = str(page.get("clean_pipeline_fingerprint") or "").strip()
-        if recorded and recorded != current_fingerprint:
-            stale.append(idx)
-    return stale

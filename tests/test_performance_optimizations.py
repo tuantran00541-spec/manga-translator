@@ -46,6 +46,7 @@ def test_list_provider_models_caches_results_and_supports_refresh(monkeypatch):
         "provider": "openai",
         "provider_label": "OpenAI",
         "models": ["model-1"],
+        "model_details": [{"id": "model-1", "name": "model-1"}],
     }
     assert len(calls) == 1
 

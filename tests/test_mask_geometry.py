@@ -39,23 +39,6 @@ def test_remap_local_mask_page_space_copies_intersection():
     assert result[0, 0] == 255
 
 
-def test_map_seam_detection_to_page_clips_mask_and_coordinates():
-    mask = np.arange(1, 13, dtype=np.uint8).reshape(4, 3)
-    box = BubbleBox(1, 0, 4, 4, 1.0, mask.copy())
-
-    mapped = ChapterPipeline._map_seam_detection_to_page(
-        box,
-        seam_source_y1=10,
-        page_source_y1=12,
-        page_height=3,
-    )
-
-    assert mapped is not None
-    assert (mapped.y1, mapped.y2) == (0, 2)
-    assert mapped.mask is not None
-    assert mapped.mask.shape == (2, 3)
-
-
 def test_contained_uses_half_area_threshold():
     mask = np.ones((10, 10), dtype=np.uint8) * 255
     large = BubbleBox(0, 0, 100, 100, 0.9, mask)
@@ -166,22 +149,6 @@ def test_merge_mask_evidence_includes_the_base_rect():
     merged = _merge_mask_evidence([base, evidence])
     assert (merged.x1, merged.y1, merged.x2, merged.y2) == (0, 0, 150, 150)
     assert merged.mask is not None and merged.mask.shape == (150, 150)
-
-
-def test_map_seam_detection_to_page_shrinks_the_box_to_a_short_mask():
-    mask = np.arange(1, 7, dtype=np.uint8).reshape(2, 3)
-    box = BubbleBox(1, 0, 4, 4, 1.0, mask.copy())
-
-    mapped = ChapterPipeline._map_seam_detection_to_page(
-        box,
-        seam_source_y1=10,
-        page_source_y1=10,
-        page_height=4,
-    )
-
-    assert mapped is not None
-    assert (mapped.y1, mapped.y2) == (0, 2)
-    assert mapped.mask is not None and mapped.mask.shape == (2, 3)
 
 
 def test_ink_component_cut_by_the_box_is_still_repaired():

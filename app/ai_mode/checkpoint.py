@@ -191,25 +191,6 @@ def expire_render_state(chapter_id: str) -> bool:
     return clear_render_state(chapter_id)
 
 
-def save_review_state(chapter_id: str, state: dict[str, Any]) -> Path | None:
-    return _save_stage_state(chapter_id, review_state_path(str(chapter_id)), state, "review")
-
-
-def load_review_state(chapter_id: str) -> dict[str, Any] | None:
-    state = _load_stage_state(
-        chapter_id, review_state_path(chapter_id), label="review")
-    if state is None:
-        return None
-    pages = state.get("pages")
-    if pages is not None and not isinstance(pages, dict):
-        logger.warning(
-            "Review state for {} has invalid shape; treating as no checkpoint", chapter_id)
-        return None
-    if isinstance(pages, dict):
-        state["pages"] = {str(k): v for k, v in pages.items() if isinstance(v, dict)}
-    return state
-
-
 def clear_review_state(chapter_id: str) -> bool:
     return _clear_stage_state(review_state_path(chapter_id))
 
@@ -387,7 +368,7 @@ def save_job_checkpoint(job: Any) -> Path | None:
         # translate, or render failures recorded before the crash.
         "report_errors": {
             key: list((getattr(job, "report", None) or {}).get(key) or [])
-            for key in ("qc_errors", "chapter_local_qc_pending", "translate_errors", "render_errors", "clean_errors")
+            for key in ("qc_errors", "chapter_local_qc_pending", "translate_errors", "waterfall_blockers", "render_errors", "clean_errors")
         },
         "auto_resume_attempts": int(getattr(job, "auto_resume_attempts", 0) or 0),
         "auto_resume_blocked": getattr(job, "auto_resume_blocked", None),

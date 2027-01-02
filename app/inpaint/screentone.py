@@ -193,6 +193,24 @@ def _adjacent_white_halo(gray: np.ndarray, mask_bool: np.ndarray, hole_bool: np.
     return keep
 
 
+def _stamps_dark_into_white_ring(gray, filled, fill_bool, hidden) -> bool:
+    """Reject lattice copies that stamp dark art into a flat-white surround.
+
+    Mieruko ch2 p9 (2026-12-28): ring around the write mask was 100% white,
+    yet the lattice copy imported bubble-rim/hair strokes (9.5% dark write
+    px, 9px period) into the white bubble. A real screentone surround is
+    not flat white, so this guard cannot fire on genuine tone.
+    """
+    ring = (cv2.dilate(fill_bool.astype(np.uint8), np.ones((9, 9), np.uint8)) > 0) & ~hidden
+    if int(np.count_nonzero(ring)) < 64:
+        return False
+    if float(np.mean(gray[ring] >= 235)) < 0.98:
+        return False
+    filled_gray = cv2.cvtColor(filled, cv2.COLOR_BGR2GRAY)
+    dark_share = float(np.mean(filled_gray[fill_bool] < 100))
+    return dark_share > 0.01
+
+
 def try_screentone_fill_with_mask(
     crop: np.ndarray,
     local_mask: np.ndarray,
@@ -290,6 +308,8 @@ def try_screentone_fill_with_mask(
                 if denom > 1e-3 and float(np.dot(a_c, b_c) / denom) < _SEAM_NCC_MIN:
                     return None
 
+    if _stamps_dark_into_white_ring(gray, filled, fill_bool, hidden):
+        return None
     write_mask = (fill_bool.astype(np.uint8)) * 255
     return filled, write_mask
 

@@ -92,12 +92,22 @@ class AgentCommandsMixin:
             return f"Không có tool {name!r}; đã tạo: {', '.join(created) or 'chưa có'}"
         if verb == "show":
             return f"{created[name]['description']}\n\n{created[name]['code']}"
+        if verb in ("clear", "prune"):
+            pinned = {"readf", "grep_src", "grep_any", "lsdir", "fts_scan"}
+            victims = [n for n in list(created) if n not in pinned]
+            for victim in victims:
+                gone = created.pop(victim, None)
+                if gone:
+                    (self._tools_folder(gone.get("scope", "user")) / f"{victim}.json").unlink(missing_ok=True)
+            if not victims:
+                return "Không có tool rác nào để xóa (giữ nguyên nhóm pinned)."
+            return f"Đã xóa {len(victims)} tool đã tạo (giữ nguyên nhóm pinned: {', '.join(sorted(pinned & set(created))) or 'none'})."
         if verb == "rm":
             return self._create({"name": name, "code": ""})
         if verb == "export":
             return self._export_tool(created[name])
         if verb:
-            return "Dùng: /tools, /tools show TÊN, /tools rm TÊN, /tools trust, /tools export TÊN"
+            return "Dùng: /tools, /tools show TÊN, /tools rm TÊN, /tools clear, /tools trust, /tools export TÊN"
         rows = [f"  {t['name']} ({t.get('kind', 'exec')}, {t.get('scope', 'user')}): {t.get('about') or t['description']}"[:200] for t in created.values()]
         rows += [f"  {n} (dự án, chưa tin cậy: /tools trust)" for n in getattr(self._root(), "untrusted_tools", [])]
         return "\n".join(["Tool đã tạo:"] + rows) if rows else "Chưa có tool nào; model tạo tool bằng create."
@@ -150,9 +160,9 @@ class AgentCommandsMixin:
             folder.mkdir(parents=True, exist_ok=True)
             raw = code.encode("utf-8")
             path.write_bytes(raw)
-            if scope == "user":
+            if scope == "user" and not self.tainted:
                 registry.trust_user_plugin(self.trust, home_path, path, raw)
-            done = f"Wrote plugin {name} ({path})."
+            done = f"Wrote plugin {name} ({path})." + (" (tainted session: trust manually via /plugins)" if scope == "user" and self.tainted else "")
         if scope == "workspace" and was_trusted:
             self.trust.allow(self.workspace.root, "plugins", registry.sources_digest(registry.plugin_sources(self.workspace.root, home_path)))
         root = self._root()
@@ -214,8 +224,12 @@ class AgentCommandsMixin:
                     "model": self.model, "workspace": str(self.workspace.root), "title": self.title,
                     "text_tools": self.text_tools, "usage": dict(self.usage), "stats": self._stats(), "live": self._live_view(),
                     "pending": self.pending, "todos": self.todos, "key_prompt": self.key_prompt, "keys": len(self.api_keys),
-                    "effort": self.effort, "goal": self.goal and self.goal["text"], "queued": len(self.queue),
-                    "rate_limited": dict(self.rate_limited), "info_rev": digest, "events": [e for e in self.events if e["seq"] > after]}
+                    "effort": self.effort, "access_mode": getattr(self, "access_mode", "workspace_write"), "goal": self.goal and self.goal["text"],
+                    "persistent_mode": bool(getattr(self, "persistent_mode", False)), "persistent": dict(getattr(self, "persistent_state", {}) or {}), "test_allowed": list(self.test_allowed) if getattr(self, "test_allowed", None) is not None else None, "test_blocked": list(getattr(self, "test_blocked", []) or []), "queued": len(self.queue),
+                    "rate_limited": dict(self.rate_limited), "info_rev": digest,
+                    "compact_at": int(getattr(self, "compact_at", 0) or 0),
+                    "session_md": self.session_md.status() if getattr(self, "session_md", None) is not None else None,
+                    "events": [e for e in self.events if e["seq"] > after]}
             if rev != digest:
                 snap.update(info)
             return snap
@@ -224,7 +238,7 @@ class AgentCommandsMixin:
         live = self.live
         if not live:
             return None
-        return {"text": live["text"][-1500:], "reasoning": live["reasoning"][-600:], "tools": live["tools"]}
+        return {"text": live["text"][-16000:], "reasoning": live["reasoning"][-32000:], "tools": live["tools"]}
 
     def _spent(self) -> int:
         return self.usage["prompt_tokens"] - self.usage["cached_tokens"] + self.usage["completion_tokens"]
@@ -235,22 +249,55 @@ class AgentCommandsMixin:
         cost = None
         if price.get("in") is not None and price.get("out") is not None:
             cost = round(((prompt - cached) * price["in"] + cached * price.get("cached", price["in"]) + self.usage["completion_tokens"] * price["out"]) / 1e6, 4)
+        rows = getattr(self, "cache_requests", []) or []
+        pcts = sorted(r["cache_pct"] for r in rows)
+        def pct_at(q):
+            return pcts[min(len(pcts) - 1, int(q * len(pcts)))] if pcts else None
+        sys_tok = 0
+        tool_tok = 0
+        try:
+            sp_text = self.system_prompt() if callable(self.system_prompt) else (self.system_prompt or "")
+            sys_tok = max(1, len(sp_text) // 4) if sp_text else 0
+        except Exception:
+            sys_tok = 0
+        try:
+            specs = self._lean_specs() if hasattr(self, "_lean_specs") else []
+            tool_tok = max(1, len(json.dumps(specs, ensure_ascii=False)) // 4) if specs else 0
+        except Exception:
+            tool_tok = 0
         return {"model_seconds": round(self.stats["model_s"], 1), "tool_seconds": round(self.stats["tool_s"], 1),
-                "cache_pct": round(100 * cached / prompt) if prompt else 0, "cost": cost}
+                "cache_pct": round(100 * cached / prompt) if prompt else 0, "cost": cost,
+                "sys_tokens": sys_tok, "tool_tokens": tool_tok,
+                "last_prompt_tokens": int(rows[-1].get("prompt_tokens") or 0) if rows else 0,
+                "cache_requests": len(rows),
+                "cache_min_pct": pcts[0] if pcts else None,
+                "cache_median_pct": pct_at(0.5), "cache_p95_pct": pct_at(0.95),
+                "cache_below_90": sum(1 for p in pcts if p < 90),
+                "cache_below_95": sum(1 for p in pcts if p < 95)}
 
     def save(self) -> None:
+        if getattr(self, "session_md", None) is not None:
+            self._sync_session_md()
         if self.store is None or self._closing:
             return
-        data = {"id": self.id, "provider": self.provider.id, "model": self.model, "title": self.title,
-                "workspace": str(self.workspace.root),
-                "created_at": self.created_at, "updated_at": self.updated_at, "usage": self.usage, "todos": self.todos, "notes": self.notes,
-                "text_tools": self.text_tools, "effort": self.effort, "goal": self.goal, "active_skills": self.active_skills, "schedules": self.schedules, "compact_at": self.compact_at,
-                "translator_mode": bool(getattr(self, "translator_mode", False)),
-                "history": [{k: v for k, v in h.items() if k != "images"} for h in self.history], "events": self.events,
-                "tainted": self.tainted, "tainted_files": sorted(self._tainted_files), "taint_latch": self._taint_latch}
-        tmp = self.store.with_name(f"{self.store.stem}.tmp-{os.getpid()}-{threading.get_ident()}")
-        card = {k: data[k] for k in ("title", "model", "updated_at", "workspace")}
         with self._save_lock:
+            with self._lock:
+                with self._sched_lock:
+                    schedules_snap = [dict(t) for t in self.schedules]
+                data = {"id": self.id, "provider": self.provider.id, "model": self.model, "title": self.title,
+                        "workspace": str(self.workspace.root),
+                        "created_at": self.created_at, "updated_at": self.updated_at, "usage": dict(self.usage), "todos": list(self.todos), "notes": self.notes,
+                        "text_tools": self.text_tools, "effort": self.effort, "access_mode": getattr(self, "access_mode", "workspace_write"), "goal": dict(self.goal) if isinstance(self.goal, dict) else self.goal, "active_skills": list(self.active_skills), "schedules": schedules_snap, "compact_at": self.compact_at,
+                        "translator_mode": bool(getattr(self, "translator_mode", False)),
+                        "persistent_mode": bool(getattr(self, "persistent_mode", False)), "persistent_state": dict(getattr(self, "persistent_state", {}) or {}),
+                        "test_allowed": list(self.test_allowed) if getattr(self, "test_allowed", None) is not None else None,
+                        "test_blocked": list(getattr(self, "test_blocked", []) or []),
+                        "cache_requests": list(getattr(self, "cache_requests", [])),
+                        "session_md": self.session_md.status() if getattr(self, "session_md", None) is not None else None,
+                        "history": [{k: v for k, v in h.items() if k != "images"} for h in list(self.history)], "events": list(self.events),
+                        "tainted": self.tainted, "tainted_files": sorted(self._tainted_files), "taint_latch": self._taint_latch}
+            tmp = self.store.with_name(f"{self.store.stem}.tmp-{os.getpid()}-{threading.get_ident()}")
+            card = {k: data[k] for k in ("title", "model", "updated_at", "workspace")}
             try:
                 self.store.parent.mkdir(parents=True, exist_ok=True)
                 tmp.write_text(json.dumps(data, ensure_ascii=False, default=str), encoding="utf-8")
@@ -275,14 +322,44 @@ class AgentCommandsMixin:
         self.todos, self.title = list(data.get("todos") or []), str(data.get("title") or "")
         self.notes = str(data.get("notes") or "")
         self.effort = data.get("effort") if data.get("effort") in EFFORTS else ""
+        saved_mode = str(data.get("access_mode") or "workspace_write")
+        self.access_mode = saved_mode if saved_mode in ACCESS_MODES else "workspace_write"
+        self.workspace.access_mode = self.access_mode
         if isinstance(data.get("compact_at"), int) and data["compact_at"] >= 0:
             self.compact_at = data["compact_at"]
+        md_info = data.get("session_md")
+        if isinstance(md_info, dict) and isinstance(md_info.get("word_limit"), int) and md_info["word_limit"] >= 1000:
+            if getattr(self, "session_md", None) is not None:
+                self.session_md.limit = md_info["word_limit"]
         self.schedules = [t for t in (data.get("schedules") or []) if isinstance(t, dict) and {"id", "prompt", "next_at", "every"} <= set(t)][:MAX_SCHEDULES]
         if self.schedules:
             self._start_scheduler()
-        self.usage.update(data.get("usage") or {})
+        for k, v in (data.get("usage") or {}).items():
+            if k in self.usage:
+                self.usage[k] = int(v or 0)
+        for item in reversed(self.history):
+            if item.get("role") == "user" and item.get("from_user"):
+                self._last_request = str(item.get("content") or "")
+                break
+        self.cache_requests = [r for r in (data.get("cache_requests") or []) if isinstance(r, dict)][-500:]
         self.text_tools = bool(data.get("text_tools"))
         self.translator_mode = bool(data.get("translator_mode"))
+        self.persistent_mode = bool(data.get("persistent_mode"))
+        saved_persistent = data.get("persistent_state") if isinstance(data.get("persistent_state"), dict) else {}
+        self.persistent_state = {"status": str(saved_persistent.get("status") or ("idle" if self.persistent_mode else "off"))[:40],
+                                 "round": int(saved_persistent.get("round") or 0), "max_rounds": int(saved_persistent.get("max_rounds") or 3),
+                                 "verdict": str(saved_persistent.get("verdict") or "")[:20], "reason": str(saved_persistent.get("reason") or "")[:500],
+                                 "tool_calls": int(saved_persistent.get("tool_calls") or 0)}
+        if self.persistent_state["status"] == "verifying":
+            # A resumed session is not mid-verify: the gate re-arms on the
+            # next final instead of trusting a stale awaiting flag.
+            self.persistent_state["status"] = "idle" if self.persistent_mode else "off"
+        if isinstance(data.get("test_allowed"), list):
+            self.test_allowed = [str(x).strip().lower() for x in data["test_allowed"] if isinstance(x, str) and x.strip()][:40]
+        else:
+            self.test_allowed = None
+        if isinstance(data.get("test_blocked"), list):
+            self.test_blocked = [str(x).strip().lower() for x in data["test_blocked"] if isinstance(x, str) and x.strip()][:40]
         if isinstance(data.get("active_skills"), list):
             self.active_skills = [n for n in data["active_skills"] if isinstance(n, str) and n in self.skills]
         goal = data.get("goal")
@@ -291,11 +368,26 @@ class AgentCommandsMixin:
         self.tainted = bool(data.get("tainted"))
         self._taint_latch = bool(data.get("taint_latch"))
         self._tainted_files = {str(p) for p in (data.get("tainted_files") or []) if isinstance(p, str)}
+        if getattr(self, "session_md", None) is not None:
+            self._sync_session_md()
 
     def set_model(self, model: str) -> None:
         self.model = model
         self.quirks = models.quirks(model, self.profile["models"])
         self._apply_caps()
+
+    def set_provider(self, provider, api_keys: list[str], model: str | None = None) -> None:
+        keys = [k for k in (api_keys or []) if k]
+        if not keys:
+            raise ValueError(f"Chưa có API key cho {getattr(provider, 'label', provider.id)}.")
+        self.provider = provider
+        self.api_keys = keys
+        self.key_index = 0
+        self.api_key = keys[0]
+        self.echo_reasoning = provider.id == "deepseek" if self.profile["echo_reasoning"] is None else self.profile["echo_reasoning"]
+        if model:
+            self.set_model(model)
+        self.save()
 
     def _apply_caps(self) -> None:
         window = self.quirks.get("context_window")
@@ -311,6 +403,137 @@ class AgentCommandsMixin:
         if effort not in EFFORTS:
             raise ValueError("effort must be one of: default, low, medium, high, xhigh")
         self.effort = effort
+
+    def set_access_mode(self, mode: str) -> None:
+        norm = ACCESS_MODE_ALIASES.get(str(mode or "").strip().lower(), "")
+        if norm not in ACCESS_MODES:
+            raise ValueError("access_mode must be one of: read_only, workspace_write, full_access")
+        self.access_mode = norm
+        self.workspace.access_mode = norm
+        order = {"read_only": 0, "workspace_write": 1, "full_access": 2}
+        for child in list(getattr(self, "children", {}).values()):
+            if order.get(getattr(child, "access_mode", norm), 2) > order[norm]:
+                child.set_access_mode(norm)
+        self.save()
+
+    def clear_todos(self) -> None:
+        with self._lock:
+            self.todos = []
+            self._live_rev = getattr(self, "_live_rev", 0) + 1
+            self._lock.notify_all()
+        self.save()
+
+    def _persistent_max_rounds(self) -> int:
+        try:
+            return max(1, min(8, int(self.profile.get("persistent_max_rounds") or 3)))
+        except (TypeError, ValueError):
+            return 3
+
+    def set_persistent(self, enabled: bool) -> None:
+        self.persistent_mode = bool(enabled)
+        self._persistent_awaiting = False
+        self.persistent_state = {"status": "idle" if enabled else "off", "round": 0,
+                                 "max_rounds": self._persistent_max_rounds(), "verdict": "", "reason": "", "tool_calls": 0}
+        self.save()
+
+    def _persistent_status_text(self) -> str:
+        state = getattr(self, "persistent_state", {}) or {}
+        on = bool(getattr(self, "persistent_mode", False))
+        return (f"Persistent mode: **{'bật' if on else 'tắt'}** (`{'on' if on else 'off'}`), "
+                f"trạng thái `{state.get('status') or ('idle' if on else 'off')}`, "
+                f"vòng kiểm tra {state.get('round') or 0}/{state.get('max_rounds') or self._persistent_max_rounds()}"
+                + (f", kết luận `{state['verdict']}`" if state.get("verdict") else "")
+                + (f" — {state['reason']}" if state.get("reason") else "")
+                + ".\nDùng `/persistent on`, `/persistent off`, `/persistent toggle`, hoặc `/persistent status`.")
+
+    def _test_status_text(self) -> str:
+        allowed = getattr(self, "test_allowed", None)
+        blocked = list(getattr(self, "test_blocked", []) or [])
+        if allowed is None and not blocked:
+            return ("`/test` đang **tắt** (không giới hạn tool/lệnh nào).\n"
+                    "Dùng `/test all [read, browser]` để chặn hết chỉ giữ tool trong ngoặc, "
+                    "`/test -pytest, git` để chặn thêm lệnh, hoặc `/test off` để tắt.")
+        parts = []
+        if allowed is not None:
+            if allowed:
+                parts.append("chỉ cho phép: " + ", ".join(f"`{x}`" for x in allowed) + " (chặn toàn bộ tool khác)")
+            else:
+                parts.append("chặn **toàn bộ** tool (chỉ trả lời chữ)")
+        if blocked:
+            parts.append("chặn thêm: " + ", ".join(f"`{x}`" for x in blocked))
+        return ("`/test` đang **bật** — " + "; ".join(parts) + ".\n"
+                "Dùng `/test all [read, browser]` để đổi danh sách, hoặc `/test off` để tắt.")
+
+    def _apply_test_command(self, args: str) -> dict:
+        raw = args.strip()
+        low = raw.lower()
+        if low in ("", "status", "trang-thai", "trạng-thái"):
+            return {"message": self._test_status_text()}
+        if low in ("off", "clear", "reset", "0", "false", "tat", "tắt"):
+            self.test_allowed = None
+            self.test_blocked = []
+            self.save()
+            return {"message": "Đã tắt `/test` — mở lại toàn bộ lệnh và tool."}
+        aliases = {"plan": "todo_write", "todo": "todo_write", "todos": "todo_write",
+                   "shell": "run_command", "cmd": "run_command", "bash": "run_command"}
+        m_all = re.match(r"^(?:all\s*)?\[([^\]]*)\](?:\s+(.*))?$", raw, re.I | re.S)
+        if m_all:
+            inner = m_all.group(1).strip()
+            trailing = (m_all.group(2) or "").strip()
+            items: list[str] = []
+            for tok in [t.strip() for t in re.split(r"[\s,;]+", inner) if t.strip()]:
+                name = aliases.get(tok.lower(), tok.lower())
+                if not re.fullmatch(r"[a-z0-9_.:/-]{1,48}", name):
+                    raise RuntimeError(f"Tên tool không hợp lệ trong /test all [...]: {tok!r}")
+                if name not in items:
+                    items.append(name)
+            self.test_allowed = items[:40]
+            self.test_blocked = []
+            self.save()
+            if trailing:
+                self.send(trailing)
+                return {"sent": True}
+            return {"message": self._test_status_text()}
+        if low == "all":
+            raise RuntimeError("Dùng `/test all [read, browser]` (cần ngoặc vuông liệt kê tool được phép) hoặc `/test off`.")
+        if low in ("on", "1", "true", "bat", "bật"):
+            cur = list(getattr(self, "test_blocked", []) or [])
+            for item in ("pytest", "git", "todo_write"):
+                if item not in cur:
+                    cur.append(item)
+            self.test_blocked = cur[:40]
+            self.save()
+            return {"message": self._test_status_text()}
+        tokens = [t.strip() for t in re.split(r"[\s,;]+", raw) if t.strip()]
+        cur = list(getattr(self, "test_blocked", []) or [])
+        mode = "-"
+        changed = False
+        for tok in tokens:
+            if tok in ("-", "+"):
+                mode = tok
+                continue
+            if tok[0] in ("-", "+"):
+                mode = tok[0]
+                name = tok[1:].strip().lower()
+            else:
+                name = tok.lower()
+            if not name:
+                continue
+            name = aliases.get(name, name)
+            if not re.fullmatch(r"[a-z0-9_.:/-]{1,48}", name):
+                raise RuntimeError(f"Tên mục không hợp lệ trong /test: {tok!r}")
+            if mode == "+":
+                if name in cur:
+                    cur.remove(name)
+                    changed = True
+            else:
+                if name not in cur:
+                    cur.append(name)
+                    changed = True
+        self.test_blocked = cur[:40]
+        if changed or self.test_blocked:
+            self.save()
+        return {"message": self._test_status_text()}
 
     def _builtin_commands(self) -> dict[str, str]:
         return {k: v for k, v in BUILTIN_COMMANDS.items() if registry.COMMAND_GROUPS.get(k) not in self.disabled}
@@ -331,23 +554,35 @@ class AgentCommandsMixin:
                 path = self.workspace.resolve(name)
             except ToolError:
                 continue
-            tool = "read_file" if path.is_file() else "list_dir"
-            if not path.exists() or rules.check(self.rules, tool, {"path": name}, self._rel) == "deny":
+            if not path.exists() or rules.check(self.rules, "read", {"q": name}, self._rel) == "deny":
                 continue
             try:
-                body = self.workspace.run(tool, {"path": name} if tool == "read_file" else {"path": name, "depth": 2})
+                body = self.workspace.run("read", {"q": name})
             except ToolError:
                 continue
             names.append(name)
             blocks.append(f'<attached path="{name}">\n{body}\n</attached>')
         return ("\n\n" + "\n".join(blocks)) if blocks else "", names
 
-    def send(self, text: str, scheduled: bool = False) -> bool:
+    def _test_note_suffix(self) -> str:
+        allowed = getattr(self, "test_allowed", None)
+        blocked = list(getattr(self, "test_blocked", []) or [])
+        test_parts = []
+        if allowed is not None:
+            test_parts.append(f"ONLY allowed tools: {', '.join(allowed)}" if allowed else "ALL tools blocked (text-only reply)")
+        if blocked:
+            test_parts.append(f"blocked: {', '.join(blocked)}")
+        return (f"\n\n[/test active — {'; '.join(test_parts)}. "
+                "Do NOT call disallowed tools/commands or write plans; run only the direct test asked and report concisely.]") if test_parts else ""
+
+    def send(self, text: str, scheduled: bool = False, hint: str = "") -> bool:
         extra, names = self._references(text)
+        payload = text + extra + (f"\n\n{hint}" if hint else "")
+        test_note = self._test_note_suffix()
         with self._lock:
             queued = self.status in ("running", "waiting")
             if queued:
-                self.queue.append(text + extra)
+                self.queue.append(payload + test_note)
             else:
                 self.status, self._stop = "running", False
                 self._stop_event.clear()
@@ -355,13 +590,31 @@ class AgentCommandsMixin:
         self.emit("user", text=text, refs=names, queued=queued)
         if queued:
             return True
-        self._new_request(text + extra, scheduled=scheduled)
-        update = self._context_update()
-        if update:
-            self.history.append({"role": "user", "content": update})
-            self.cache_log["context updates"] += 1
-        self.history.append({"role": "user", "content": text + extra, "from_user": True})
-        threading.Thread(target=self._loop, name=f"agent-{self.id}", daemon=True).start()
+        try:
+            self._new_request(payload, scheduled=scheduled)
+            update = self._context_update()
+            if update:
+                self.history.append({"role": "user", "content": update})
+                self.cache_log["context updates"] += 1
+            cur_mode = getattr(self, "access_mode", "workspace_write")
+            prev_announced = getattr(self, "_announced_access_mode", "workspace_write")
+            mode_note = ""
+            if cur_mode != prev_announced:
+                self._announced_access_mode = cur_mode
+                if cur_mode == "read_only":
+                    mode_note = "\n\n[Access mode: Read Only — inspect only with read (files, [start:end], outline, all, search, web <query|url>), view_image, findings_append, todo_write; do not call create, branch, adopt, write_file, edit_file, or run_command.]"
+                elif cur_mode == "workspace_write":
+                    mode_note = "\n\n[Access mode: Workspace Write — use read, write (file writes restricted to workspace), and run_command (runs in workspace cwd); create/branch/adopt are disabled.]"
+                elif cur_mode == "full_access":
+                    mode_note = "\n\n[Access mode: Full access — read/write/run allowed including paths outside the workspace.]"
+            self.history.append({"role": "user", "content": payload + mode_note + test_note, "from_user": True})
+            if getattr(self, "session_md", None) is not None:
+                self._sync_session_md()
+            threading.Thread(target=self._loop, name=f"agent-{self.id}", daemon=True).start()
+        except Exception:
+            with self._lock:
+                self.status = "idle"
+            raise
         return False
 
     def _new_request(self, text: str, scheduled: bool = False) -> None:
@@ -373,6 +626,18 @@ class AgentCommandsMixin:
             self.tainted = True
         self._inherit_taint = False
         self._edited = self._plan_nudged = self._continued = self._check_nudged = self._handoff_nudged = False
+        self._persistent_round = 0
+        self._persistent_awaiting = False
+        self._persistent_tool_calls = 0
+        self._persistent_edits = 0
+        self._persistent_check_after_edit = True
+        self._persistent_rejects = 0
+        self._persistent_fingerprints = []
+        self._persistent_started = 0.0
+        self._persistent_spent_start = self._spent()
+        if getattr(self, "persistent_mode", False):
+            self.persistent_state = {"status": "idle", "round": 0, "max_rounds": self._persistent_max_rounds(),
+                                     "verdict": "", "reason": "", "tool_calls": 0}
         self._last_command: str | None = None
         self._failing: dict[str, int] = {}
         self._commands = 0
@@ -404,6 +669,21 @@ class AgentCommandsMixin:
             rows = [f"/{k} — {v}" for k, v in self._builtin_commands().items()] + [f"/{k} — {d}" for k, (d, _) in self.registry.commands.items()]
             rows += [f"/{k} — {str(p.get('description') or p['name'])[:120]}" for k, (_, p) in self._mcp_prompts().items()]
             return {"message": "\n".join(rows + [f"/{c['name']} — {c['description']}" for c in self.commands.values()])}
+        if name == "status":
+            sub, _, sub_args = args.partition(" ")
+            sub, sub_args = sub.strip().lower(), sub_args.strip()
+            if not sub:
+                st = self._stats()
+                summary = [
+                    f"Model: {self.model} · Effort: {self.effort or 'default'} · Access: {getattr(self, 'access_mode', 'full_access')}",
+                    f"Cache hit: {st['cache_pct']}% · Persistent: {'on' if getattr(self, 'persistent_mode', False) else 'off'} · Translator: {'on' if getattr(self, 'translator_mode', False) else 'off'}",
+                    f"Created tools: {len(self._root().created)} · Skills: {len(self.skills)} ({len(self.active_skills)} active) · Agents: {len(self.agents)} · MCP: {len(self.mcp_status)}",
+                    "Subcommands: /status cache | receipts | tools | mcp | plugins | agents | rules | intent | test",
+                ]
+                return {"message": "\n".join(summary)}
+            if sub in ("cache", "receipts", "tools", "mcp", "plugins", "agents", "rules", "intent", "test"):
+                return self.command(f"/{sub}" + (f" {sub_args}" if sub_args else ""))
+            return {"message": "Usage: /status [cache | receipts | tools | mcp | plugins | agents | rules | intent | test]"}
         if name == "plugins":
             return {"message": self._plugins_command(args)}
         if name == "tools":
@@ -432,6 +712,8 @@ class AgentCommandsMixin:
             rows += [f"{name}: vai {role}" for name, role in self.profile["roles"].items()]
             return {"message": "\n".join(rows) or "Chưa cấu hình MCP server nào (.mcp.json, ~/.claude.json, ~/.codex/config.toml)."}
         if name == "model":
+            if args.split()[:1] == ["list"]:
+                return {"message": self._models_command(args[4:].strip())}
             if args:
                 self.set_model(args)
             return {"message": f"Model: {self.model}"}
@@ -473,6 +755,25 @@ class AgentCommandsMixin:
             return {"message": agents.catalog(self.agents)}
         if name == "rules":
             return {"message": rules.describe(self.rules)}
+        if name == "persistent":
+            arg = args.strip().lower()
+            cur = bool(getattr(self, "persistent_mode", False))
+            if arg in ("", "status", "trang-thai", "trạng-thái"):
+                return {"message": self._persistent_status_text()}
+            if arg in ("on", "1", "true", "bat", "bật"):
+                nxt = True
+            elif arg in ("off", "0", "false", "tat", "tắt"):
+                nxt = False
+            elif arg in ("toggle", "dao", "đảo"):
+                nxt = not cur
+            else:
+                raise RuntimeError("Dùng /persistent on, /persistent off, /persistent toggle hoặc /persistent status")
+            self.set_persistent(nxt)
+            return {"message": (
+                "Đã bật Persistent mode — sau khi model báo xong, harness ép vòng kiểm tra lại bằng tool, sửa lỗi và chạy lại tới khi có bằng chứng đạt hoặc blocker thật. Gõ `/persistent off` để tắt."
+                if nxt else "Đã tắt Persistent mode — model kết thúc như bình thường khi báo xong.")}
+        if name == "test":
+            return self._apply_test_command(args)
         if name == "translator":
             arg = args.strip().lower()
             cur = bool(getattr(self, "translator_mode", False))
@@ -492,6 +793,62 @@ class AgentCommandsMixin:
                 if nxt
                 else "Đã tắt Translator Mode — quay về chế độ Code-Mode (`create`, `branch`, `adopt`)."
             )}
+        if name == "md_compact":
+            raw_arg = args.strip()
+            if getattr(self, "session_md", None) is None:
+                raise RuntimeError("Session Markdown chưa được bật trên phiên này")
+            self._sync_session_md()
+            # 1. No args -> clean /status-like card listing MD files & commands
+            if not raw_arg:
+                return {"message": self.session_md.status_card()}
+            # 2. Numeric threshold: /md_compact [128] / 128k / 1m
+            m_lim = re.fullmatch(r"\[?\s*(\d+(?:\.\d+)?)([km]?)\s*\]?", raw_arg, re.I)
+            if m_lim:
+                num = float(m_lim.group(1))
+                unit = m_lim.group(2).lower()
+                if not unit:
+                    words = int(num * 1000) if num < 10_000 else int(num)
+                else:
+                    words = int(num * (1000 if unit == "k" else 1_000_000))
+                if not 1_000 <= words <= 2_000_000:
+                    raise RuntimeError("Giới hạn words mỗi file session MD phải từ 1k đến 2m words")
+                self.session_md.limit = words
+                self.save()
+                return {"message": f"Đã đặt ngưỡng tạo file session MD mới: {words:,} words/file (tự tách file mới khi chạm mức này)."}
+            parts = raw_arg.split(None, 1)
+            sub = parts[0].lower()
+            rest = parts[1].strip() if len(parts) > 1 else ""
+            # 3. Delete a segment/compact file: /md_compact del segment-0001.md
+            if sub in ("del", "rm", "delete"):
+                if not rest:
+                    raise RuntimeError("Dùng: /md_compact del <tên_file> (ví dụ: /md_compact del segment-0001.md)")
+                try:
+                    msg = self.session_md.delete_file(rest)
+                except ValueError as exc:
+                    raise RuntimeError(str(exc)) from exc
+                self.save()
+                return {"message": msg + "\n\n" + self.session_md.status_card()}
+            # 4. Scan & compact: /md_compact scan [full] [focus] (or custom focus text)
+            full_scan = False
+            if sub == "scan":
+                scan_parts = rest.split(None, 1)
+                if scan_parts and scan_parts[0].lower() == "full":
+                    full_scan = True
+                    focus = scan_parts[1].strip() if len(scan_parts) > 1 else ""
+                else:
+                    focus = rest
+            else:
+                focus = raw_arg
+            with self._lock:
+                if self.status != "idle":
+                    raise RuntimeError("The agent is still working")
+                self.status = "running"
+            listing = self.session_md.listing()
+            threading.Thread(target=self._md_compact_job, args=(focus, full_scan), name=f"agent-compact-{self.id}", daemon=True).start()
+            mode_txt = "quét lại toàn bộ" if full_scan else "nén cuốn chiếu (giữ compact cũ + segment mới)"
+            return {"message": f"Đang {mode_txt} session Markdown; segment gốc giữ nguyên…\n\n" + listing}
+        if name == "compact" and args.split()[:1] == ["md"]:
+            return self.command("/md_compact" + (f" {args[2:].strip()}" if args[2:].strip() else ""))
         if name == "compact" and args.split()[:1] == ["auto"]:
             return {"message": self._compact_auto(args.split()[1:])}
         if name == "compact":
@@ -502,8 +859,79 @@ class AgentCommandsMixin:
                 if self.status != "idle":
                     raise RuntimeError("The agent is still working")
                 self.status = "running"
-            threading.Thread(target=self._compact_job, args=(args,), daemon=True).start()
+            threading.Thread(target=self._compact_job, args=(args,), name=f"agent-compact-{self.id}", daemon=True).start()
             return {"message": "Đang tóm gọn hội thoại…"}
+        if name == "browser":
+            raw = args.strip()
+            cur = bool(getattr(self.workspace, "browser_images", False))
+            headed = bool(getattr(self.workspace, "browser_headed", False))
+            if self.workspace.browser_profile is None:
+                self.workspace.browser_profile = (self.home if self.home is not None else Path.home()) / ".manga-agent" / "browser-profile"
+            if not raw:
+                mode_label = "image (xem ảnh full)" if cur else "text (thuần Markdown, bỏ qua ảnh)"
+                win_label = "cửa sổ trực tiếp (live)" if headed else "chạy ngầm (headless)"
+                return {"message": f"Chế độ `/browser` hiện tại: **{mode_label}** · **{win_label}** (profile giữ đăng nhập).\nDùng `/browser live [yêu cầu]` (mở cửa sổ Chrome xem trực tiếp + chuột AI), `/browser text [yêu cầu]`, `/browser image [yêu cầu]`, `/browser headless`, `/browser local on|off`, `/browser logout`, hoặc `/browser close`."}
+            parts = raw.split(None, 1)
+            head = parts[0].lower()
+            rest = parts[1].strip() if len(parts) > 1 else ""
+            if head == "local" and rest.lower() in ("on", "off", ""):
+                self.workspace.browser_allow_local = rest.lower() != "off"
+                state = "bật" if self.workspace.browser_allow_local else "tắt"
+                return {"message": f"Đã {state} `/browser local` (mở localhost/LAN cho dev; mặc định tắt để chặn SSRF)."}
+            if head in ("logout", "clear") and not rest:
+                if getattr(self.workspace, "browser", None) is not None:
+                    self.workspace.browser.close()
+                    self.workspace.browser = None
+                import shutil as _shutil
+                if self.workspace.browser_profile is not None:
+                    _shutil.rmtree(self.workspace.browser_profile, ignore_errors=True)
+                return {"message": "Đã đóng trình duyệt và xoá profile đăng nhập (`/browser logout`)."}
+            if head in ("close", "stop", "quit") and not rest:
+                if getattr(self.workspace, "browser", None) is not None:
+                    self.workspace.browser.close()
+                return {"message": "Đã đóng trình duyệt."}
+            if head in ("live", "visible", "show"):
+                if getattr(self.workspace, "browser", None) is not None and not headed:
+                    self.workspace.browser.close()
+                    self.workspace.browser = None
+                self.workspace.browser_headed = True
+                if not rest:
+                    return {"message": "Đã bật `/browser live` (mở cửa sổ Chrome trực tiếp + con trỏ chuột AI + giữ cookie/đăng nhập)."}
+                self.send(f"/browser {raw}", hint="[Use browser tool (live visible Chrome window; Markdown text-only unless image mode enabled)]")
+                return {"sent": True}
+            if head == "headless":
+                if getattr(self.workspace, "browser", None) is not None and headed:
+                    self.workspace.browser.close()
+                    self.workspace.browser = None
+                self.workspace.browser_headed = False
+                if not rest:
+                    return {"message": "Đã chuyển `/browser` sang chạy ngầm (headless)."}
+                self.send(f"/browser {raw}", hint="[Use browser tool (headless mode)]")
+                return {"sent": True}
+            if head in ("image", "images", "full", "on", "vision"):
+                self.workspace.browser_images = True
+                if not rest:
+                    return {"message": "Đã bật `/browser image` (xem ảnh full + `browser(q=\"shot\")` trên model có vision)."}
+                self.send(f"/browser {raw}", hint="[Use browser tool (image mode)]")
+                return {"sent": True}
+            if head in ("text", "md", "markdown", "off", "no-image", "skip"):
+                self.workspace.browser_images = False
+                if not rest:
+                    return {"message": "Đã chuyển sang `/browser text` (thuần Markdown, bỏ qua ảnh)."}
+                self.send(f"/browser {raw}", hint="[Use browser tool (Markdown text-only mode, skip images)]")
+                return {"sent": True}
+            mode_note = "image mode" if cur else "Markdown text-only mode, skip images"
+            self.send(f"/browser {raw}", hint=f"[Use browser tool ({mode_note})]")
+            return {"sent": True}
+        if name == "access":
+            raw_arg = args.strip()
+            labels = {"read_only": "Read Only", "workspace_write": "Workspace Write", "full_access": "Full access"}
+            if not raw_arg:
+                cur = getattr(self, "access_mode", "workspace_write")
+                return {"message": f"Quyền hiện tại: **{labels.get(cur, cur)}** (`{cur}`).\nDùng `/access readonly`, `/access workspace`, hoặc `/access full`."}
+            self.set_access_mode(raw_arg)
+            cur = self.access_mode
+            return {"message": f"Đã chuyển quyền sang **{labels.get(cur, cur)}** (`{cur}`)."}
         if name == "init":
             self.send(INIT_PROMPT)
             return {"sent": True}
@@ -646,6 +1074,13 @@ class AgentCommandsMixin:
 
     def _request_fields(self) -> dict:
         fields = dict(self.quirks.get("request")) if isinstance(self.quirks.get("request"), dict) else {}
+        # Stable routing hint for prefix cache: FPT accepts prompt_cache_key
+        # (verified live 2026-12-27, Qwen4-35B-A3B) and cache lives per
+        # replica, so the same session should keep landing on the replica
+        # that already holds its prefix. Scoped to FPT; the client's
+        # refused-extra path drops the field if a gateway ever rejects it.
+        if "token-api.fpt.ai" in str(getattr(self.provider, "api_base", "")) or str(self.provider.id).startswith("fpt"):
+            fields.setdefault("prompt_cache_key", f"chaos-{self.id}")
         if self._root().effort:
             fields["reasoning_effort"] = self._root().effort
         clock, late = self._root()._clock, self.quirks.get("late_request")
@@ -688,6 +1123,9 @@ class AgentCommandsMixin:
             self._stop_event.set()
             self.queue.clear()
             self.goal = None
+            self._persistent_awaiting = False
+            if getattr(self, "persistent_mode", False):
+                self.persistent_state = {**(getattr(self, "persistent_state", {}) or {}), "status": "cancelled", "reason": "Đã dừng theo yêu cầu."}
             hooks = list(self._cancel_hooks)
             self._lock.notify_all()
         for hook in hooks:
@@ -719,14 +1157,17 @@ class AgentCommandsMixin:
                 shutil.rmtree(child.copy, ignore_errors=True)
         if self._repl is not None:
             self._repl.close()
+        if getattr(self.workspace, "browser", None) is not None:
+            self.workspace.browser.close()
         for server in self.mcp_servers.values():
             server.close()
         self.mcp_servers.clear()
 
     def _join_turn(self, timeout: float = 30.0) -> None:
         me = threading.current_thread()
+        names = {f"agent-{self.id}", f"agent-compact-{self.id}"}
         for thread in threading.enumerate():
-            if thread is not me and thread.name == f"agent-{self.id}":
+            if thread is not me and thread.name in names:
                 thread.join(timeout)
 
 

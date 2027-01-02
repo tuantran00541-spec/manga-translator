@@ -342,6 +342,9 @@ def test_clean_errors_end_job_as_completed_with_blockers():
         async def download(self):
             self.job.chapter_id = CID
 
+        async def detect(self):
+            pass
+
         async def clean(self):
             pass
 

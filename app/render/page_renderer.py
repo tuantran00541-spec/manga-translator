@@ -1,76 +1,61 @@
-import time
+"""Clean, deterministic Kiuyha-box text renderer.
+
+Render has exactly two responsibilities:
+1. Take the Kiuyha anchor box (``letter_bounds`` / ``region``) for each
+   translated text object.
+2. Fit and draw the translated dialogue cleanly inside that box (font size,
+   balanced wrapping, centered alignment, readable contrast) — never dropping
+   translated dialogue via fragile layout/contrast/collision guards.
+"""
+from __future__ import annotations
+
 import math
-from collections import defaultdict, deque
+import unicodedata
+from pathlib import Path
 
 import numpy as np
-from PIL import Image
-from fastapi import HTTPException
+from PIL import Image, ImageDraw
 
 from app.logging_config import logger
-from app.detector.bubble_mask import clip_bubble_mask
-from app.render.balloon_layout import anchor_coverage, balloon_chambers, box_bounds, verified_outline
-from app.render.font_metrics import MinimumReadableLayoutError, parse_color
-from app.render.placement import (
-    anchor_union, covers_source_ink, detector_anchors, detector_position,
-    ink_window, user_position, free_text_surface,
+from app.render.balloon_layout import balloon_chambers
+from app.render.font_catalog import is_zero_font_spec
+from app.render.font_metrics import (
+    _calc_line_height,
+    _contrast,
+    _luminance,
+    auto_detect_text_color,
+    drawable,
+    get_font_object,
+    get_font_path,
+    measure_line_ink,
+    parse_color,
 )
-from app.render.size_bands import preferred_dialogue_cap, uses_dialogue_size
-from app.ocr.visual_metadata import has_manual_color_profile, has_raw_color_profile
-from app.render.source_size import source_cap_px, source_ink_hex
-from app.render.text_fitting import _derived_mask
-from app.render.text_renderer import render_text_in_box
+from app.render.placement import user_position
+from app.render.source_size import matching_font_px
 from app.schemas import RenderRequest
-from app.text_objects import source_box_ids
 from app.translation.vision import PLACEHOLDER_TRANSLATIONS, collapse_repeated_lines
 
-
 from app.render._page_renderer_helpers import (
-    _RETRY_TIME_BUDGET_S,
     style_get,
     _is_auto_style,
-    _frame_anchor_center,
-    _resolve_ocr_style,
     _valid_region,
-    _protected_boxes,
-    _rank_renders,
     _ink_mask,
     _mask_bbox,
     _render_diff,
     _candidate_footprint,
-    InkPatch,
-    _paste_ink,
-    _median_render_contrast,
-    _boxes_overlap,
-    _bubble_outline,
-    _placement_outline,
-    _ink_inside_placement,
-    INK_GAP,
-    INK_SHIFT_CAP,
-    _fit_around_ink,
-    _clearing_shift,
-    _rerender_non_colliding,
-    _stats_verdict_fields,
-    _frame_iou,
     _render_region_for_text_object,
-    _uses_auto_geometry,
     _reflow_dialogue,
     _object_translation,
     _default_color,
-    _plan_balloon_lettering,
     letter_box,
-    fit_attempts,
-    _render_in_region,
-    _render_source_display,
     cleanup_tmp,
     render_boxes_legacy,
 )
 
-# Names re-exported for routers/tests and monkeypatch points resolved through
-# this module (see _page_renderer_helpers._get_render_text_in_box).
+# Names re-exported for routers/tests.
 __all__ = [
     "RenderRequest",
     "render_text_objects",
-    "render_text_in_box",
     "balloon_chambers",
     "style_get",
     "_ink_mask",
@@ -81,6 +66,337 @@ __all__ = [
     "cleanup_tmp",
     "render_boxes_legacy",
 ]
+
+
+def _measure_w(draw, text: str, font, *, stroke_w: int = 0, bold_extra: int = 0) -> float:
+    if not text:
+        return 0.0
+    cache = getattr(font, "_mw_cache", None)
+    key = (text, stroke_w, bool(bold_extra))
+    if cache is not None:
+        hit = cache.get(key)
+        if hit is not None:
+            return hit
+    _x0, _y0, _x1, _y1, w, _h = measure_line_ink(draw, text, font, stroke_w=stroke_w, bold=bool(bold_extra))
+    val = float(w)
+    try:
+        if cache is None:
+            cache = {}
+            setattr(font, "_mw_cache", cache)
+        if len(cache) < 2048:
+            cache[key] = val
+    except (AttributeError, TypeError):
+        pass
+    return val
+
+
+def _balanced_wrap(draw, words: list[str], font, box_w: int, *, stroke_w: int = 0, bold_extra: int = 0) -> list[str]:
+    n = len(words)
+    if n <= 1:
+        return list(words)
+    # Prefix-sum word widths (O(n) measurements instead of O(n^2) getbbox calls).
+    word_w = [_measure_w(draw, w, font, stroke_w=stroke_w, bold_extra=bold_extra) for w in words]
+    space_w = max(
+        1.0,
+        _measure_w(draw, "a b", font, stroke_w=stroke_w, bold_extra=bold_extra)
+        - _measure_w(draw, "a", font, stroke_w=stroke_w, bold_extra=bold_extra)
+        - _measure_w(draw, "b", font, stroke_w=stroke_w, bold_extra=bold_extra),
+    )
+    prefix = [0.0] * (n + 1)
+    for k, ww in enumerate(word_w):
+        prefix[k + 1] = prefix[k] + ww
+    # DP: minimize squared slack so multi-line dialogue balances visually inside bubbles.
+    dp = [(float("inf"), 0)] * (n + 1)
+    dp[n] = (0.0, n)
+    for i in range(n - 1, -1, -1):
+        for j in range(i, n):
+            w = (prefix[j + 1] - prefix[i]) + (j - i) * space_w
+            if w > box_w and j > i:
+                break
+            slack = 0.0 if j == n - 1 else (box_w - min(w, box_w)) ** 2
+            cost = slack + dp[j + 1][0]
+            if cost < dp[i][0]:
+                dp[i] = (cost, j + 1)
+    out: list[str] = []
+    idx = 0
+    while idx < n:
+        nxt = dp[idx][1]
+        out.append(" ".join(words[idx:nxt]))
+        idx = nxt
+    return out
+
+
+def _wrap_text(
+    draw, text: str, font, box_w: int, *, balance: bool = False, join_lines: bool = False,
+    keep_compounds: bool = False, stroke_w: int = 0, bold_extra: int = 0,
+) -> list[str]:
+    if join_lines:
+        text = " ".join(text.split())
+    all_wrapped: list[str] = []
+    for raw_line in text.splitlines():
+        if not raw_line.strip():
+            continue
+        words = raw_line.split()
+        if balance and all(_measure_w(draw, w, font, stroke_w=stroke_w, bold_extra=bold_extra) <= box_w for w in words):
+            all_wrapped.extend(_balanced_wrap(draw, words, font, box_w, stroke_w=stroke_w, bold_extra=bold_extra))
+            continue
+        current = ""
+        for word in words:
+            if _measure_w(draw, word, font, stroke_w=stroke_w, bold_extra=bold_extra) > box_w:
+                if current:
+                    all_wrapped.append(current)
+                    current = ""
+                clusters: list[str] = []
+                for ch in word:
+                    if clusters and (unicodedata.category(ch).startswith("M") or ch == "\u200d" or clusters[-1].endswith("\u200d")):
+                        clusters[-1] += ch
+                    else:
+                        clusters.append(ch)
+                for ch in clusters:
+                    cand = f"{current}{ch}"
+                    if _measure_w(draw, cand, font, stroke_w=stroke_w, bold_extra=bold_extra) <= box_w or not current:
+                        current = cand
+                    else:
+                        all_wrapped.append(current)
+                        current = ch
+            else:
+                cand = f"{current} {word}".strip()
+                if _measure_w(draw, cand, font, stroke_w=stroke_w, bold_extra=bold_extra) <= box_w or not current:
+                    current = cand
+                else:
+                    all_wrapped.append(current)
+                    current = word
+        if current:
+            all_wrapped.append(current)
+    return all_wrapped
+
+
+def _resolve_target_box(
+    obj: dict,
+    all_objects: list[dict],
+    img_w: int,
+    img_h: int,
+) -> tuple[int, int, int, int] | None:
+    """Resolve the Kiuyha anchor box for an object, partitioning overlapping siblings."""
+    raw_reg = _render_region_for_text_object(obj)
+    if not _valid_region(raw_reg):
+        return None
+    rx1 = max(0, min(img_w, int(raw_reg["x1"])))
+    ry1 = max(0, min(img_h, int(raw_reg["y1"])))
+    rx2 = max(0, min(img_w, int(raw_reg["x2"])))
+    ry2 = max(0, min(img_h, int(raw_reg["y2"])))
+    if rx2 <= rx1 or ry2 <= ry1:
+        return None
+
+    # User-dragged box is honored verbatim.
+    if user_position(obj):
+        return (rx1, ry1, rx2, ry2)
+
+    oid = str(obj.get("id") or "")
+    rw, rh = rx2 - rx1, ry2 - ry1
+
+    # Partition vertically overlapping sibling dialogue boxes (double-bubbles)
+    # so upper lobe never bleeds into lower lobe and vice versa.
+    for sib in all_objects:
+        if not isinstance(sib, dict) or str(sib.get("id") or "") == oid:
+            continue
+        if not str(sib.get("translation") or "").strip():
+            continue
+        sr = _render_region_for_text_object(sib)
+        if not _valid_region(sr):
+            continue
+        sx1, sy1, sx2, sy2 = int(sr["x1"]), int(sr["y1"]), int(sr["x2"]), int(sr["y2"])
+        sw = max(1, sx2 - sx1)
+        h_ov = min(rx2, sx2) - max(rx1, sx1)
+        if h_ov < 0.30 * min(rw, sw):
+            continue
+        # Current box is upper lobe spilling downward into lower sibling
+        if ry1 < sy1 < ry2 <= sy2 + 40 and (ry2 - sy1) >= 40 and (sy1 - ry1) >= 80:
+            # Prefer midpoint of overlap if lower sibling's letter_bounds is well below
+            sib_lb = sib.get("letter_bounds")
+            limit_y = int(sib_lb["y1"]) - 16 if _valid_region(sib_lb) and int(sib_lb["y1"]) > sy1 else (sy1 + ry2) // 2
+            limit_y = max(ry1 + 60, min(ry2, limit_y))
+            ry2 = min(ry2, limit_y)
+        # Current box is lower lobe spilling upward into upper sibling
+        elif sy1 < ry1 < sy2 <= ry2 + 40 and (sy2 - ry1) >= 40 and (ry2 - sy2) >= 80:
+            sib_lb = sib.get("letter_bounds")
+            limit_y = int(sib_lb["y2"]) + 16 if _valid_region(sib_lb) and int(sib_lb["y2"]) < sy2 else (ry1 + sy2) // 2
+            limit_y = min(ry2 - 60, max(ry1, limit_y))
+            ry1 = max(ry1, limit_y)
+
+    rw, rh = rx2 - rx1, ry2 - ry1
+    if rw < 8 or rh < 8:
+        return None
+
+    # Use Kiuyha/CTD letter_bounds (actual source text position) when valid and
+    # inside the partitioned region, expanded gently for Vietnamese line width
+    # while staying safely inset from the bubble border.
+    lb = obj.get("letter_bounds")
+    container = str(obj.get("container") or "").lower()
+    inset_x = max(8, min(32, int(rw * (0.14 if container in ("bubble", "spiky") else 0.08))))
+    inset_y = max(8, min(28, int(rh * (0.12 if container in ("bubble", "spiky") else 0.08))))
+    safe_x1 = rx1 + min(inset_x, max(0, (rw - 24) // 2))
+    safe_y1 = ry1 + min(inset_y, max(0, (rh - 24) // 2))
+    safe_x2 = rx2 - min(inset_x, max(0, (rw - 24) // 2))
+    safe_y2 = ry2 - min(inset_y, max(0, (rh - 24) // 2))
+
+    if _valid_region(lb):
+        lx1 = max(safe_x1, min(safe_x2, int(lb["x1"])))
+        ly1 = max(safe_y1, min(safe_y2, int(lb["y1"])))
+        lx2 = max(safe_x1, min(safe_x2, int(lb["x2"])))
+        ly2 = max(safe_y1, min(safe_y2, int(lb["y2"])))
+        lw, lh = lx2 - lx1, ly2 - ly1
+        if lw >= 24 and lh >= 16:
+            # Give Vietnamese text modest breathing room around the original
+            # English letter block while strictly staying inside safe_x/y.
+            grow_x = min(20, max(6, int(lw * 0.08)))
+            grow_y = min(20, max(6, int(lh * 0.10)))
+            tx1 = max(safe_x1, lx1 - grow_x)
+            ty1 = max(safe_y1, ly1 - grow_y)
+            tx2 = min(safe_x2, lx2 + grow_x)
+            ty2 = min(safe_y2, ly2 + grow_y)
+            if tx2 - tx1 >= 24 and ty2 - ty1 >= 16:
+                return (tx1, ty1, tx2, ty2)
+
+    return (safe_x1, safe_y1, safe_x2, safe_y2)
+
+
+def _resolve_colors_and_stroke(
+    image: Image.Image,
+    box: tuple[int, int, int, int],
+    obj: dict,
+    req_color,
+    stored_color,
+    req_stroke_w,
+    req_stroke_c,
+    bg_color: str,
+) -> tuple[tuple[int, int, int], int, tuple[int, int, int]]:
+    """Choose guaranteed-legible text color and stroke against the box background."""
+    user_color_auto = _is_auto_style(req_color if req_color is not None else stored_color)
+    raw_profile = obj.get("ocr_color_profile") if isinstance(obj.get("ocr_color_profile"), dict) else {}
+
+    crop = image.crop(box).convert("RGB")
+    arr = np.asarray(crop, dtype=np.float32)
+    if arr.size:
+        med_rgb = tuple(int(round(float(np.median(arr[:, :, c])))) for c in range(3))
+        bg_gray = 0.299 * arr[:, :, 0] + 0.587 * arr[:, :, 1] + 0.114 * arr[:, :, 2]
+        bg_std = float(np.std(bg_gray))
+        bg_lum = float(np.median(bg_gray))
+    else:
+        med_rgb = (255, 255, 255)
+        bg_std = 0.0
+        bg_lum = 255.0
+
+    if not user_color_auto:
+        chosen = req_color if not _is_auto_style(req_color) else stored_color
+        fill = parse_color(chosen, default=(12, 12, 12))
+    else:
+        default_hex = _default_color(obj, raw_profile)
+        if default_hex:
+            fill = parse_color(default_hex, default=(12, 12, 12))
+        else:
+            fill = auto_detect_text_color(image, box)
+        # Guarantee readable contrast against actual background pixels.
+        ref_bg = parse_color(bg_color, default=med_rgb) if bg_color and bg_color not in ("transparent", "none", "") else med_rgb
+        if _contrast(fill, ref_bg) < 3.5:
+            fill = (12, 12, 12) if bg_lum >= 128.0 else (250, 250, 250)
+
+    # Stroke: clean 0px on uniform bubbles; crisp 3px contrasting outline on busy art.
+    if not _is_auto_style(req_stroke_w):
+        try:
+            stroke_w = max(0, min(8, int(req_stroke_w)))
+        except (TypeError, ValueError):
+            stroke_w = 0
+    else:
+        stroke_w = 3 if bg_std >= 28.0 else 0
+
+    if not _is_auto_style(req_stroke_c):
+        stroke_c = parse_color(req_stroke_c, default=(255, 255, 255))
+    else:
+        fill_lum = _luminance(fill)
+        stroke_c = (12, 12, 12) if fill_lum > 0.45 else (252, 252, 252)
+
+    return fill, stroke_w, stroke_c
+
+
+def _fit_text_in_box(
+    draw: ImageDraw.ImageDraw,
+    text: str,
+    box_w: int,
+    box_h: int,
+    font_path_str: str,
+    *,
+    requested_size,
+    source_cap_px: float | None,
+    img_w: int,
+    stroke_w: int,
+    is_bold: bool,
+) -> tuple[int, list[str], int, bool]:
+    """Binary-search the largest font size that fits text cleanly inside box_w x box_h.
+
+    Returns ``(font_size, lines, line_height, overflowed)``.
+    """
+    explicit_size = None
+    if isinstance(requested_size, (int, float)) and math.isfinite(requested_size) and requested_size > 0:
+        explicit_size = int(round(requested_size))
+    elif isinstance(requested_size, str) and requested_size.strip().isdigit():
+        val = int(requested_size.strip())
+        if val > 0:
+            explicit_size = val
+
+    def _measure(size: int) -> tuple[list[str], int, int, int]:
+        font = get_font_object(font_path_str, size)
+        lines = _wrap_text(
+            draw, text, font, max(12, box_w),
+            balance=True, stroke_w=stroke_w, bold_extra=int(is_bold),
+        )
+        if not lines:
+            lines = [text]
+        lh = _calc_line_height(draw, font, stroke_w=stroke_w)
+        max_w = max(
+            (measure_line_ink(draw, ln, font, stroke_w=stroke_w, bold=is_bold)[4] for ln in lines),
+            default=0,
+        )
+        total_h = lh * len(lines)
+        return lines, max_w, total_h, lh
+
+    if explicit_size is not None:
+        lines, max_w, total_h, lh = _measure(explicit_size)
+        return explicit_size, lines, lh, bool(max_w > box_w or total_h > box_h)
+
+    # Anchor maximum size to source_cap_px so font size stays consistent across
+    # the chapter and never inflates short bubbles into black borders.
+    if isinstance(source_cap_px, (int, float)) and math.isfinite(source_cap_px) and source_cap_px > 0:
+        cap_font = matching_font_px(font_path_str, int(round(source_cap_px)))
+        max_px = int(round(cap_font * 1.0))
+    else:
+        max_px = max(28, int(round(img_w * 0.055)))
+    max_px = max(14, min(max_px, max(14, int(box_h * 0.85)), 96))
+    min_px = min(12, max_px)
+
+    lo, hi = min_px, max_px
+    best_size = min_px
+    best_lines, best_max_w, best_total_h, best_lh = _measure(min_px)
+
+    while lo <= hi:
+        mid = (lo + hi) // 2
+        lines, max_w, total_h, lh = _measure(mid)
+        if max_w <= box_w and total_h <= box_h:
+            best_size, best_lines, best_max_w, best_total_h, best_lh = mid, lines, max_w, total_h, lh
+            lo = mid + 1
+        else:
+            hi = mid - 1
+
+    # If even min_px overflows a tiny box, shrink down to 8px so text still fits.
+    if (best_max_w > box_w or best_total_h > box_h) and best_size > 8:
+        for sz in range(best_size - 1, 7, -1):
+            lines, max_w, total_h, lh = _measure(sz)
+            best_size, best_lines, best_max_w, best_total_h, best_lh = sz, lines, max_w, total_h, lh
+            if max_w <= box_w and total_h <= box_h:
+                break
+
+    overflowed = bool(best_max_w > box_w or best_total_h > box_h)
+    return best_size, best_lines, best_lh, overflowed
 
 
 def render_text_objects(
@@ -105,1125 +421,222 @@ def render_text_objects(
     protected_regions=(),
     source_boxes: dict | None = None,
     _priority: frozenset = frozenset(),
-    allow_multi_box_merge: bool = False,
     patterned_bg_halo: bool = False,
     compact_word_floor: bool = False,
 ) -> int:
+    """Render every translated text object directly inside its Kiuyha anchor box."""
     local_verdicts = verdicts if verdicts is not None else []
-    verdicts = local_verdicts
-    verdict_start = len(verdicts)
-    started = time.monotonic()
     rendered_count = 0
     img_w, img_h = image.size
-    seen_keys = set()
-    placed_mask = np.zeros((img_h, img_w), dtype=bool)
-    protected_boxes = tuple(_protected_boxes(protected_regions, img_w, img_h))
-    placed_boxes = list(protected_boxes)
-    for x1, y1, x2, y2 in protected_boxes:
-        placed_mask[y1:y2, x1:x2] = True
-    placed_frames: list[tuple] = []
-    def _order_key(obj):
-        region = _render_region_for_text_object(obj)
-        framed = 0 if obj.get("verified_balloon") else (
-            1 if str(obj.get("container") or "").lower() in ("bubble", "spiky", "box", "screen") else 2)
+    draw = ImageDraw.Draw(image)
+    seen_keys: set[tuple] = set()
+
+    def _order_key(obj: dict) -> tuple:
+        r = _render_region_for_text_object(obj)
         try:
-            return (framed, obj.get("id") not in _priority, int(region["y1"]), int(region["x1"]))
+            return (int(r["y1"]), int(r["x1"]))
         except (KeyError, TypeError, ValueError):
-            return (framed, obj.get("id") not in _priority, 0, 0)
+            return (0, 0)
 
     objects = sorted(text_objects, key=_order_key)
-    clean = image.copy() if len(objects) > 1 else image
-    _raw_bgr_cache: list[np.ndarray | None] = [None]
-    _clean_bgr_cache: list[np.ndarray | None] = [None]
-    _scratch_clean: list[Image.Image | None] = [None]
-    _scratch_img: list[Image.Image | None] = [None]
 
-    def _get_raw_bgr() -> np.ndarray | None:
-        if _raw_bgr_cache[0] is None and source_image_loader is not None:
-            raw_pil = source_image_loader()
-            if raw_pil is not None:
-                rgb_pil = raw_pil if raw_pil.mode == "RGB" else raw_pil.convert("RGB")
-                _raw_bgr_cache[0] = np.asarray(rgb_pil)[:, :, ::-1]
-        return _raw_bgr_cache[0]
-
-    def _get_clean_bgr() -> np.ndarray:
-        if _clean_bgr_cache[0] is None:
-            rgb_pil = clean if clean.mode == "RGB" else clean.convert("RGB")
-            _clean_bgr_cache[0] = np.asarray(rgb_pil)[:, :, ::-1]
-        return _clean_bgr_cache[0]
-
-    def _borrow_scratch(base: Image.Image) -> Image.Image:
-        slot = _scratch_clean if base is clean else _scratch_img
-        if slot[0] is None:
-            slot[0] = base.copy()
-        return slot[0]
-
-    def _restore_scratch(base: Image.Image, *boxes: tuple[int, int, int, int] | None) -> None:
-        slot = _scratch_clean if base is clean else _scratch_img
-        canvas = slot[0]
-        if canvas is None:
-            return
-        valid = [b for b in boxes if b is not None]
-        if not valid:
-            slot[0] = None
-            return
-        dx1 = max(0, min(b[0] for b in valid))
-        dy1 = max(0, min(b[1] for b in valid))
-        dx2 = min(img_w, max(b[2] for b in valid))
-        dy2 = min(img_h, max(b[3] for b in valid))
-        if dx1 < dx2 and dy1 < dy2:
-            rect = (dx1, dy1, dx2, dy2)
-            canvas.paste(base.crop(rect), rect)
-
-    def _invalidate_img_scratch() -> None:
-        _scratch_img[0] = None
-        if clean is image:
-            _scratch_clean[0] = None
-    style_maps = (colors_dict, fonts_dict, font_sizes_dict, bolds_dict, stroke_w_dict, stroke_c_dict,
-                  bg_colors_dict, radii_dict, horizontal_aligns_dict, vertical_aligns_dict)
-    core = (core_y1 if core_y1 is not None else 0, core_y2 if core_y2 is not None else img_h)
-    anchors_by_id = None
-    if source_boxes is not None:
-        anchors_by_id = {}
-        supported = []
-        owners = defaultdict(list)
-        for obj in objects:
-            oid = obj.get("id")
-            text = (_object_translation(req, obj) or "").strip()
-            if oid and text and text.lower() not in PLACEHOLDER_TRANSLATIONS and detector_position(obj, source_boxes):
-                raw = source_image_loader() if source_image_loader is not None else None
-                anchors = detector_anchors(obj, source_boxes, raw, clean)
-                region = box_bounds(obj.get("region"))
-                if not anchors or region is None or not all(covers_source_ink(region, anchor) for anchor in anchors):
-                    if verdicts is not None:
-                        verdicts.append({"id": oid, "guard": "placement_unverified", "review": True})
-                    continue
-                anchors_by_id[oid] = anchors
-                for ref in source_box_ids(obj):
-                    owners[ref].append(oid)
-            supported.append(obj)
-        ambiguous = {oid for ids in owners.values() if len(ids) > 1 for oid in ids}
-        if verdicts is not None:
-            verdicts.extend({"id": oid, "guard": "placement_ambiguous", "review": True} for oid in sorted(ambiguous))
-        for oid in ambiguous:
-            anchors_by_id.pop(oid, None)
-        objects = [obj for obj in supported if obj.get("id") not in ambiguous]
-    groups, chambers = _plan_balloon_lettering(
-        clean, req, objects, style_maps, source_image_loader, core, anchors_by_id,
-        allow_multi_box_merge=allow_multi_box_merge,
-    )
-    consumed = set()
-    # If two overlapping regions on the same page carry the exact same translation,
-    # keep the larger region and drop the smaller sliver before rendering.
-    _seen_by_area = []
-    for _o in objects:
-        _tr = str(_object_translation(req, _o) or "").strip()
-        _r = _o.get("region")
-        if not _tr or not isinstance(_r, dict) or not _o.get("id"):
+    for obj in objects:
+        if not isinstance(obj, dict):
             continue
-        try:
-            _rx1, _ry1, _rx2, _ry2 = int(_r["x1"]), int(_r["y1"]), int(_r["x2"]), int(_r["y2"])
-        except (KeyError, TypeError, ValueError):
+        oid = str(obj.get("id") or "")
+        translation = _object_translation(req, obj)
+        if not translation or not translation.strip():
             continue
-        _area = max(0, _rx2 - _rx1) * max(0, _ry2 - _ry1)
-        _seen_by_area.append((_area, _o["id"], _tr, (_rx1, _ry1, _rx2, _ry2)))
-    _seen_by_area.sort(key=lambda item: item[0], reverse=True)
-    _kept_same_text: list[tuple[str, str, tuple[int, int, int, int]]] = []
-    for _area, _oid, _tr, _rect in _seen_by_area:
-        if any(
-            _ktr == _tr
-            and max(_rect[0], _kr[0]) < min(_rect[2], _kr[2])
-            and max(_rect[1], _kr[1]) <= min(_rect[3], _kr[3]) + 24
-            for _koid, _ktr, _kr in _kept_same_text
-        ):
-            consumed.add(_oid)
-            if verdicts is not None:
-                verdicts.append({"id": _oid, "guard": "dedup_frame", "review": True})
-        else:
-            _kept_same_text.append((_oid, _tr, _rect))
-    pending = deque(objects)
-    while pending:
-        original = obj = pending.popleft()
-        oid = obj.get("id")
-        if not oid or oid in consumed:
+        if translation.strip().lower() in PLACEHOLDER_TRANSLATIONS:
             continue
-        pair = groups.pop(oid, None)
-        if pair:
-            obj, joined_ids = pair
-            translation = obj["translation"]
-        else:
-            translation = _object_translation(req, obj)
-        auto_text = bool(obj.get("auto_translation") and translation == obj["auto_translation"]
-                         and not obj.get("manual") and obj.get("origin") != "manual")
-        if auto_text:
-            translation = collapse_repeated_lines(translation)
-        if not (translation or "").strip() or str(translation).strip().lower() in PLACEHOLDER_TRANSLATIONS:
+        translation = collapse_repeated_lines(translation)
+
+        target_box = _resolve_target_box(obj, objects, img_w, img_h)
+        if target_box is None:
+            local_verdicts.append({"id": oid, "guard": "invalid_geometry", "review": True})
             continue
 
-        region = obj.get("region") if anchors_by_id is not None else _render_region_for_text_object(obj)
-        try:
-            coords_raw = (
-                int(region["x1"]), int(region["y1"]),
-                int(region["x2"]), int(region["y2"]),
-            )
-        except (KeyError, TypeError, ValueError):
-            logger.warning(
-                "Chapter {} page {} object {} has malformed region, skipping",
-                req.chapter_id, req.page_index, oid,
-            )
-            if verdicts is not None:
-                verdicts.append({"id": oid, "guard": "invalid_geometry", "review": True})
-            continue
-
-        x1 = max(0, min(img_w, coords_raw[0]))
-        y1 = max(0, min(img_h, coords_raw[1]))
-        x2 = max(0, min(img_w, coords_raw[2]))
-        y2 = max(0, min(img_h, coords_raw[3]))
-        if x2 <= x1 or y2 <= y1:
-            logger.warning(
-                "Chapter {} page {} object {} invalid coordinates ({},{},{},{}) for image size ({},{}), skipping",
-                req.chapter_id, req.page_index, oid,
-                x1, y1, x2, y2, img_w, img_h,
-            )
-            if verdicts is not None:
-                verdicts.append({"id": oid, "guard": "invalid_geometry", "review": True})
-            continue
-        dup_key = (coords_raw, translation.strip())
+        x1, y1, x2, y2 = target_box
+        dup_key = (target_box, translation.strip())
         if dup_key in seen_keys:
-            if verdicts is not None:
-                verdicts.append({"id": oid, "guard": "dedup_exact"})
+            local_verdicts.append({"id": oid, "guard": "dedup_exact"})
             continue
         seen_keys.add(dup_key)
-        clamp_top = core_y1 is None or core_y1 <= 0
-        clamp_bottom = core_y2 is None or core_y2 >= img_h
-        coords = (
-            x1,
-            y1 if clamp_top else coords_raw[1],
-            x2,
-            y2 if clamp_bottom else coords_raw[3],
-        )
-        if (obj.get("container") == "screen" and core_y1 is not None and core_y2 is not None):
-            clipped_y1 = max(coords_raw[1], core_y1)
-            clipped_y2 = min(coords_raw[3], core_y2)
-            if clipped_y2 - clipped_y1 < 0.5 * (coords_raw[3] - coords_raw[1]):
-                if verdicts is not None:
-                    verdicts.append({"id": oid, "guard": "screen_sliver_skipped", "review": True})
-                continue
-            coords = (x1, clipped_y1, x2, clipped_y2)
 
+        box_w, box_h = max(1, x2 - x1), max(1, y2 - y1)
         obj_style = obj.get("style") or {}
-        requested_color = style_get(colors_dict, oid)
-        stored_color = obj_style.get("color", "auto")
-        user_color_auto = _is_auto_style(
-            requested_color if requested_color is not None else stored_color
-        )
-        raw_color_profile = obj.get("ocr_color_profile")
-        saved_palette = has_raw_color_profile(raw_color_profile) or has_manual_color_profile(raw_color_profile)
-        lettering_c = obj.get("lettering_color")
-        box_color = _resolve_ocr_style(
-            requested_color,
-            stored_color,
-            _default_color(obj, raw_color_profile if isinstance(raw_color_profile, dict) else {}),
-            "auto",
-        )
-        active_color_profile = (
-            raw_color_profile
-            if user_color_auto and isinstance(raw_color_profile, dict)
-            else None
-        )
-        box_font = style_get(fonts_dict, oid)
-        if box_font is None:
-            box_font = obj_style.get("font", "default")
+
+        # Resolve font
+        box_font = style_get(fonts_dict, oid, obj_style.get("font", "default")) or "default"
+        font_path = get_font_path(str(box_font))
+        if not is_zero_font_spec(font_path):
+            font_path = Path(font_path)
+        try:
+            font_path, clean_text = drawable(font_path, translation.strip())
+        except Exception as exc:
+            logger.warning("Skipping undrawable text object {} ({!r}): {}", oid, translation[:40], exc)
+            continue
+        if not clean_text.strip():
+            continue
         container = str(obj.get("container") or "").lower()
-        verified_balloon = bool(obj.get("verified_balloon") and _uses_auto_geometry(obj))
-        effective_source_cap = obj.get("source_cap_px")
+        if container in ("bubble", "spiky"):
+            clean_text = _reflow_dialogue(clean_text)
+
+        # Resolve style flags
+        req_bold = style_get(bolds_dict, oid, obj_style.get("bold", False))
+        is_bold = bool(req_bold)
+        req_size = style_get(font_sizes_dict, oid, obj_style.get("fontSize", "auto"))
+        req_color = style_get(colors_dict, oid)
+        stored_color = obj_style.get("color", "auto")
+        req_stroke_w = style_get(stroke_w_dict, oid, obj_style.get("strokeWidth", "auto"))
+        req_stroke_c = style_get(stroke_c_dict, oid, obj_style.get("strokeColor", "auto"))
+        bg_c = str(style_get(bg_colors_dict, oid, obj_style.get("bgColor", "transparent")) or "transparent")
+        radius_raw = style_get(radii_dict, oid, obj_style.get("cornerRadius", 0))
         try:
-            manifest_cap = (float(effective_source_cap)
-                            if effective_source_cap is not None and math.isfinite(float(effective_source_cap))
-                            and float(effective_source_cap) > 0 else None)
+            corner_radius = max(0, int(radius_raw or 0))
         except (TypeError, ValueError):
-            manifest_cap = None
-        band_cap_applied = False
-        role_key = str(obj.get("typography_role") or "").lower()
-        requested_size = style_get(font_sizes_dict, oid, obj_style.get("fontSize", "auto"))
-        # Crossing a core boundary must not use a chapter preference on only the owner.
-        crosses_core = bool(obj.get("seam_owner") or coords[1] < core[0] or coords[3] > core[1])
-        frame_cap_measured = manifest_cap is not None
-        cap_suppressed = False
-        if (auto_text and _uses_auto_geometry(obj) and _is_auto_style(requested_size)
-                and not crosses_core and source_image_loader is not None):
-            source = source_image_loader()
-            if source is not None:
-                lb = obj.get("letter_bounds")
-                region_bounds = box_bounds(obj.get("region"))
-                rect = coords_raw
-                if _valid_region(lb) and region_bounds is not None:
-                    lb_box = tuple(int(lb[k]) for k in ("x1", "y1", "x2", "y2"))
-                    if _boxes_overlap(lb_box, region_bounds):
-                        rect = lb_box
-                sx1, sy1 = max(0, min(source.width, rect[0])), max(0, min(source.height, rect[1]))
-                sx2, sy2 = max(0, min(source.width, rect[2])), max(0, min(source.height, rect[3]))
-                raw_cap = None
-                if sx2 > sx1 and sy2 > sy1:
-                    bgr = np.asarray(source.crop((sx1, sy1, sx2, sy2)).convert("RGB"))[:, :, ::-1]
-                    ocr_compact = "".join(str(obj.get("ocr_text") or "").split())
-                    short_text = len("".join(translation.split())) <= 2 or (0 < len(ocr_compact) <= 3)
-                    raw_cap = source_cap_px(
-                        bgr, (0, 0, sx2 - sx1, sy2 - sy1),
-                        min_pieces=1 if short_text else 3,
-                    )
-                    if raw_cap is None and not short_text:
-                        raw_cap = source_cap_px(bgr, (0, 0, sx2 - sx1, sy2 - sy1), min_pieces=1)
-                mask_cap = None
-                if obj.get("letters_mask") and raw_cap is not None:
-                    from app.mask_store import decode_mask_value
-                    from app.render.source_size import source_cap_from_mask
-                    decoded = decode_mask_value(obj.get("letters_mask"))
-                    if decoded is not None:
-                        min_p = 1 if len("".join(translation.split())) <= 2 else 3
-                        mask_cap = (source_cap_from_mask(decoded, min_pieces=min_p)
-                                    or source_cap_from_mask(decoded, min_pieces=1))
-                if raw_cap is not None:
-                    # A mask cap far below raw usually means raw is contaminated
-                    # (merged art/SFX masses), so the letters-mask cap wins --
-                    # unless the mask cap itself is speck-sized (<16px dots left
-                    # after a giant blob was filtered out), where raw wins.
-                    if mask_cap is not None and 16 <= mask_cap < 0.5 * raw_cap:
-                        raw_cap = mask_cap
-                    if (raw_cap >= 100
-                            and raw_cap > 0.5 * min(coords_raw[2] - coords_raw[0],
-                                                    coords_raw[3] - coords_raw[1])):
-                        # Giant SFX contamination: preserve healthy manifest_cap if present,
-                        # otherwise let the band/default cap supply a sane size.
-                        if manifest_cap is not None:
-                            effective_source_cap = manifest_cap
-                            frame_cap_measured = True
-                        else:
-                            effective_source_cap = None
-                            frame_cap_measured = False
-                            cap_suppressed = True
-                    else:
-                        effective_source_cap = raw_cap
-                        frame_cap_measured = True
-        if (not frame_cap_measured and not crosses_core and _is_auto_style(requested_size) and uses_dialogue_size(obj)
-                and isinstance(size_bands, dict) and "dialogue" in size_bands):
-            effective_source_cap = preferred_dialogue_cap(size_bands["dialogue"])
-            band_cap_applied = True
-        elif not crosses_core and effective_source_cap is None and isinstance(size_bands, dict):
-            # Source measurement failed: fall back to the chapter size band
-            # (role band, else the dialogue band) instead of box-fill sizing.
-            band = size_bands.get(role_key) or size_bands.get("dialogue")
-            if isinstance(band, (list, tuple)) and len(band) == 2:
-                effective_source_cap = preferred_dialogue_cap(band)
-        if (effective_source_cap is None and container == "free" and auto_text
-                and _uses_auto_geometry(obj) and _is_auto_style(requested_size)
-                and source_image_loader is not None):
-            source = source_image_loader()
-            if source is not None:
-                bgr = np.asarray(source.crop((x1, y1, x2, y2)).convert("RGB"))[:, :, ::-1]
-                effective_source_cap = source_cap_px(
-                    bgr, (0, 0, x2 - x1, y2 - y1),
-                    min_pieces=1 if len("".join(translation.split())) <= 2 else 3,
-                )
-        ocr_size_default = None if effective_source_cap is not None else obj.get("ocr_font_size")
-        box_size = _resolve_ocr_style(
-            style_get(font_sizes_dict, oid),
-            obj_style.get("fontSize", "auto"),
-            ocr_size_default,
-            "auto",
+            corner_radius = 0
+        h_align = str(style_get(horizontal_aligns_dict, oid, obj_style.get("horizontalAlign", "center")) or "center").lower()
+        v_align = str(style_get(vertical_aligns_dict, oid, obj_style.get("verticalAlign", "middle")) or "middle").lower()
+
+        fill, stroke_w, stroke_c = _resolve_colors_and_stroke(
+            image, target_box, obj, req_color, stored_color, req_stroke_w, req_stroke_c, bg_c,
         )
-        compose_layout = bool((original.get("auto_generated") or original.get("origin") == "manual" or auto_text)
-                              and _is_auto_style(requested_size) and not original.get("seam_owner"))
-        bold_val = style_get(bolds_dict, oid)
-        if bold_val is None:
-            bold_val = obj_style.get("bold", False)
-        box_bold = bool(bold_val) if bold_val is not None else False
-        stroke_w = style_get(stroke_w_dict, oid)
-        if stroke_w is None:
-            stroke_w = obj_style.get("strokeWidth", "auto")
-        stroke_c = style_get(stroke_c_dict, oid)
-        if stroke_c is None:
-            stroke_c = obj_style.get("strokeColor", "auto")
-        bg_c = style_get(bg_colors_dict, oid)
-        if bg_c is None:
-            bg_c = obj_style.get("bgColor", "transparent")
-        r_raw = style_get(radii_dict, oid)
-        if r_raw is None:
-            r_raw = obj_style.get("cornerRadius", 0)
-        try:
-            r_val = int(r_raw or 0)
-        except (TypeError, ValueError):
-            r_val = 0
 
-        h_align = style_get(horizontal_aligns_dict, oid)
-        if h_align is None:
-            h_align = obj_style.get("horizontalAlign", "center")
-        v_align = style_get(vertical_aligns_dict, oid)
-        if v_align is None:
-            v_align = obj_style.get("verticalAlign", "middle")
-
-        obj_shape = str(obj.get("shape") or "rectangle").lower()
-        if obj_shape not in ("rectangle", "ellipse"):
-            obj_shape = "rectangle"
-
-        style = dict(
-            fill=box_color,
-            font_size=box_size,
-            is_bold=box_bold,
-            font_name=box_font,
-            stroke_width=stroke_w,
-            stroke_color=stroke_c,
-            bg_color=bg_c,
-            corner_radius=r_val,
-            shape=obj_shape,
-            horizontal_align=h_align,
-            vertical_align=v_align,
-            source_cap_px=effective_source_cap,
-            container=obj.get("container"),
-            typography_role=role_key if auto_text and _uses_auto_geometry(original) else None,
-            enlarge=bool(obj.get("enlarge")),
-            bubble_mask=obj.get("bubble_mask"),
-            color_profile=active_color_profile,
-            adapt_contrast=user_color_auto,
-            patterned_bg_halo=patterned_bg_halo,
-            compact_word_floor=compact_word_floor,
-            keep_compounds=(auto_text or pair is not None) and container in ("bubble", "spiky"),
-            optical_size_hint=ocr_size_default,
-            verified_balloon=verified_balloon,
-            reserved_boxes=protected_boxes,
-            angle_deg=float(obj.get("angle_deg") or 0.0),
-            obb=obj.get("obb"),
-        )
-        bounds = obj.get("letter_bounds")
-        if _valid_region(bounds):
-            anchor = tuple(int(bounds[k]) for k in ("x1", "y1", "x2", "y2"))
-            if _boxes_overlap(anchor, coords_raw):
-                style["source_letter_box"] = anchor
-        if (user_color_auto and not saved_palette and _is_auto_style(lettering_c) and auto_text
-                and _uses_auto_geometry(original) and source_image_loader is not None
-                and not (active_color_profile or {}).get("gradient")):
-            colour = parse_color(box_color, default=None)
-            neutral_hint = colour is not None and max(colour) - min(colour) <= 12 and 35 <= max(colour) <= 175
-            if ((neutral_hint and container in ("bubble", "spiky", "box"))
-                    or (container == "free" and role_key == "sfx")):
-                source = source_image_loader()
-                ax1, ay1, ax2, ay2 = style.get("source_letter_box") or (x1, y1, x2, y2)
-                if source is not None and 0 <= ax1 < ax2 <= source.width and 0 <= ay1 < ay2 <= source.height:
-                    crop = np.asarray(source.crop((ax1, ay1, ax2, ay2)).convert("RGB"))
-                    ink = source_ink_hex(crop[:, :, ::-1], (0, 0, crop.shape[1], crop.shape[0]))
-                    if ink:
-                        style["fill"] = ink
-        if obj.get("letters_mask"):
-            from app.mask_store import decode_mask_value
-
-            decoded_letters = decode_mask_value(obj.get("letters_mask"))
-            if decoded_letters is not None:
-                style["letters"] = decoded_letters
-                reg = obj.get("region")
-                if _valid_region(reg) and decoded_letters.shape == (
-                    int(reg["y2"]) - int(reg["y1"]),
-                    int(reg["x2"]) - int(reg["x1"]),
-                ):
-                    style["letters_box"] = (
-                        int(reg["x1"]),
-                        int(reg["y1"]),
-                        int(reg["x2"]),
-                        int(reg["y2"]),
-                    )
-                else:
-                    style["letters_box"] = coords_raw
-                if not band_cap_applied and not frame_cap_measured and not cap_suppressed and _is_auto_style(requested_size) and not crosses_core and decoded_letters.shape == (coords_raw[3]-coords_raw[1], coords_raw[2]-coords_raw[0]):
-                    from app.render.source_size import source_cap_from_mask
-                    min_p = 1 if len("".join(translation.split())) <= 2 else 3
-                    cap = source_cap_from_mask(decoded_letters, min_pieces=min_p) or source_cap_from_mask(decoded_letters, min_pieces=1)
-                    if cap is not None and effective_source_cap is None:
-                        style["source_cap_px"] = cap
-        if (not band_cap_applied and not frame_cap_measured and not cap_suppressed and auto_text
-                and _uses_auto_geometry(obj) and _is_auto_style(requested_size)
-                and not crosses_core and source_image_loader is not None):
-            current_cap = style.get("source_cap_px")
-            if current_cap is None or float(current_cap) < 48:
-                source = source_image_loader()
-                if source is not None:
-                    sx1, sy1, sx2, sy2 = style.get("source_letter_box") or (x1, y1, x2, y2)
-                    sx1 = max(0, min(source.width, int(sx1)))
-                    sy1 = max(0, min(source.height, int(sy1)))
-                    sx2 = max(0, min(source.width, int(sx2)))
-                    sy2 = max(0, min(source.height, int(sy2)))
-                    if sx2 > sx1 and sy2 > sy1:
-                        bgr = np.asarray(source.crop((sx1, sy1, sx2, sy2)).convert("RGB"))[:, :, ::-1]
-                        ocr_compact = "".join(str(obj.get("ocr_text") or "").split())
-                        short_text = len("".join(translation.split())) <= 2 or (0 < len(ocr_compact) <= 3)
-                        raw_cap = source_cap_px(
-                            bgr, (0, 0, sx2 - sx1, sy2 - sy1),
-                            min_pieces=1 if short_text else 3,
-                        )
-                        if raw_cap is None and not short_text:
-                            raw_cap = source_cap_px(bgr, (0, 0, sx2 - sx1, sy2 - sy1), min_pieces=1)
-                        if raw_cap is not None and (
-                            current_cap is None or raw_cap >= max(20, 1.65 * float(current_cap))
-                        ):
-                            style["source_cap_px"] = raw_cap
-        moved_by_user = user_position(original)
-        agent_contained = (
-            bool(original.get("agent_bubble_contained"))
-            and isinstance(style.get("bubble_mask"), dict)
-            and style["bubble_mask"].get("kind") == "bubble"
-        )
-        if moved_by_user and not agent_contained:
-            style.update(bubble_mask=None, container=None, source_letter_box=None,
-                         letters=None, letters_box=None, obb=None)
-        elif agent_contained:
-            style.update(source_letter_box=None, letters=None, letters_box=None, obb=None)
-        if oid in chambers and not moved_by_user:
-            style.update(bubble_mask=chambers[oid], letters=None, letters_box=None, obb=None)
-        mask = style["bubble_mask"]
-        outline_box = _bubble_outline(mask, coords_raw)
-        stale_outline = (isinstance(mask, dict) and mask.get("kind") == "bubble" and outline_box is None
-                         and not original.get("seam_owner"))
-        authorized = None
-        anchors = ()
-        if anchors_by_id is not None:
-            anchors = anchors_by_id.get(oid, ())
-            if pair:
-                anchors += tuple(spot for item in joined_ids for spot in anchors_by_id[item])
-        if anchors:
-            anchor = anchor_union(anchors)
-            seam = bool(original.get("seam_owner") or coords[1] < core[0] or coords[3] > core[1])
-            outline_limits = (min(0, coords[1]), max(img_h, coords[3])) if seam else core
-            mask = _placement_outline(clean, anchors, style["bubble_mask"], source_image_loader,
-                                      verified_balloon or bool(pair) or oid in chambers,
-                                      coords if not seam and container in ("bubble", "spiky") else None,
-                                      outline_limits)
-            group_ids = {oid, *joined_ids} if pair else {oid}
-            if mask is not None and any(
-                    other_id not in group_ids and any(anchor_coverage(mask, spot) >= .72 for spot in spots)
-                    for other_id, spots in anchors_by_id.items()):
-                mask = clip_bubble_mask(mask, ink_window(anchor, coords))
-            if mask is None:
-                anchor_area = max(1, (anchor[2] - anchor[0]) * (anchor[3] - anchor[1]))
-                coords_area = max(1, (coords[2] - coords[0]) * (coords[3] - coords[1]))
-                if not (
-                    (seam and _boxes_overlap(coords, anchor))
-                    or container in ("box", "screen", "bubble", "spiky")
-                    or anchor_area < 0.50 * coords_area
-                ):
-                    coords = ink_window(anchor, coords)
-            if coords[0] >= coords[2] or coords[1] >= coords[3]:
-                if verdicts is not None:
-                    verdicts.append({"id": oid, "guard": "placement_unverified", "review": True})
-                continue
-            style.update(source_letter_box=anchor, verified_balloon=mask is not None, bubble_mask=mask, lock_frame=True)
-            if container == "free" and mask is None and not seam and not moved_by_user:
-                surface = free_text_surface(clean, coords, anchor)
-                if surface is not None:
-                    style["safe_surface"] = surface
-            has_outline = mask is not None
-            authorized = tuple(mask["bbox"]) if has_outline else coords
-        else:
-            if stale_outline:
-                style["bubble_mask"] = mask = {"kind": "rect", "bbox": list(coords)}
-            has_outline = isinstance(mask, dict) and mask.get("kind") == "bubble"
-            anchor = style.get("source_letter_box") or coords
-            if (container in ("bubble", "spiky") and _uses_auto_geometry(obj)
-                    and core[0] <= anchor[1] < anchor[3] <= core[1]
-                    and (not has_outline or (not verified_balloon and oid not in chambers
-                                              and anchor_coverage(mask, anchor) < .75))):
-                expected = (mask,) if has_outline else ()
-                recovered = verified_outline(clean, (anchor,), expected, source_image_loader)
-                if recovered is not None and core[0] <= recovered["bbox"][1] < recovered["bbox"][3] <= core[1]:
-                    style["bubble_mask"] = mask = recovered
-                    has_outline = True
-                elif not has_outline:
-                    style["bubble_mask"] = {"kind": "rect", "bbox": list(coords)}
-            elif mask is None and style["container"] in ("bubble", "spiky"):
-                shared = _derived_mask(clean, coords, style.get("source_letter_box"))
-                if isinstance(shared, dict) and shared.get("kind") == "bubble":
-                    style["bubble_mask"] = shared
-                    has_outline = True
-        outline_box = style["bubble_mask"]["bbox"] if has_outline else coords
-        fit_y1, fit_y2 = min(coords[1], outline_box[1]), max(coords[3], outline_box[3])
-        style["compose_layout"] = (compose_layout and h_align == "center" and v_align == "middle"
-                                   and (core_y1 or 0) <= fit_y1 < fit_y2 <= (core_y2 or img_h))
-        if style["compose_layout"]:
-            style["anchor_center"] = _frame_anchor_center(
-                coords_raw, style.get("source_letter_box"), bool(style.get("lock_frame")))
-            style["wrap_width"] = max(1, coords_raw[2] - coords_raw[0])
-        render_base = clean if style["compose_layout"] else image
-        source_display = bool(anchors and not has_outline and not original.get("seam_owner")
-                              and container == "free" and role_key == "sfx" and style["compose_layout"]
-                              and not style["enlarge"]
-                              and "letters_box" in style and source_image_loader is not None
-                              and str(obj.get("font_selection_mode") or "").lower() not in ("user", "legacy")
-                              and user_color_auto and not has_manual_color_profile(active_color_profile)
-                              and _is_auto_style(stroke_w) and _is_auto_style(stroke_c)
-                              and str(bg_c or "").lower() in ("", "none", "transparent"))
-        attempts = [coords] if authorized is not None or has_outline or moved_by_user else fit_attempts(obj, coords)
-        anchored_layout = style.get("anchor_center") is not None
-        render_text = translation.strip()
-        if auto_text and container in ("bubble", "spiky"):
-            render_text = _reflow_dialogue(render_text)
-        if (auto_text and container == "free"
-                and "\n" in render_text and obj.get("source_cap_px")
-                and not (isinstance(box_size, (int, float)) and box_size > 0)
-                and not (isinstance(box_size, str) and box_size.isdigit()
-                         and int(box_size) > 0)):
-            joined = " ".join(render_text.split())
-            probe_stats: dict = {}
-            try:
-                _render_in_region(_borrow_scratch(render_base), joined, attempts[-1],
-                                  stats=probe_stats, **style)
-            except ValueError:
-                probe_stats = {}
-            finally:
-                probe_plan = probe_stats.get("layout_plan")
-                probe_bg_box = None
-                if probe_plan is not None:
-                    fp_bg = probe_plan.footprint(background=True)
-                    if fp_bg is not None:
-                        probe_bg_box = fp_bg[0]
-                _restore_scratch(render_base, probe_stats.get("draw_box"), probe_bg_box)
-            if probe_stats.get("lines", 0) and probe_stats["lines"] < len(render_text.splitlines()):
-                render_text = joined
-        try:
-            if (
-                auto_text
-                and source_boxes is not None
-                and source_image_loader is not None
-            ):
-                src_ids = source_box_ids(obj)
-                has_deferred_box = any(
-                    isinstance(source_boxes.get(sid), dict)
-                    and (source_boxes[sid].get("deferred_reason") or source_boxes[sid].get("safe_to_inpaint") is False)
-                    for sid in src_ids
-                )
-                if has_deferred_box:
-                    raw_src = source_image_loader()
-                    if raw_src is not None and raw_src.size == clean.size:
-                        from app.inpaint.cleanup_verification import retained_source_ink_stats
-
-                        check_rect = style.get("source_letter_box") or coords
-                        raw_bgr = _get_raw_bgr()
-                        clean_bgr = _get_clean_bgr()
-                        ink_stats = retained_source_ink_stats(
-                            raw_bgr,
-                            clean_bgr,
-                            tuple(int(v) for v in check_rect),
-                            preserve_regions=protected_regions,
-                            bubble_mask=obj.get("bubble_mask"),
-                        )
-                        if ink_stats is not None:
-                            _, _, ink_cnt, ret_cnt, mean_diff = ink_stats
-                            if ink_cnt >= 24 and ret_cnt / ink_cnt >= 0.75 and mean_diff < 2.5:
-                                if verdicts is not None:
-                                    verdicts.append({"id": oid, "guard": "uncleaned_source_box", "review": True})
-                                continue
-            rendered = []
-            last_error = None
-            from app.config import DEFAULT_FONT
-            from app.render.zero_font import (
-                extract_source_typography_style,
-                is_zero_font_id,
-                zero_font_env_enabled,
-            )
-
-            zf_extra: dict = {}
-            if source_image_loader is not None and (
-                is_zero_font_id(style.get("font_name")) or zero_font_env_enabled() or not DEFAULT_FONT.is_file()
-            ):
-                src_bgr = _get_raw_bgr()
-                if src_bgr is not None:
-                    src_b = style.get("source_letter_box") or attempts[0]
-                    is_sfx_role = str(obj.get("typography_role") or "").lower() == "sfx"
-                    zf_extra["zero_font_dna"] = extract_source_typography_style(
-                        src_bgr, tuple(int(v) for v in src_b), is_sfx=is_sfx_role, include_color=False
-                    )
-            effective_style = {**style, **zf_extra} if zf_extra else style
-
-            floor_only = True
-            for attempt, box in enumerate(attempts):
-                attempt_stats: dict = {"attempt_box": box}
-                used_scratch = False
-                try:
-                    candidate = (_render_source_display(render_base, source_image_loader(), render_text, box,
-                                                        obj, effective_style, placed_mask, attempt_stats) if source_display else None)
-                    if candidate is None:
-                        used_scratch = True
-                        scratch = _borrow_scratch(render_base)
-                        candidate = _render_in_region(scratch, render_text, box,
-                                                      stats=attempt_stats, **effective_style)
-                        if candidate is not scratch:
-                            used_scratch = False
-                except ValueError as exc:
-                    if used_scratch:
-                        _restore_scratch(render_base, attempt_stats.get("draw_box"))
-                    if not isinstance(exc, MinimumReadableLayoutError):
-                        floor_only = False
-                    last_error = exc
-                    continue
-                letter_spot = style.get("source_letter_box")
-                ink_box = attempt_stats.get("ink_box")
-                spills = False
-                if (attempt_stats.get("frame_source") != "mask"
-                        and letter_spot is not None and ink_box is not None):
-                    ix1, iy1, ix2, iy2 = ink_box
-                    ox1, oy1 = max(letter_spot[0], ix1), max(letter_spot[1], iy1)
-                    ox2, oy2 = min(letter_spot[2], ix2), min(letter_spot[3], iy2)
-                    overlap = max(0, ox2 - ox1) * max(0, oy2 - oy1)
-                    spills = overlap * 2 < (ix2 - ix1) * (iy2 - iy1)
-                attempt_stats["spills_letter_box"] = spills
-                patch = InkPatch.capture(render_base, candidate, attempt_stats)
-                if used_scratch:
-                    _restore_scratch(render_base, attempt_stats.get("draw_box"), patch.box)
-                attempt_stats.pop("raster_footprint", None)
-                plan = attempt_stats.pop("layout_plan", None)
-                if plan is not None:
-                    from app.render.font_metrics import font_face_ids
-                    attempt_stats["font_faces"] = font_face_ids(plan.font)
-                rendered.append((attempt_stats.get("lines", 0), attempt, patch, attempt_stats))
-                del candidate
-            if not rendered and not source_display and not effective_style.get("angle_deg") and not has_outline and attempts:
-                vx1, vy1, vx2, vy2 = attempts[-1]
-                vw, vh = vx2 - vx1, vy2 - vy1
-                if vw > 0 and vh >= vw * 1.8 and vw < 90:
-                    rot_stats: dict = {"attempt_box": attempts[-1], "vertical_rotated": True}
-                    rot_scratch = _borrow_scratch(render_base)
-                    rot_used_scratch = True
-                    try:
-                        rot_cand = _render_in_region(
-                            rot_scratch,
-                            render_text,
-                            attempts[-1],
-                            stats=rot_stats,
-                            **{**effective_style, "angle_deg": -90.0},
-                        )
-                        if rot_cand is not rot_scratch:
-                            rot_used_scratch = False
-                        rot_patch = InkPatch.capture(render_base, rot_cand, rot_stats)
-                        if rot_used_scratch:
-                            _restore_scratch(render_base, rot_stats.get("draw_box"), rot_patch.box)
-                        rot_stats.pop("raster_footprint", None)
-                        rot_plan = rot_stats.pop("layout_plan", None)
-                        if rot_plan is not None:
-                            from app.render.font_metrics import font_face_ids
-                            rot_stats["font_faces"] = font_face_ids(rot_plan.font)
-                        rendered.append((rot_stats.get("lines", 0), len(attempts) - 1, rot_patch, rot_stats))
-                        del rot_cand
-                    except ValueError:
-                        if rot_used_scratch:
-                            _restore_scratch(render_base, rot_stats.get("draw_box"))
-            if not rendered:
-                if pair:
-                    seen_keys.discard(dup_key)
-                    pending.appendleft(original)
-                    continue
-                if (floor_only or anchored_layout) and last_error is not None:
-                    logger.warning(
-                        "Chapter {} page {} object {} below readable floor, left for review",
-                        req.chapter_id, req.page_index, oid)
-                    if verdicts is not None:
-                        guard = "below_readable_floor"
-                        if not floor_only:
-                            # Overset relabel only for genuine placement failures;
-                            # pure floor failures stay below_readable_floor so
-                            # I-R3 records a fit blocker (render_commit keys
-                            # skipped_objects on the floor guards).
-                            if anchors:
-                                guard = "balloon_overset" if has_outline else "placement_overset"
-                            elif verified_balloon:
-                                guard = "balloon_overset"
-                        verdicts.append({"id": oid, "guard": guard,
-                                         "review": True})
-                    # Paint at the readable floor (never shrinking below readable to ant-sized
-                    # 6px text) inside the widest attempt when collision-free so clean bubbles
-                    # are never left invisibly blank while I-R3 still flags review.
-                    if not source_display and render_text.strip() and attempts:
-                        fb_box = attempts[-1]
-                        fb_stats: dict = {"attempt_box": fb_box, "floor_fallback": True}
-                        try:
-                            fb_scratch = _borrow_scratch(render_base)
-                            fb_used = True
-                            fb_cand = _render_in_region(
-                                fb_scratch,
-                                render_text,
-                                fb_box,
-                                stats=fb_stats,
-                                **{**effective_style, "allow_below_readable_fallback": True, "padding": 2},
-                            )
-                            if fb_cand is not fb_scratch:
-                                fb_used = False
-                            fb_patch = InkPatch.capture(render_base, fb_cand, fb_stats)
-                            if fb_used:
-                                _restore_scratch(render_base, fb_stats.get("draw_box"), fb_patch.box)
-                            c_im, c_mask, c_box = fb_patch.patch_view()
-                            if (
-                                c_box is not None
-                                and fb_stats.get("visible_glyph") is not False
-                                and not int((c_mask & placed_mask[c_box[1]:c_box[3], c_box[0]:c_box[2]]).sum())
-                            ):
-                                _paste_ink(image, c_im, c_mask, c_box)
-                                _invalidate_img_scratch()
-                                placed_boxes.append(c_box)
-                                placed_mask[c_box[1]:c_box[3], c_box[0]:c_box[2]] |= c_mask
-                                rendered_count += 1
-                        except ValueError:
-                            _restore_scratch(render_base, fb_stats.get("draw_box"))
-                    continue
-                if last_error is not None and not anchored_layout:
-                    raise last_error
+        # Optional opaque background box
+        if bg_c and bg_c.lower() not in ("transparent", "none", ""):
+            bg_rgb = parse_color(bg_c, default=(255, 255, 255))
+            if corner_radius > 0:
+                draw.rounded_rectangle(target_box, radius=corner_radius, fill=bg_rgb)
             else:
-                painted = False
-                painted_stats = None
-                best = None
-                verdict: dict = {"id": oid}
-                auto_contrast_scope = user_color_auto and not (
-                    container in ("bubble", "spiky") or verified_balloon)
-                low_contrast_painted = False
-                if render_text != translation.strip():
-                    verdict["reflowed" if container in ("bubble", "spiky") else "joined_free"] = True
-                for item in _rank_renders(rendered):
-                    candidate, mask, box = item[2].patch_view()
-                    item_stats = item[3] if len(item) > 3 and isinstance(item[3], dict) else {}
-                    if box is None or item_stats.get("visible_glyph") is False:
-                        verdict.update(guard="no_visible_ink", review=True)
-                        continue
-                    item_low_contrast = False
-                    if container in ("bubble", "spiky") or verified_balloon:
-                        median_contrast = _median_render_contrast(render_base, candidate, mask, box)
-                        if median_contrast is not None and median_contrast < 45.0:
-                            verdict.update(guard="low_render_contrast", review=True)
-                            continue
-                    elif auto_contrast_scope:
-                        median_contrast = _median_render_contrast(render_base, candidate, mask, box)
-                        item_low_contrast = median_contrast is not None and median_contrast < 45.0
-                    if style.get("safe_surface") is not None and style.get("anchor_center") is None:
-                        surface_frame, surface_mask = style["safe_surface"]
-                        ax, ay, bx, by = surface_frame
-                        if (
-                            not (ax <= box[0] < box[2] <= bx and ay <= box[1] < box[3] <= by)
-                            or np.any(mask & ~surface_mask[box[1] - ay:box[3] - ay, box[0] - ax:box[2] - ax])
-                        ):
-                            verdict.update(guard="placement_outside_bounds", review=True)
-                            continue
-                    if (authorized is not None and style.get("anchor_center") is None
-                            and not _ink_inside_placement(mask, box, authorized, style["bubble_mask"])):
-                        verdict.update(guard="placement_outside_bounds", review=True)
-                        continue
-                    overlap = 0
-                    if box is not None:
-                        for px1, py1, px2, py2 in placed_boxes:
-                            overlap += (max(0, min(box[2], px2) - max(box[0], px1))
-                                        * max(0, min(box[3], py2) - max(box[1], py1)))
-                    collision = int((mask & placed_mask[box[1]:box[3], box[0]:box[2]]).sum()) if box is not None else 0
-                    cand_frame = item_stats.get("frame")
-                    dedup_frame = False
-                    shared_frame = False
-                    for placed_frame, placed_words in placed_frames:
-                        if _frame_iou(cand_frame, placed_frame) >= 0.9:
-                            if placed_words == translation.strip():
-                                dedup_frame = True
-                            else:
-                                shared_frame = True
-                        elif (
-                            collision > 0
-                            and placed_words == translation.strip()
-                            and cand_frame is not None
-                            and placed_frame is not None
-                        ):
-                            # Same overlap-dedup rule as the pre-render
-                            # pass above: identical text must not paint twice.
-                            dx_ok = max(cand_frame[0], placed_frame[0]) < min(cand_frame[2], placed_frame[2])
-                            dy_ok = max(cand_frame[1], placed_frame[1]) <= min(cand_frame[3], placed_frame[3]) + 24
-                            if dx_ok and dy_ok:
-                                dedup_frame = True
-                    if dedup_frame:
-                        verdict["guard"] = "dedup_frame"
-                        continue
-                    if shared_frame:
-                        verdict["shared_frame"] = True
-                    guard = "clear"
-                    if item_stats.get("layout_score") is not None and overlap:
-                        reflow = _fit_around_ink(render_base, render_text, attempts[item[1]],
-                                                 effective_style, placed_boxes, placed_mask)
-                        if reflow is not None and (style.get("anchor_center") is not None or authorized is None or _ink_inside_placement(
-                                reflow[1], reflow[2], authorized, effective_style["bubble_mask"])):
-                            candidate, mask, box, item_stats = reflow
-                            cand_frame = item_stats.get("frame")
-                            collision = overlap = 0
-                            guard = "recomposed"
-                        else:
-                            collision = max(collision, overlap)
-                    box_area = max(1, (box[2] - box[0]) * (box[3] - box[1])) if box is not None else 1
-                    free_bbox_blocked = authorized is None and box is not None and overlap >= max(64, int(0.05 * box_area))
-                    if collision == 0 and not free_bbox_blocked:
-                        if auto_contrast_scope:
-                            if guard == "recomposed":
-                                median_contrast = _median_render_contrast(render_base, candidate, mask, box)
-                                low_contrast_painted = median_contrast is not None and median_contrast < 45.0
-                            else:
-                                low_contrast_painted = item_low_contrast
-                        _paste_ink(image, candidate, mask, box)
-                        _invalidate_img_scratch()
-                        if box is not None:
-                            placed_boxes.append(box)
-                            if mask.shape == (box[3] - box[1], box[2] - box[0]):
-                                placed_mask[box[1]:box[3], box[0]:box[2]] |= mask
-                            else:
-                                placed_mask |= mask
-                        else:
-                            placed_mask |= mask
-                        if cand_frame is not None:
-                            placed_frames.append((cand_frame, translation.strip()))
-                        verdict.update(guard=guard, bbox_overlap=overlap)
-                        verdict.update(_stats_verdict_fields(item_stats, cand_frame, item[1]))
-                        if (anchored_layout and authorized is not None
-                                and not _ink_inside_placement(mask, box, authorized, style["bubble_mask"])):
-                            verdict["mask_overflow"] = True
-                        painted = True
-                        painted_stats = item_stats
-                        break
-                    key = (collision, overlap)
-                    if best is None or key < best[0]:
-                        best = (key, None, None, box, item_stats, item[1])
-                if not painted and best is not None and best[4].get("layout_score") is None and authorized is None:
-                    _, _, _, box, item_stats, best_attempt = best
-                    cand_frame = item_stats.get("frame")
-                    cand_fit = item_stats.get("fit_box")
-                    dy = None
-                    if box is not None:
-                        dy = _clearing_shift(
-                            box, placed_boxes, img_h, frame=cand_frame,
-                            anchor_box=cand_fit,
-                            placed_tops=[b[1] for b in placed_boxes],
-                            cand_top=box[1])
-                    if box is not None and dy and abs(dy) <= INK_SHIFT_CAP:
-                        base_box = item_stats.get("attempt_box") or cand_fit or cand_frame or box
-                        shift_box = (base_box[0], base_box[1] + dy,
-                                     base_box[2], base_box[3] + dy)
-                        shifted_res = _rerender_non_colliding(
-                            image, render_text, shift_box, effective_style, placed_mask,
-                            frame_bound=cand_frame)
-                        if shifted_res is not None:
-                            scandidate, smask, sbox_ink, sstats = shifted_res
-                            b_outline = style.get("bubble_mask")
-                            if b_outline is None or _ink_inside_placement(
-                                smask, sbox_ink, cand_frame or (0, 0, img_w, img_h), b_outline
-                            ):
-                                if auto_contrast_scope:
-                                    median_contrast = _median_render_contrast(image, scandidate, smask, sbox_ink)
-                                    low_contrast_painted = median_contrast is not None and median_contrast < 45.0
-                                image.paste(scandidate)
-                                _invalidate_img_scratch()
-                                placed_boxes.append(sbox_ink)
-                                placed_mask |= smask
-                                sframe = sstats.get("frame") or cand_frame
-                                if sframe is not None:
-                                    placed_frames.append((sframe, translation.strip()))
-                                verdict.update({"guard": "shifted", "shift_dy": dy})
-                                verdict.update(_stats_verdict_fields(sstats, sframe, best_attempt))
-                                painted = True
-                                painted_stats = sstats
-                    if not painted:
-                        stacked = None
-                        if cand_frame is not None and cand_fit is not None:
-                            blockers = [b for b in placed_boxes
-                                        if b[0] < cand_fit[2] and cand_fit[0] < b[2]
-                                        and b[1] < cand_fit[3] and cand_fit[1] < b[3]]
-                            if blockers:
-                                below_top = max(b[3] for b in blockers) + INK_GAP
-                                above_bottom = min(b[1] for b in blockers) - INK_GAP
-                                tries = []
-                                if below_top < cand_frame[3]:
-                                    tries.append((cand_frame[0], below_top,
-                                                  cand_frame[2], cand_frame[3]))
-                                if cand_frame[1] < above_bottom:
-                                    tries.append((cand_frame[0], cand_frame[1],
-                                                  cand_frame[2], above_bottom))
-                                frame_mid = (cand_frame[1] + cand_frame[3]) // 2
-                                block_mid = (min(b[1] for b in blockers)
-                                             + max(b[3] for b in blockers)) // 2
-                                if frame_mid < block_mid:
-                                    tries.reverse()
-                                left_end = min(b[0] for b in blockers) - INK_GAP
-                                right_start = max(b[2] for b in blockers) + INK_GAP
-                                if cand_frame[0] < left_end:
-                                    tries.append((cand_frame[0], cand_frame[1],
-                                                  left_end, cand_frame[3]))
-                                if right_start < cand_frame[2]:
-                                    tries.append((right_start, cand_frame[1],
-                                                  cand_frame[2], cand_frame[3]))
-                                for sbox in tries:
-                                    res = _rerender_non_colliding(
-                                        image, render_text, sbox, effective_style,
-                                        placed_mask, frame_bound=cand_frame)
-                                    if res is not None:
-                                        b_outline = style.get("bubble_mask")
-                                        if b_outline is None or _ink_inside_placement(
-                                            res[1], res[2], cand_frame or (0, 0, img_w, img_h), b_outline
-                                        ):
-                                            stacked = res
-                                            break
-                        if stacked is not None:
-                            scandidate, smask, sbox_ink, sstats = stacked
-                            if auto_contrast_scope:
-                                median_contrast = _median_render_contrast(image, scandidate, smask, sbox_ink)
-                                low_contrast_painted = median_contrast is not None and median_contrast < 45.0
-                            image.paste(scandidate)
-                            _invalidate_img_scratch()
-                            placed_boxes.append(sbox_ink)
-                            placed_mask |= smask
-                            sframe = sstats.get("frame") or cand_frame
-                            placed_frames.append((sframe, translation.strip()))
-                            verdict.update({"guard": "stacked"})
-                            verdict.update(_stats_verdict_fields(sstats, sframe, best_attempt))
-                            painted = True
-                            painted_stats = sstats
-                        else:
-                            logger.warning(
-                                "Chapter {} page {} object {} skipped due to unresolvable collision",
-                                req.chapter_id, req.page_index, oid)
-                            verdict.update({
-                                "guard": "skipped_collision",
-                                "review": True,
-                            })
-                            verdict.update(_stats_verdict_fields(item_stats, cand_frame, best_attempt))
-                            verdict["fallbacks"] = (
-                                list(verdict.get("fallbacks") or []) + ["skipped_collision"]
-                            )
-                if not painted and best is not None and (authorized is not None or best[4].get("layout_score") is not None):
-                    verdict.update(guard="skipped_collision", review=True)
-                    verdict.update(_stats_verdict_fields(best[4], best[4].get("frame"), best[5]))
-                force_painted = False
-                if not painted and anchored_layout and rendered and verdict.get("guard") != "dedup_frame":
-                    item = _rank_renders(rendered)[0]
-                    candidate, mask, box = item[2].patch_view()
-                    item_stats = item[3] if len(item) > 3 and isinstance(item[3], dict) else {}
-                    if box is not None and item_stats.get("visible_glyph") is not False:
-                        actual_collision = int((mask & placed_mask[box[1]:box[3], box[0]:box[2]]).sum())
-                        if actual_collision == 0:
-                            if auto_contrast_scope:
-                                median_contrast = _median_render_contrast(render_base, candidate, mask, box)
-                                low_contrast_painted = median_contrast is not None and median_contrast < 45.0
-                            _paste_ink(image, candidate, mask, box)
-                            _invalidate_img_scratch()
-                            placed_boxes.append(box)
-                            placed_mask[box[1]:box[3], box[0]:box[2]] |= mask
-                            sframe = item_stats.get("frame")
-                            if sframe is not None:
-                                placed_frames.append((sframe, translation.strip()))
-                            verdict.update(guard="skipped_collision", bbox_overlap=actual_collision, review=True)
-                            if authorized is not None and not _ink_inside_placement(mask, box, authorized, style["bubble_mask"]):
-                                verdict["mask_overflow"] = True
-                            verdict.update(_stats_verdict_fields(item_stats, sframe, item[1]))
-                            painted = True
-                            force_painted = True
-                            painted_stats = item_stats
-                        else:
-                            verdict.update(guard="skipped_collision", bbox_overlap=actual_collision, review=True)
-                if painted:
-                    if not force_painted:
-                        verdict.pop("review", None)
-                    if style.get("anchor_center") is not None and painted_stats is not None:
-                        if painted_stats.get("anchor_shift_capped"):
-                            verdict["anchor_shift_capped"] = True
-                            verdict["review"] = True
-                        if authorized is None and painted_stats.get("spills_letter_box"):
-                            verdict["art_overlap"] = True
-                            verdict["review"] = True
-                        fp = painted_stats.get("raster_footprint")
-                        ext = fp[0] if isinstance(fp, tuple) and len(fp) == 2 else (
-                            painted_stats.get("draw_box") or painted_stats.get("ink_box"))
-                        if (isinstance(ext, (tuple, list)) and len(ext) == 4
-                                and (ext[0] < 0 or ext[1] < 0 or ext[2] > img_w or ext[3] > img_h)):
-                            verdict["guard"] = "balloon_overset"
-                            verdict["page_overflow"] = True
-                    if verdict.get("mask_overflow"):
-                        verdict["review"] = True
-                    if low_contrast_painted:
-                        verdict.update(guard="low_render_contrast", review=True)
-                if stale_outline:
-                    verdict["stale_outline"] = True
-                if oid in chambers:
-                    verdict["owned_chamber"] = True
-                if not painted:
-                    seen_keys.discard(dup_key)
-                if not painted and pair:
-                    seen_keys.discard(dup_key)
-                    pending.appendleft(original)
-                    continue
-                if not painted and verdict.get("guard") not in ("dedup_frame",):
-                    verdict.setdefault("guard", "no_visible_ink")
-                    verdict["review"] = True
-                if verdicts is not None:
-                    verdicts.append(verdict)
-                if painted:
-                    rendered_count += 1
-                    if pair:
-                        consumed.update(joined_ids)
-                        rendered_count += len(joined_ids)
-                        if verdicts is not None:
-                            verdicts.extend({"id": other_id, "guard": "joined_in_bubble", "with": oid}
-                                            for other_id in joined_ids)
-                continue
-        except Exception as e:
-            logger.opt(exception=True).error(
-                "Chapter {} page {} object {} operation 'render_text_in_box' failed: {}",
-                req.chapter_id, req.page_index, oid, e,
-            )
-            raise HTTPException(
-                500,
-                f"Chèn chữ thất bại (vùng {oid})",
-                headers={"X-Failed-Object-Id": str(oid)},
-            ) from e
+                draw.rectangle(target_box, fill=bg_rgb)
 
-    # Try several priority orders without displacing already rendered
-    # objects, bounded by _RETRY_TIME_BUDGET_S (see helpers module).
-    if (not _priority and 2 <= len(text_objects) <= 40
-            and time.monotonic() - started < _RETRY_TIME_BUDGET_S):
-        new_verdicts = verdicts[verdict_start:]
-        failed = {v["id"] for v in new_verdicts if v.get("guard") == "skipped_collision"}
-        regions = {obj["id"]: box_bounds(_render_region_for_text_object(obj)) for obj in text_objects if obj.get("id")}
-        component = set(failed)
-        for _ in range(8):
-            neighbours = {oid for oid, region in regions.items() if region is not None
-                          and any(regions.get(member) is not None and _boxes_overlap(region, regions[member])
-                                  for member in component)}
-            if neighbours <= component:
-                break
-            component |= neighbours
-            if len(component) > 8:
-                break
-        if failed and 2 <= len(component) <= 8:
-            priorities = [frozenset(failed)]
-            for oid in sorted(failed, key=lambda key: (
-                    (regions[key][2] - regions[key][0]) * (regions[key][3] - regions[key][1])
-                    if regions.get(key) else 0, str(key))):
-                single = frozenset((oid,))
-                if single not in priorities:
-                    priorities.append(single)
-                if len(priorities) == 4:
-                    break
-            passed = {v["id"] for v in new_verdicts if not v.get("review")}
-            for priority in priorities:
-                if time.monotonic() - started > _RETRY_TIME_BUDGET_S:
-                    break
-                alternative = clean.copy()
-                alternate_verdicts = []
-                alternate_count = render_text_objects(
-                    alternative, req, text_objects, colors_dict, fonts_dict, font_sizes_dict,
-                    bolds_dict, stroke_w_dict, stroke_c_dict, bg_colors_dict, radii_dict,
-                    horizontal_aligns_dict, vertical_aligns_dict, core_y1, core_y2,
-                    alternate_verdicts, size_bands, source_image_loader, protected_regions,
-                    source_boxes, _priority=priority,
-                    allow_multi_box_merge=allow_multi_box_merge,
-                    patterned_bg_halo=patterned_bg_halo,
-                    compact_word_floor=compact_word_floor)
-                alternate_passed = {v["id"] for v in alternate_verdicts if not v.get("review")}
-                if alternate_count > rendered_count and passed <= alternate_passed:
-                    image.paste(alternative)
-                    verdicts[verdict_start:] = alternate_verdicts
-                    rendered_count = alternate_count
-                    passed = alternate_passed
-                    if not any(v.get("guard") == "skipped_collision" for v in alternate_verdicts):
-                        break
+        raw_cap = obj.get("source_cap_px")
+        try:
+            cap_px = float(raw_cap) if raw_cap is not None and math.isfinite(float(raw_cap)) and float(raw_cap) > 0 else None
+        except (TypeError, ValueError):
+            cap_px = None
+
+        font_path_str = str(font_path)
+        size, lines, lh, overflowed = _fit_text_in_box(
+            draw,
+            clean_text,
+            box_w,
+            box_h,
+            font_path_str,
+            requested_size=req_size,
+            source_cap_px=cap_px,
+            img_w=img_w,
+            stroke_w=stroke_w,
+            is_bold=is_bold,
+        )
+        explicit_req = (
+            (isinstance(req_size, (int, float)) and math.isfinite(req_size) and req_size > 0)
+            or (isinstance(req_size, str) and req_size.strip().isdigit() and int(req_size.strip()) > 0)
+        )
+        font = get_font_object(font_path_str, size)
+
+        # Prevent ZeroFont thick stroke from clogging small glyphs
+        from app.render.zero_font import ZeroFontFace
+        if isinstance(font, ZeroFontFace) and stroke_w > 0:
+            stroke_w = 0 if size < 28 else min(stroke_w, max(1, size // 18))
+
+        try:
+            rotation = float(obj.get("rotation") or 0.0)
+        except (TypeError, ValueError):
+            rotation = 0.0
+        if not math.isfinite(rotation):
+            rotation = 0.0
+
+        total_h = lh * len(lines)
+        offsets = ((0, 0), (1, 0)) if is_bold else ((0, 0),)
+
+        if abs(rotation) >= 0.5:
+            # Render onto a padded RGBA patch, rotate around box center, and composite.
+            pad = max(16, int(max(box_w, box_h) * 0.35))
+            pw, ph = box_w + 2 * pad, box_h + 2 * pad
+            patch = Image.new("RGBA", (pw, ph), (0, 0, 0, 0))
+            pdraw = ImageDraw.Draw(patch)
+            if v_align == "top":
+                py0 = pad
+            elif v_align == "bottom":
+                py0 = pad + box_h - total_h
+            else:
+                py0 = pad + (box_h - total_h) // 2
+            rgba_fill = (*fill, 255)
+            rgba_stroke = (*stroke_c, 255) if stroke_w > 0 else None
+            for idx, line in enumerate(lines):
+                _bx0, _by0, _bx1, _by1, line_w, _line_h = measure_line_ink(
+                    pdraw, line, font, stroke_w=stroke_w, bold=is_bold,
+                )
+                if h_align == "left":
+                    px0 = pad
+                elif h_align == "right":
+                    px0 = pad + box_w - line_w
+                else:
+                    px0 = pad + (box_w - line_w) // 2
+                cur_y = py0 + idx * lh
+                for dx, dy in offsets:
+                    pdraw.text(
+                        (px0 + dx, cur_y + dy),
+                        line,
+                        font=font,
+                        fill=rgba_fill,
+                        stroke_width=stroke_w,
+                        stroke_fill=rgba_stroke,
+                    )
+            rotated = patch.rotate(-rotation, resample=Image.Resampling.BICUBIC, expand=True)
+            cx, cy = (x1 + x2) // 2, (y1 + y2) // 2
+            dest_x = cx - rotated.width // 2
+            dest_y = cy - rotated.height // 2
+            image.paste(rotated, (dest_x, dest_y), rotated)
+        else:
+            if v_align == "top":
+                start_y = y1
+            elif v_align == "bottom":
+                start_y = y2 - total_h
+            else:
+                start_y = y1 + (box_h - total_h) // 2
+            for idx, line in enumerate(lines):
+                _bx0, _by0, _bx1, _by1, line_w, _line_h = measure_line_ink(
+                    draw, line, font, stroke_w=stroke_w, bold=is_bold,
+                )
+                if h_align == "left":
+                    start_x = x1
+                elif h_align == "right":
+                    start_x = x2 - line_w
+                else:
+                    start_x = x1 + (box_w - line_w) // 2
+                cur_y = start_y + idx * lh
+                for dx, dy in offsets:
+                    draw.text(
+                        (start_x + dx, cur_y + dy),
+                        line,
+                        font=font,
+                        fill=fill,
+                        stroke_width=stroke_w,
+                        stroke_fill=stroke_c if stroke_w > 0 else None,
+                    )
+
+        rendered_count += 1
+        if overflowed:
+            verdict_guard = "balloon_overset"
+            verdict_review = True
+        elif size < 12 and not explicit_req:
+            verdict_guard = "below_readable_floor"
+            verdict_review = True
+        else:
+            verdict_guard = "clear"
+            verdict_review = False
+        verdict_entry: dict = {
+            "id": oid,
+            "guard": verdict_guard,
+            "size": size,
+            "lines": len(lines),
+            "frame": target_box,
+        }
+        if verdict_review:
+            verdict_entry["review"] = True
+        local_verdicts.append(verdict_entry)
+
     return rendered_count

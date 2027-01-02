@@ -45,24 +45,6 @@ def _runner_without_translate_lane() -> AIModeRunner:
     return runner
 
 
-def test_runner_unconfigured_text_lane_is_implicit() -> None:
-    runner = _runner_without_translate_lane()
-    assert runner.lane_router.snapshot()["text_explicit"] is False
-
-
-def test_runner_vision_swap_mirrors_unconfigured_text_lane() -> None:
-    runner = _runner_without_translate_lane()
-    runner.apply_route("vision", _provider(), "vision-b", "key-b")
-    assert runner.lane_router.route_for("vision").model == "vision-b"
-    assert runner.lane_router.route_for("text").model == "vision-b"
-
-    # An explicit text-lane swap makes the lane explicit; further vision
-    # swaps must leave it untouched.
-    runner.apply_route("text", _provider(), "text-c", "key-c")
-    runner.apply_route("vision", _provider(), "vision-d", "key-d")
-    assert runner.lane_router.route_for("text").model == "text-c"
-
-
 def test_runner_explicit_text_lane_is_independent() -> None:
     settings = AIModeSettings(
         url="https://example.com/c/1", provider="openai", model="vision-a",
@@ -103,28 +85,6 @@ class _OkResp:
 
     def close(self):
         pass
-
-
-def test_vision_json_request_records_route_role_and_generation(monkeypatch) -> None:
-    from app.ai_mode import vision_json
-
-    router = LaneRouter(_route("vision-a"))
-    router.set_route(VISION, _route("vision-b"))  # generation 1
-    seen: dict = {}
-
-    def fake_proxy_post(*, url, headers, payload, provider, **kwargs):
-        seen["role"] = active_route_role.get()
-        seen["gen"] = active_route_generation.get()
-        return _OkResp({"ok": True}), payload, {}
-
-    monkeypatch.setattr(api_proxy, "proxy_post", fake_proxy_post)
-    img = np.full((40, 40, 3), 255, dtype=np.uint8)
-    result = vision_json.request_vision_json(
-        _provider(), "vision-a", "test-key", "scan", [("p1", img)],
-        lane_router=router,
-    )
-    assert result.data == {"ok": True}
-    assert seen == {"role": "vision", "gen": 1}
 
 
 def _postprocess_fixture(tmp_path, monkeypatch):

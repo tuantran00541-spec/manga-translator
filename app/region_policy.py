@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import re
+
 import numpy as np
 
 
@@ -85,6 +87,62 @@ def geometry_in_preserve_regions(page: dict, geometry: dict | None) -> bool:
 
 DIALOGUE_VISION_KINDS = frozenset({"speech", "dialogue", "narration", "thought", "shout", "system", "ui", "fragment"})
 
+# Strict non-story credit/watermark reads (Academy ch1 trace 2026-12-30).
+# The loose waterfall watermark regex matches ordinary story words ("zero",
+# "night", "void", "thunder"), so gates must not use it to exempt dialogue.
+# This classifier only fires when the WHOLE read is a scanlator domain /
+# brand, a Discord invite, a staff-credit line ("TL | NAME"), or a
+# "read at ... fastest releases" promo -- text that is never story dialogue
+# even when detector geometry puts it inside a bubble outline.
+_SCANLATOR_BRANDS = (
+    "asura|reaper|flame|luminous|void|omega|astral|leviatan|zero|kunmanga|"
+    "toonily|manhuaplus|newtoki|thunder|vortex|rizz|demonic|night|hive"
+)
+_STRICT_WATERMARK_RES = (
+    # brand + scans/comics/toons, optional TLD/path: ASURASCANS.COM, Asura Scans
+    re.compile(
+        rf"^(?:{_SCANLATOR_BRANDS})[\s_-]*(?:scans?|comics?|toons?)"
+        r"(?:\.[a-z]{2,6})?(?:/\S*)?$", re.I),
+    # any <name>scans/comics/toons domain: reaperscans.com, fooscans.net
+    re.compile(r"^[a-z0-9-]+(?:scans?|comics?|toons?)\.[a-z]{2,6}(?:/\S*)?$", re.I),
+    re.compile(r"^(?:https?://)?(?:www\.)?mangadex\.org(?:/\S*)?$", re.I),
+    re.compile(r"^(?:https?://)?discord\.gg/\S+$", re.I),
+    # invite sentence carrying a discord/short-domain link
+    re.compile(r"^join\b.*\bdiscord\b.*(?:discord\.gg/|/discord\b)", re.I),
+)
+_CREDIT_ROLE_RE = re.compile(
+    r"^(?:TL|PR|RD|TS|QC|CL|ED|RAW|CLEAN(?:ER)?|REDRAW(?:ER)?|TYPESET(?:TER)?|"
+    r"TRANSLAT(?:OR|ION)|PROOFREAD(?:ER)?|EDITOR|STAFF)\s*[|:]\s*\S.*$",
+    re.I,
+)
+_READ_AT_PROMO_RE = re.compile(
+    r"^(?:read\s+at(?:\s+\S+){0,4}\s+)?for\s+the\s+fastest\s+releases?\b.*$"
+    r"|^read\s+at(?:\s+\S+){0,4}\s+for\s+the\s+fastest\s+releases?\b.*$", re.I)
+
+
+def is_non_story_credit_text(text: str) -> bool:
+    """True only for whole-read scanlator watermark / staff-credit text."""
+    cleaned = " ".join(str(text or "").split()).strip(" .")
+    if not cleaned or len(cleaned) > 96:
+        return False
+    if cleaned.lower() == "read at":
+        return True
+    if _CREDIT_ROLE_RE.match(cleaned) or _READ_AT_PROMO_RE.match(cleaned):
+        return True
+    compact = re.sub(r"\s+", "", cleaned)
+    return any(pattern.match(cleaned) or pattern.match(compact)
+               for pattern in _STRICT_WATERMARK_RES)
+
+
+def object_non_story_credit_text(obj: dict) -> bool:
+    """Strict watermark/credit evidence on a manifest object read."""
+    if not isinstance(obj, dict):
+        return False
+    return any(
+        is_non_story_credit_text(str(obj.get(key) or ""))
+        for key in ("source_read", "ocr_text", "translation_input_text")
+    )
+
 
 def is_active_speech_object(obj: dict) -> bool:
     """A text object that must be translated/rendered, not preserved as art.
@@ -102,12 +160,24 @@ def is_active_speech_object(obj: dict) -> bool:
         return False
     if str(obj.get("editorial_disposition") or "").strip().lower() == "preserve":
         return False
+    # A strict watermark/credit read is non-story even when detector
+    # geometry assigned it a bubble outline (ASURASCANS.COM at slice
+    # bottoms, Academy ch1) or a promo line got translated: bubble
+    # evidence/translation must not resurrect it as dialogue. A bubble
+    # with no such read still blocks (worst-12).
+    if object_non_story_credit_text(obj):
+        return False
     if str(obj.get("translation") or "").strip():
         return True
     if obj.get("verified_balloon") or str(
             obj.get("container") or "").strip().lower() in ("bubble", "spiky"):
         return True
-    return str(obj.get("vision_kind") or "").strip().lower() in DIALOGUE_VISION_KINDS
+    kind = str(obj.get("vision_kind") or "").strip().lower()
+    if kind == "fragment":
+        # A fragment is active speech only with skipped-ink/bubble
+        # evidence; plain fragment lettering is credit/art text.
+        return bool(obj.get("i_t3_skipped_ink") or obj.get("i_t3_skipped_bubble"))
+    return kind in DIALOGUE_VISION_KINDS
 
 
 def preserve_region_speech_conflicts(page: dict, region: dict) -> list[str]:
@@ -192,18 +262,7 @@ def seam_preserve_plan(manifest: dict, page_index: int, regions: list[dict]) -> 
 def subtract_regions_from_mask(mask: np.ndarray | None, regions) -> np.ndarray | None:
     if mask is None:
         return None
+    from app.preserve_ink import clear_preserve_from_mask
+
     result = np.ascontiguousarray(mask.copy())
-    h, w = result.shape[:2]
-    for region in regions or []:
-        if not isinstance(region, dict):
-            continue
-        try:
-            x1 = max(0, min(w, int(region["x1"])))
-            y1 = max(0, min(h, int(region["y1"])))
-            x2 = max(0, min(w, int(region["x2"])))
-            y2 = max(0, min(h, int(region["y2"])))
-        except (KeyError, TypeError, ValueError):
-            continue
-        if x2 > x1 and y2 > y1:
-            result[y1:y2, x1:x2] = 0
-    return result
+    return clear_preserve_from_mask(result, 0, 0, regions)

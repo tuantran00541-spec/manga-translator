@@ -231,11 +231,14 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--open", action="store_true", help="open the app in the browser once it is up")
     parser.add_argument("--window", action="store_true", help="show the app in its own window instead of the browser")
     parser.add_argument("--link", action="store_true", help="print only the app link, without opening a browser")
+    parser.add_argument("-chat", "--chat", action="store_true", help="skip preloading ONNX models at startup (load lazily on chapter run)")
     parser.add_argument("--version", action="version", version=f"Manga Translator {VERSION} ({BASE_DIR})")
     args = parser.parse_args(argv)
     if args.command == "update":
         _update()
         return
+    if args.chat:
+        os.environ["MANGA_INPAINT_PRELOAD"] = "0"
 
     port = _pick_port() if args.open or args.window or args.link else PORT
     if port is None:

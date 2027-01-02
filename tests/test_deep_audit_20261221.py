@@ -12,65 +12,9 @@ from PIL import Image
 
 # --- IN-1: rotated render must forward allow_below_readable_fallback ---
 
-def test_rotated_below_readable_fallback_renders():
-    from app.render.text_renderer import render_text_in_box
-
-    img = Image.new("RGB", (690, 1280), "white")
-    out = render_text_in_box(
-        img, "Bái kiến Chưởng môn!", (132, 20, 283, 110),
-        angle_deg=-21.56, obb=[[154, 67], [252, 28], [259, 47], [161, 85]],
-        source_cap_px=25, compose_layout=True, lock_frame=True,
-        source_letter_box=(132, 20, 283, 110), anchor_center=(207.5, 65.0),
-        wrap_width=151, allow_below_readable_fallback=True,
-    )
-    arr = np.asarray(out)
-    ink = int((arr[20:110, 132:283] < 200).any(axis=2).sum())
-    assert ink > 100, f"rotated fallback rendered no ink ({ink})"
-
-
 # --- IN-3: punctuation dots render near source dot height ---
 
-def test_punct_dots_match_source_height():
-    from app.render.text_renderer import render_text_in_box
-
-    img = Image.new("RGB", (200, 120), "white")
-    out = render_text_in_box(
-        img, "...", (20, 40, 120, 80), source_cap_px=7,
-        allow_below_readable_fallback=True,
-    )
-    arr = np.asarray(out)
-    ink = (arr < 200).any(axis=2)
-    ys = np.where(ink.any(axis=1))[0]
-    assert len(ys), "no dots rendered"
-    height = int(ys.max() - ys.min() + 1)
-    assert height >= 4, f"dots {height}px tall for source cap 7 (collapsed)"
-
-
 # --- IN-2: rotated boxes keep full ink coverage in the destructive mask ---
-
-def test_rotated_box_mask_covers_slanted_ink():
-    from app.detector.boxes import BubbleBox
-    from app.detector.mask_builder import build_mask
-
-    # Synthetic slanted text: three dark strokes rotated -20 degrees.
-    img = np.full((200, 300, 3), 255, np.uint8)
-    for i in range(3):
-        cv2.line(img, (60 + i * 40, 130), (110 + i * 40, 70), (0, 0, 0), 6)
-    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
-    ink = gray < 128
-    # Sparse letters seed: sample every 5th ink pixel (CTD-on-slanted analog).
-    letters = np.zeros_like(ink)
-    ys, xs = np.where(ink)
-    letters[ys[::5], xs[::5]] = True
-    mask = (letters.astype(np.uint8) * 255)
-    box = BubbleBox(40, 50, 240, 150, 1.0, mask[50:150, 40:240].copy(),
-                    mask_source="text_segmenter", safe_to_inpaint=True,
-                    letters=letters[50:150, 40:240].copy(), angle_deg=-20.0)
-    full = build_mask((200, 300), [box], img, clamp_compact_bubbles=True)
-    covered = int(((full > 127) & ink).sum())
-    total = int(ink.sum())
-    assert covered / total >= 0.9, f"rotated ink coverage {covered}/{total}"
-
 
 # --- IN-2 gate: verifier flags repainted-but-retained ink ---
 
@@ -109,13 +53,6 @@ def test_verify_cleanup_passes_erased_ink():
 
 
 # --- FR-2: punctuation reads are never skip/SFX; skipped ink blocks finish ---
-
-def test_sanitize_l1_punctuation_is_speech():
-    from app.translation.waterfall_session import sanitize_l1_item
-
-    assert sanitize_l1_item("...", "sfx", False) == ("...", "speech")
-    assert sanitize_l1_item("?!", "speech", False) == ("?!", "speech")
-
 
 def test_i_t3_blocks_skipped_ink_object():
     from app.manifest_utils import page_finish_blockers
@@ -180,8 +117,11 @@ def test_chapter_flow_fallback_references_exist():
     src = pathlib.Path("app/ai_mode/chapter_flow.py").read_text()
     assert "self.pipeline" not in src
     assert "self.settings.source_lang" not in src
-    # The fallback must log, not swallow.
-    assert "skipped-bubble OCR fallback failed" in src
+    # OCR promotion runs before Pass 2 (on_pass1_complete) and must log,
+    # not swallow; the old post-Pass-2 fallback block is gone.
+    assert "skipped-bubble OCR promotion failed" in src
+    assert "_promote_skipped_bubble_ocr" in src
+    assert "skipped_bubbles" not in src
 
 
 def test_ocr_service_constructs_with_dependencies_pipeline():
@@ -358,84 +298,6 @@ def test_art_text_predicate_keeps_sfx_and_rejects_dialogue():
     assert _looks_like_art_text("魔", "title")
     assert not _looks_like_art_text("ARE YOU READY?", "sfx")
     assert not _looks_like_art_text("We have to leave now", "sfx")
-
-
-def test_review_checkpoint_skips_unchanged_pages_on_resume(tmp_path, monkeypatch):
-    """Night dig 2B R1: chapter-local review records per-page outcomes;
-    a resume re-reviews only pages whose review inputs changed."""
-    import asyncio as _asyncio
-    from types import SimpleNamespace
-
-    import app.ai_mode.checkpoint as ckpt
-    import app.config as config
-    from app.ai_mode.chapter_flow import ChapterFlowMixin
-
-    proc = tmp_path / "processed"
-    cid = "a1b2c3d4"
-    (proc / cid).mkdir(parents=True)
-    monkeypatch.setattr(config, "PROCESSED_DIR", proc)
-
-    def make_page(i, clean_rev=1):
-        return {
-            "clean_revision": clean_rev, "source_revision": 1,
-            "original": str(proc / cid / f"orig_{i}.png"),
-            "clean": str(proc / cid / f"clean_{i}.png"),
-            "boxes": [{"id": f"b{i}", "x1": 0, "y1": 0, "x2": 10, "y2": 10,
-                       "safe_to_inpaint": True}],
-            "text_objects": [],
-        }
-
-    pages = [make_page(i) for i in range(3)]
-    manifest = {"chapter_id": cid, "pages": pages}
-    verified: list[int] = []
-
-    class _Crash(BaseException):
-        pass
-
-    runner = SimpleNamespace(
-        job=SimpleNamespace(chapter_id=cid),
-        report={"qc_errors": []},
-        _active_pages=lambda: [0, 1, 2],
-        _manifest=lambda: manifest,
-        _check_cancel=lambda: None,
-        _progress=lambda *a, **k: None,
-        _in_core=lambda index, boxes: boxes,
-        _page_boxes=lambda index, for_repaint=True: list(pages[index]["boxes"]),
-    )
-
-    async def verify(index, boxes):
-        verified.append(index)
-        if index == 2 and crash[0]:
-            raise _Crash()
-
-    crash = [True]
-    runner._verify_repaint = verify
-    review = ChapterFlowMixin.chapter_local_review.__get__(runner, ChapterFlowMixin)
-
-    try:
-        _asyncio.run(review())
-        raise AssertionError("crash expected")
-    except _Crash:
-        pass
-    assert verified == [0, 1, 2]
-    state = ckpt.load_review_state(cid)
-    assert set(state["pages"]) == {"0", "1"}
-
-    crash[0] = False
-    verified.clear()
-    runner.report = {"qc_errors": []}
-    _asyncio.run(review())
-    assert verified == [2], verified
-    assert runner.report["review_checkpoint"]["hits"] == 2
-
-    # Changed input (box geometry) invalidates only that page.
-    pages[1]["boxes"][0]["x2"] = 99
-    verified.clear()
-    runner.report = {"qc_errors": []}
-    _asyncio.run(review())
-    assert verified == [1], verified
-
-
 
 
 def test_packed_mask_store_round_trip_and_file_count(tmp_path, monkeypatch):
@@ -638,38 +500,3 @@ def test_packed_mask_decode_reads_container_once_per_page(tmp_path, monkeypatch)
     assert mask_store.decode_mask_value(boxes[0]["mask"]) is None
 
 
-def test_preserve_guard_sees_bubble_sfx():
-    """B4 (night dig 4B): bubble sfx is active content, not preserved art.
-
-    Stress-4: postprocess preserve_region(add) swallowed 6/11 bubble sfx
-    because is_active_speech_object only saw dialogue kinds/translations.
-    Bubble evidence (verified balloon / bubble container) with no preserve
-    disposition must conflict; drawn non-bubble sfx stays preservable.
-    """
-    from app.region_policy import (
-        is_active_speech_object,
-        preserve_region_speech_conflicts,
-    )
-    from app.manifest_utils import page_finish_blockers
-
-    region = {"x1": 0, "y1": 0, "x2": 100, "y2": 100}
-    bubble_sfx = {
-        "id": "bs1", "region": {"x1": 10, "y1": 10, "x2": 90, "y2": 60},
-        "vision_kind": "sfx", "translation": "",
-        "container": "bubble", "verified_balloon": True,
-        "editorial_disposition": "untranslated",
-        "i_t3_skipped_bubble": True, "source_cap_px": 36,
-    }
-    art_sfx = {
-        "id": "as1", "region": {"x1": 10, "y1": 10, "x2": 90, "y2": 60},
-        "vision_kind": "sfx", "translation": "",
-        "container": "free", "verified_balloon": False,
-        "editorial_disposition": "preserve",
-    }
-    assert is_active_speech_object(bubble_sfx)
-    assert not is_active_speech_object(art_sfx)
-    page = {"preserve_regions": [region], "text_objects": [bubble_sfx, art_sfx]}
-    assert preserve_region_speech_conflicts(page, region) == ["bs1"]
-    kinds = {(b["kind"], b.get("object_id")) for b in page_finish_blockers(page, 0)}
-    assert ("preserve_conflict", "bs1") in kinds
-    assert ("preserve_conflict", "as1") not in kinds

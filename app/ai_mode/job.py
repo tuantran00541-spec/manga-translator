@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 import asyncio
-import inspect
+import json
+import os
 import copy
 import threading
 import time
@@ -23,11 +24,9 @@ from app.ai_mode.job_rendering import AIModeRenderingMixin
 from app.ai_mode.job_seams import AIModeSeamsMixin
 from app.ai_mode.job_utils import MAX_REPORT_ITEMS, detail as _detail
 from app.config import OUTPUT_DIR, PROCESSED_DIR, RAW_DIR
-from app.image_io import read_image
 from app.logging_config import logger
-from app.manifest_utils import get_manifest_lock, get_page_lock, load_manifest_raw, save_manifest_raw
+from app.manifest_utils import get_manifest_lock, load_manifest_raw
 from app.parameters import PIPELINE_DEFAULT_WORKERS
-from app.security import validate_managed_path
 from app.translation.lane_routing import VISION, LaneRoute, LaneRouter
 from app.translation.prompt_cache import merge_prompt_cache_with_ledger
 from app.translation.request_ledger import RequestLedger, active_ledger
@@ -65,13 +64,13 @@ class AIModeSettings:
     budget_usd: float = 0.30
     workers: int = PIPELINE_DEFAULT_WORKERS
     story_notes: str = ""
-    polish: bool = False
-    images_per_request: int = 2
     translate_provider: str | None = None
     translate_model: str | None = None
     chapter_id: str | None = None
-    execution_mode: str = "reader_first"
     comic_format: str = "manhwa"
+    # Explicit series-memory key (project mode). Empty keeps the default
+    # AI-mode behaviour: memory keyed by chapter URL.
+    series_key: str = ""
 
 
 @dataclass
@@ -131,21 +130,19 @@ class AIModeRunner(ChapterFlowMixin, AIModeSeamsMixin, AIModeRenderingMixin):
             # passing vision_route as text would mark it "explicit" and freeze
             # it at the start route after a mid-job vision swap).
             self.lane_router = LaneRouter(vision_route)
-        self._cost_lock = threading.Lock()
         self._rescue_lock = threading.Lock()
         self._attempt_lock = threading.Lock()
         self._render_checkpoint_lock_obj = threading.Lock()
         self._render_checkpoint_state: dict | None = None
         self._hybrid_rescue_calls = 0
         self._render_attempts: dict[int, int] = {}
-        self._reserved_usd = 0.0
         self.settings = job.settings
         self.report = job.report
         # Error lists carried from a resumed checkpoint survive init;
         # stages append to them instead of restarting from empty.
         _carried_errors = {
             key: list(self.report.get(key) or [])
-            for key in ("qc_errors", "chapter_local_qc_pending", "translate_errors", "render_errors", "clean_errors")
+            for key in ("qc_errors", "chapter_local_qc_pending", "translate_errors", "waterfall_blockers", "render_errors", "clean_errors")
         }
         self.report.update({
             "page_numbering": "1-based",
@@ -167,7 +164,7 @@ class AIModeRunner(ChapterFlowMixin, AIModeSeamsMixin, AIModeRenderingMixin):
             "waterfall": {}, "waterfall_l0": {}, "waterfall_blockers": [],
             "postprocess_tools": {}, "prompt_cache": {}, "request_ledger": {},
             "review_sheets": [], "review_strategy": "", "series_memory_deferred": "",
-            "chapter_budget_exceeded": False, "chapter_local_qc_pending": [],
+            "chapter_budget_exceeded": False, "budget_warning": False, "qc_error_count": 0, "render_error_count": 0, "chapter_local_qc_pending": [],
             "chapter_recovery_pending": [], "chapter_requests_remaining": 0,
             "chapter_requests_used": 0, "chapter_unchecked_slices": [],
             "manifest": "",
@@ -422,22 +419,30 @@ class AIModeRunner(ChapterFlowMixin, AIModeSeamsMixin, AIModeRenderingMixin):
         self._check_cancel()
 
     async def _start_parallel_clean(self, pending_indices: list[int]) -> str | None:
-        """Start background clean immediately after Pass 1 so it overlaps Pass 2."""
+        """Start background clean immediately after Pass 1 so it overlaps Pass 2.
+
+        MANGA_PARALLEL_CLEAN=0 disables the overlap (clean then runs in its
+        normal stage after translate): on low-RAM hosts the overlap holds
+        detector+CTD+LaMa sessions plus Pass-2 state at once and thrashes
+        (live 2026-12-27: RSS 5.48GB, IO pressure 98%, API dead 20+ min on
+        a 6GB cell). Default stays on; production behavior unchanged.
+        """
+        if os.getenv("MANGA_PARALLEL_CLEAN", "1").strip().lower() in ("0", "false", "no", "off"):
+            return None
         if not pending_indices or self.job.cancel_requested:
             return None
         from app.page_processing_jobs import ChapterProcessingBusy, ChapterProcessingJobManager
         from app.routers.chapters import chapter_processing_jobs
 
         try:
+            extra_kw: dict = {}
+            if isinstance(chapter_processing_jobs, ChapterProcessingJobManager):
+                extra_kw["cancel_check"] = lambda: self.job.cancel_requested
             snapshot = chapter_processing_jobs.start(
                 self.job.chapter_id,
                 page_indices=pending_indices,
                 workers=self.settings.workers,
-                **(
-                    {"cancel_check": lambda: self.job.cancel_requested}
-                    if isinstance(chapter_processing_jobs, ChapterProcessingJobManager)
-                    else {}
-                ),
+                **extra_kw,
             )
             self._parallel_clean_job_id = snapshot["job_id"]
             self._parallel_clean_pending = list(pending_indices)
@@ -560,15 +565,14 @@ class AIModeRunner(ChapterFlowMixin, AIModeSeamsMixin, AIModeRenderingMixin):
         snapshot = None
         for _attempt in range(4):
             try:
+                extra_kw: dict = {}
+                if isinstance(chapter_processing_jobs, ChapterProcessingJobManager):
+                    extra_kw["cancel_check"] = lambda: self.job.cancel_requested
                 snapshot = chapter_processing_jobs.start(
                     self.job.chapter_id,
                     page_indices=pending_indices,
                     workers=self.settings.workers,
-                    **(
-                        {"cancel_check": lambda: self.job.cancel_requested}
-                        if isinstance(chapter_processing_jobs, ChapterProcessingJobManager)
-                        else {}
-                    ),
+                    **extra_kw,
                 )
                 break
             except ChapterProcessingBusy as busy:
@@ -606,108 +610,6 @@ class AIModeRunner(ChapterFlowMixin, AIModeSeamsMixin, AIModeRenderingMixin):
             already_clean=already_clean,
         )
 
-    def _images(self, page_index: int, second_key: str, second_root) -> tuple:
-        page = self._manifest()["pages"][page_index]
-        chapter_id = self.job.chapter_id
-        original = read_image(validate_managed_path(page["original"], RAW_DIR / chapter_id))
-        other = read_image(validate_managed_path(page[second_key], second_root / chapter_id))
-        return original, other
-
-    def _in_core(self, page_index: int, boxes) -> tuple:
-        core = self._manifest()["pages"][page_index].get("stitch_core")
-        if not isinstance(core, dict):
-            return tuple(boxes)
-        try:
-            top, bottom = int(core["core_y1"]), int(core["core_y2"])
-        except (KeyError, TypeError, ValueError):
-            return tuple(boxes)
-        return tuple(box for box in boxes if top <= (box[1] + box[3]) / 2 < bottom)
-
-    def _page_boxes(self, page_index: int, *, for_repaint: bool = False) -> list[tuple[int, int, int, int]]:
-        from app.region_policy import geometry_in_preserve_regions
-
-        page = self._manifest()["pages"][page_index]
-        boxes = page.get("boxes") or []
-        return [
-            (int(b["x1"]), int(b["y1"]), int(b["x2"]), int(b["y2"]))
-            for b in boxes
-            if isinstance(b, dict)
-            and not b.get("removed")
-            and not (
-                for_repaint
-                and (
-                    not b.get("safe_to_inpaint")
-                    or b.get("deferred_reason")
-                    or b.get("overlap_context_only")
-                    or geometry_in_preserve_regions(page, b)
-                )
-            )
-            and all(k in b for k in ("x1", "y1", "x2", "y2"))
-        ]
-
-    def _still_reading(self, page_index: int, rects: list) -> list:
-        from app.detector.ctd_mask import still_reads
-
-        clean = self._images(page_index, "clean", PROCESSED_DIR)[1]
-        return [rect for rect in rects if still_reads(clean, tuple(int(v) for v in rect))]
-
-    async def _verify_repaint(self, page_index: int, rects: list) -> None:
-        from app.inpaint.cleanup_verification import verify_cleanup
-
-        chapter_id = self.job.chapter_id
-        coord_keys = ("x1", "y1", "x2", "y2")
-
-        def inspect(targets):
-            with get_page_lock(chapter_id, page_index):
-                page = self._manifest()["pages"][page_index]
-                revision = int(page.get("clean_revision") or 0)
-                return self._still_reading(page_index, targets), revision
-
-        left, revision = await asyncio.to_thread(inspect, rects)
-        if left:
-            self.report["repaint_retried"] += len(left)
-            await asyncio.to_thread(pipeline_fix, chapter_id, page_index, left)
-            left, revision = await asyncio.to_thread(inspect, rects)
-
-        def persist():
-            with get_page_lock(chapter_id, page_index), get_manifest_lock(chapter_id):
-                manifest = load_manifest_raw(chapter_id)
-                page = manifest["pages"][page_index]
-                if int(page.get("clean_revision") or 0) != revision:
-                    raise RuntimeError("Clean image changed during residue verification")
-                original = read_image(validate_managed_path(page["original"], RAW_DIR / chapter_id))
-                clean = read_image(validate_managed_path(page["clean"], PROCESSED_DIR / chapter_id))
-                checked = {tuple(map(int, rect)) for rect in rects}
-                evidence = dict(page, residue_regions=[])
-                compared = verify_cleanup(evidence, original, clean, page.get("preserve_regions") or [])
-                remaining = {}
-                for rect in left:
-                    remaining[tuple(map(int, rect))] = {
-                        **dict(zip(coord_keys, map(int, rect))),
-                        "reason": "post_repaint_residue",
-                    }
-                for region in page.get("residue_regions") or []:
-                    coords = tuple(region.get(k) for k in coord_keys)
-                    if (
-                        coords not in checked
-                        or not evidence["residue_checked"]
-                        or (region.get("reason") == "retained_source_ink" and coords not in compared)
-                    ):
-                        remaining[coords] = region
-                for region in evidence["residue_regions"]:
-                    remaining[tuple(region[k] for k in coord_keys)] = region
-                page.update(
-                    residue_regions=list(remaining.values()),
-                    residue_checked=evidence["residue_checked"],
-                    cleanup_verified=evidence["cleanup_verified"] and not remaining,
-                    needs_review=bool(evidence["needs_review"] or remaining),
-                )
-                save_manifest_raw(chapter_id, manifest)
-                return [coords for coords in remaining if coords in checked]
-
-        for rect in await asyncio.to_thread(persist):
-            self._append_page_capped(self.report["residue_left"], {"page": page_index + 1, "rect": list(rect)})
-
     async def review(self) -> None:
         await self.chapter_local_review()
 
@@ -715,13 +617,68 @@ class AIModeRunner(ChapterFlowMixin, AIModeSeamsMixin, AIModeRenderingMixin):
         await self.chapter_waterfall_translate()
 
 
+def report_has_blockers(report: dict) -> bool:
+    """Blocker verdict for a finished job (S3 + bug10a).
+
+    qc/render errors are blockers like translate/clean errors. Budget is
+    NOT: chapter_flow runs with enforce_budget=False (budget = warning),
+    so translate_out_of_budget / chapter_budget_exceeded alone must not
+    flip a clean chapter to completed_with_blockers -- real damage from
+    running out of budget already surfaces as editorial/translate errors.
+    Policy-pending items (title_policy_pending) and local-QC queues
+    (chapter_local_qc_pending) are tracked separately in blocker_ledger
+    and never inflate hard blocker status.
+    """
+    from app.blocker_ledger import _POLICY_KINDS
+
+    waterfall = report.get("waterfall") if isinstance(report.get("waterfall"), dict) else {}
+    hard_finish = [
+        b for b in (report.get("finish_blockers") or [])
+        if not (isinstance(b, dict) and str(b.get("kind") or "") in _POLICY_KINDS)
+    ]
+    return bool(
+        report.get("editorial_blockers")
+        or hard_finish
+        or report.get("render_fit_blockers")
+        or report.get("render_layout_blockers")
+        or report.get("translate_errors")
+        or report.get("clean_errors")
+        or report.get("qc_errors")
+        or report.get("render_errors")
+        or report.get("waterfall_blockers")
+        or waterfall.get("blockers")
+        or report.get("chapter_billing_blocker")
+        or report.get("chapter_unchecked_slices")
+        or report.get("chapter_recovery_pending")
+    )
+
+
+def budget_warning_from_ledger(ledger_snapshot: dict, budget_usd: float) -> bool:
+    """Warning-only budget signal, decoupled from enforcement (bug10a)."""
+    try:
+        committed = float(ledger_snapshot.get("budget_committed_usd") or 0.0)
+        budget = float(budget_usd or 0.0)
+    except (TypeError, ValueError):
+        return False
+    return bool(budget > 0 and committed > budget + 1e-12)
+
+
 class AIModeJobManager:
     def __init__(self, runner_factory=AIModeRunner):
         self._jobs: dict[str, AIModeJob] = {}
         self._runner_factory = runner_factory
 
+    @staticmethod
+    def _is_active(job: AIModeJob) -> bool:
+        # L4 zombie: cancel() flips status to "cancelled" immediately but
+        # the task may still be inside a stage holding the chapter/GPU.
+        # Until the task actually ends the job still occupies the slot.
+        if job.status in {"pending", "running"}:
+            return True
+        return bool(job.cancel_requested and job.task is not None and not job.task.done())
+
     def active_job(self) -> AIModeJob | None:
-        return next((job for job in self._jobs.values() if job.status in {"pending", "running"}), None)
+        return next((job for job in self._jobs.values() if self._is_active(job)), None)
 
     def start(
         self,
@@ -743,7 +700,7 @@ class AIModeJobManager:
         job = AIModeJob(job_id=uuid.uuid4().hex, settings=settings)
         job.auto_resume_attempts = int(auto_resume_attempts or 0)
         if isinstance(report_carry, dict):
-            for key in ("qc_errors", "chapter_local_qc_pending", "translate_errors", "render_errors", "clean_errors"):
+            for key in ("qc_errors", "chapter_local_qc_pending", "translate_errors", "waterfall_blockers", "render_errors", "clean_errors"):
                 carried = report_carry.get(key)
                 if isinstance(carried, list) and carried:
                     job.report[key] = list(carried)
@@ -789,6 +746,19 @@ class AIModeJobManager:
         return self.snapshot(job.job_id)
 
     async def _run(self, job: AIModeJob, runner, on_finish=None) -> None:
+        if job.cancel_requested:
+            # Stop landed between start() and the task's first step (L4):
+            # never overwrite "cancelled" with "running" and run stages.
+            job.status = "cancelled"
+            job.request_ledger.close_chapter()
+            job.updated_at = time.time()
+            save_job_checkpoint(job)
+            if on_finish is not None:
+                try:
+                    await asyncio.to_thread(on_finish, job)
+                except Exception as exc:
+                    logger.warning("A.I mode finish hook failed: {}", type(exc).__name__)
+            return
         job.status = "running"
         ledger_token = active_ledger.set(job.request_ledger)
         try:
@@ -809,23 +779,50 @@ class AIModeJobManager:
                 job.updated_at = time.time()
                 save_job_checkpoint(job)
             report = runner.__dict__.get("report") or {}
-            waterfall_report = report.get("waterfall") if isinstance(report.get("waterfall"), dict) else {}
-            has_blockers = bool(
-                report.get("editorial_blockers")
-                or report.get("finish_blockers")
-                or report.get("render_fit_blockers")
-                or report.get("render_layout_blockers")
-                or report.get("translate_errors")
-                or report.get("clean_errors")
-                or report.get("waterfall_blockers")
-                or waterfall_report.get("blockers")
-                or report.get("translate_out_of_budget")
-                or report.get("chapter_billing_blocker")
-                or report.get("chapter_unchecked_slices")
-                or report.get("chapter_recovery_pending")
-                or report.get("chapter_local_qc_pending")
+            report["qc_error_count"] = len(report.get("qc_errors") or [])
+            report["render_error_count"] = len(report.get("render_errors") or [])
+            report["budget_warning"] = bool(
+                report.get("translate_out_of_budget")
+                or report.get("chapter_budget_exceeded")
+                or budget_warning_from_ledger(
+                    job.request_ledger.snapshot(), job.settings.budget_usd)
             )
-            job.status = "completed_with_blockers" if has_blockers else "completed"
+            has_blockers = report_has_blockers(report)
+            # Hard deliverable invariant: a chapter with active pages MUST NEVER
+            # be reported as completed/completed_with_blockers when any rendered
+            # output PNG is missing from OUTPUT_DIR/<chapter_id>/ (prevents
+            # 0-output "done" chapters after VM restarts or isolated render crashes).
+            from app.ai_mode.job_finish import missing_rendered_output_pages
+            expected_out, missing_out = (
+                await asyncio.to_thread(missing_rendered_output_pages, job.chapter_id)
+                if job.chapter_id and isinstance(runner, AIModeRunner)
+                else (0, [])
+            )
+            if expected_out > 0:
+                report["expected_output_page_count"] = expected_out
+                report["output_page_count"] = expected_out - len(missing_out)
+                report["missing_output_pages"] = missing_out
+                report["missing_output_count"] = len(missing_out)
+            if expected_out > 0 and missing_out:
+                preview = ", ".join(str(p) for p in missing_out[:10])
+                if len(missing_out) > 10:
+                    preview += f" (+{len(missing_out) - 10} lát)"
+                job.status = "failed"
+                job.error = (
+                    f"Thiếu {len(missing_out)}/{expected_out} trang ảnh output "
+                    f"(lát: {preview}) — từ chối đánh dấu hoàn tất."
+                )
+                try:
+                    report_path = OUTPUT_DIR / job.chapter_id / "ai_mode_report.json"
+                    report_path.parent.mkdir(parents=True, exist_ok=True)
+                    report_path.write_text(
+                        json.dumps(report, ensure_ascii=False, indent=1),
+                        encoding="utf-8",
+                    )
+                except Exception:
+                    pass
+            else:
+                job.status = "completed_with_blockers" if has_blockers else "completed"
             if job.chapter_id and job.status == "completed":
                 if not report.get("translate_errors"):
                     await asyncio.to_thread(expire_waterfall_state, job.chapter_id)
@@ -944,6 +941,13 @@ class AIModeJobManager:
         report["prompt_cache"] = merge_prompt_cache_with_ledger(
             report.get("prompt_cache"), ledger
         )
+        report["qc_error_count"] = len(report.get("qc_errors") or [])
+        report["render_error_count"] = len(report.get("render_errors") or [])
+        report["budget_warning"] = bool(
+            report.get("budget_warning")
+            or report.get("translate_out_of_budget")
+            or budget_warning_from_ledger(ledger, job.settings.budget_usd)
+        )
         return {
             "job_id": job.job_id,
             "status": job.status,
@@ -1004,6 +1008,6 @@ class AIModeJobManager:
         return job
 
     def _prune(self) -> None:
-        finished = [job_id for job_id, job in self._jobs.items() if job.status not in {"pending", "running"}]
+        finished = [job_id for job_id, job in self._jobs.items() if not self._is_active(job)]
         while len(self._jobs) >= MAX_RETAINED_JOBS and finished:
             self._jobs.pop(finished.pop(0), None)

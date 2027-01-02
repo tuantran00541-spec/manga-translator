@@ -62,7 +62,7 @@ def _paint_residue(
     rect: tuple[int, int, int, int],
     original: np.ndarray | None = None,
 ) -> None:
-    from app.detector.kiuyha_detector import letter_mask
+    from app.detector.ctd_mask import letter_mask
 
     if clean is not None and clean.shape[:2] == mask.shape:
         painted = False
@@ -87,12 +87,14 @@ def _paint_residue(
                     else clean[gy1:gy2, gx1:gx2]
                 )
                 orig_fill = cv2.GaussianBlur(orig_gray, (0, 0), _RESIDUE_FILL_SIGMA)
-                was_ink = orig_gray.astype(np.int32) < orig_fill.astype(np.int32) - _RESIDUE_INK_DROP
-                ghost = (
-                    seed
-                    & was_ink
-                    & (clean_gray.astype(np.int32) <= orig_gray.astype(np.int32) + _RESIDUE_GHOST_MARGIN)
-                )
+                orig_i = orig_gray.astype(np.int32)
+                fill_i = orig_fill.astype(np.int32)
+                clean_i = clean_gray.astype(np.int32)
+                was_dark_ink = orig_i < fill_i - _RESIDUE_INK_DROP
+                was_light_ink = orig_i > fill_i + _RESIDUE_INK_DROP
+                dark_ghost = was_dark_ink & (clean_i <= orig_i + _RESIDUE_GHOST_MARGIN)
+                light_ghost = was_light_ink & (clean_i >= orig_i - _RESIDUE_GHOST_MARGIN)
+                ghost = seed & (dark_ghost | light_ghost)
                 if ghost.any():
                     count, labels, stats, _ = cv2.connectedComponentsWithStats(
                         ghost.astype(np.uint8), connectivity=8
@@ -113,7 +115,7 @@ def _paint_residue(
 
 
 def _stroke_box(image: np.ndarray, rect: tuple[int, int, int, int]) -> dict:
-    from app.detector.kiuyha_detector import letter_mask
+    from app.detector.ctd_mask import letter_mask
     from app.image_io import encode_mask
     from app.ocr.visual_metadata import sample_source_text_color_profile
 
@@ -565,6 +567,14 @@ class PipelineEditingMixin(PipelineMasksMixin):
                         if mask is not None:
                             target_page["manual_mask"] = final_mask_path.as_posix()
                         target_page["clean"] = clean_path_posix
+                        updated_clean = read_image(Path(clean_path_posix))
+                        if updated_clean is not None and updated_clean.shape == image.shape:
+                            from app.inpaint.cleanup_verification import verify_cleanup
+
+                            verify_cleanup(target_page, image, updated_clean, preserve_regions)
+                        else:
+                            target_page["cleanup_verified"] = False
+                            target_page["residue_checked"] = False
                         ensure_page_text_objects(target_page)
                         if bump_page_revision(target_page, "clean_revision") != target_clean_revision:
                             raise RuntimeError("Page clean revision changed during review fixes")

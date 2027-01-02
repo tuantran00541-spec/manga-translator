@@ -17,7 +17,7 @@ const chapterOcr = fs.readFileSync('app/static/js/chapter-ocr.js', 'utf8');
 const mainJs = fs.readFileSync('app/static/js/main.js', 'utf8');
 const i18nJs = fs.readFileSync('app/static/js/i18n.js', 'utf8');
 const overlaysJs = fs.readFileSync('app/static/js/review-stitch/overlays.js', 'utf8');
-const visionTranslation = fs.readFileSync('app/ai_mode/vision_json.py', 'utf8');
+const visionTranslation = fs.readFileSync('app/translation/pass1_read.py', 'utf8');
 const translationRouter = fs.readFileSync('app/translation/helpers.py', 'utf8');
 assert(css.includes('./studio.css'), 'studio stylesheet must be the runtime surface');
 for (const legacy of ['frontend-release.css', 'frontend-coordinator.js', 'frontend-release.js', 'frontend-release-encoder-guard.js', 'page-navigator.js']) assert(!html.includes(legacy), `${legacy} must not be loaded at runtime`);

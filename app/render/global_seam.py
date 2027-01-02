@@ -23,6 +23,7 @@ _MAX_GLOBAL_PIXELS = 24_000_000
 _cache_lock = threading.Lock()
 _GLOBAL_RASTER_CACHE: OrderedDict[str, "GlobalRaster | TiledGlobalRaster"] = OrderedDict()
 _GLOBAL_RASTER_CACHE_MAX = 8
+_GLOBAL_RASTER_CACHE_MAX_BYTES = 600 * 1024 * 1024  # 600 MB budget
 _FAILURE_CACHE: dict[str, tuple[float, str]] = {}
 _FAILURE_TTL_S = 300.0
 _DIGEST_LOCK = threading.Lock()
@@ -68,6 +69,65 @@ def normalized_style_dict(style: dict | None, *, font_selection_mode: str = "") 
     return out
 
 
+def _raster_disk_bytes(raster) -> int:
+    tiles = getattr(raster, "tiles", None)
+    if tiles:
+        total = 0
+        for _, _, path in tiles:
+            try:
+                total += Path(path).stat().st_size
+            except OSError:
+                pass
+        return total
+    data = getattr(raster, "pixels", None)
+    return len(data) if isinstance(data, (bytes, bytearray)) else 0
+
+
+def _evict_raster_cache_unlocked() -> None:
+    def _total_bytes() -> int:
+        seen: set[int] = set()
+        total = 0
+        for r in _GLOBAL_RASTER_CACHE.values():
+            rid = id(r)
+            if rid not in seen:
+                seen.add(rid)
+                total += _raster_disk_bytes(r)
+        return total
+
+    while _GLOBAL_RASTER_CACHE and (
+        len(_GLOBAL_RASTER_CACHE) > _GLOBAL_RASTER_CACHE_MAX
+        or (len(_GLOBAL_RASTER_CACHE) > 1 and _total_bytes() > _GLOBAL_RASTER_CACHE_MAX_BYTES)
+    ):
+        _, evicted = _GLOBAL_RASTER_CACHE.popitem(last=False)
+        still_referenced = any(v is evicted for v in _GLOBAL_RASTER_CACHE.values())
+        storage = getattr(evicted, "storage", None)
+        if not still_referenced and storage is not None:
+            try:
+                storage.cleanup()
+            except OSError:
+                pass
+
+
+def cleanup_stale_global_seam_tiles() -> int:
+    """Sweep orphaned global-seam tile directories left behind by prior crashed processes."""
+    import shutil
+    from app.config import cache_dir
+
+    tile_root = cache_dir() / "global-seam-tiles"
+    if not tile_root.is_dir():
+        return 0
+    removed = 0
+    for entry in list(tile_root.iterdir()):
+        if not entry.is_dir() or not entry.name.startswith("manga-global-seam-"):
+            continue
+        try:
+            shutil.rmtree(entry, ignore_errors=True)
+            removed += 1
+        except OSError:
+            continue
+    return removed
+
+
 def cache_global_raster(key: str, raster: "GlobalRaster | TiledGlobalRaster") -> None:
     """Associate an additional cache key (e.g. post-commit normalized group_key) with a raster."""
     if not key:
@@ -75,8 +135,7 @@ def cache_global_raster(key: str, raster: "GlobalRaster | TiledGlobalRaster") ->
     with _cache_lock:
         _GLOBAL_RASTER_CACHE[key] = raster
         _GLOBAL_RASTER_CACHE.move_to_end(key)
-        while len(_GLOBAL_RASTER_CACHE) > _GLOBAL_RASTER_CACHE_MAX:
-            _GLOBAL_RASTER_CACHE.popitem(last=False)
+        _evict_raster_cache_unlocked()
 
 
 def _is_suppressed_object(page: dict, obj: dict) -> bool:
@@ -150,12 +209,11 @@ def _file_key(value):
 
 
 def _normalized_object(obj):
-    out = copy.deepcopy(obj)
+    out = {k: v for k, v in obj.items() if k != "font_match"}
     out["style"] = normalized_style_dict(
-        out.get("style"),
-        font_selection_mode=str(out.get("font_selection_mode") or ""),
+        obj.get("style"),
+        font_selection_mode=str(obj.get("font_selection_mode") or ""),
     )
-    out.pop("font_match", None)
     return out
 
 
@@ -193,6 +251,9 @@ def _shift_record(record, dy):
         item = _shift_region(item, dy)
     if isinstance(item.get("bubble_mask"), dict):
         item["bubble_mask"] = shift_bubble_mask(item["bubble_mask"], dy=dy)
+    obb = item.get("obb")
+    if isinstance(obb, (list, tuple)) and len(obb) == 4:
+        item["obb"] = [[int(pt[0]), int(pt[1]) + dy] for pt in obb]
     return item
 
 
@@ -216,7 +277,9 @@ def build_global_inputs(group, open_image, window=None, *, skipped_indices=None,
     expected = top
     for sequence, (index, page) in enumerate(ordered, start=first_sequence):
         skipped = index in skipped_indices
-        if not skipped and (page.get("process_required") or not page.get("clean")):
+        # A stale process_required flag with a clean image present must
+        # not fail the whole group render; only a missing clean does.
+        if not skipped and not page.get("clean"):
             raise ValueError("All slices of a shared lettering source must be processed")
         if (not skipped and not page.get("text_objects")
                 and any(not b.get("removed") and not b.get("overlap_context_only")
@@ -532,7 +595,7 @@ def render_global_once(key,group,open_image,render,metadata_sink=None):
                     for collection, profiles in _copy_colors((metadata_sink or {}).get("source_colors")).items():
                         colors.setdefault(collection, {}).update(profiles)
                     path = Path(storage.name) / f"tile-{sequence:04d}.png"
-                    clean.save(path, format="PNG", compress_level=0)
+                    clean.save(path, format="PNG", compress_level=1)
                     tiles.append((window[0], window[1], path))
                     del clean, raw, synthetic
                 height = windows[-1][1][1]
@@ -544,8 +607,7 @@ def render_global_once(key,group,open_image,render,metadata_sink=None):
                     metadata_sink["source_colors"] = copy.deepcopy(colors)
                 _GLOBAL_RASTER_CACHE[key] = result
                 _GLOBAL_RASTER_CACHE.move_to_end(key)
-                while len(_GLOBAL_RASTER_CACHE) > _GLOBAL_RASTER_CACHE_MAX:
-                    _GLOBAL_RASTER_CACHE.popitem(last=False)
+                _evict_raster_cache_unlocked()
                 return result
             except Exception as exc:
                 storage.cleanup()
@@ -567,6 +629,5 @@ def render_global_once(key,group,open_image,render,metadata_sink=None):
                               _copy_colors((metadata_sink or {}).get("source_colors")))
         _GLOBAL_RASTER_CACHE[key] = result
         _GLOBAL_RASTER_CACHE.move_to_end(key)
-        while len(_GLOBAL_RASTER_CACHE) > _GLOBAL_RASTER_CACHE_MAX:
-            _GLOBAL_RASTER_CACHE.popitem(last=False)
+        _evict_raster_cache_unlocked()
         return result

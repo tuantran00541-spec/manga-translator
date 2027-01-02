@@ -905,12 +905,27 @@
       } catch (_) {}
     };
 
+    const fmtTokCap = (n) => {
+      const v = Number(n);
+      if (!Number.isFinite(v) || v <= 0) return "";
+      if (v >= 1_000_000) return `${Math.round((v / 1_000_000) * 10) / 10}M`;
+      if (v >= 1_000) return `${Math.round(v / 1_000)}K`;
+      return String(v);
+    };
+
     const renderModelsBox = (providerId, models) => {
       currentModelsList = Array.isArray(models) ? models : [];
+      const detailsMap = window.aiModelCache?.getModelDetails?.(providerId) || {};
       modelsFilter.hidden = currentModelsList.length <= 6;
       modelsMetaHint.textContent = currentModelsList.length ? `${currentModelsList.length} model` : "Chưa tải";
       const query = modelsFilter.value.trim().toLowerCase();
-      const filtered = query ? currentModelsList.filter((m) => m.toLowerCase().includes(query)) : currentModelsList;
+      const filtered = query
+        ? currentModelsList.filter((m) => {
+            const det = detailsMap[m];
+            const disp = (det?.name || "").toLowerCase();
+            return m.toLowerCase().includes(query) || (disp && disp.includes(query));
+          })
+        : currentModelsList;
       if (!filtered.length) {
         modelsBox.className = "settings-models-box dsh-models-list is-empty";
         modelsBox.replaceChildren(
@@ -920,17 +935,27 @@
       }
       modelsBox.className = "settings-models-box dsh-models-list";
       const activeModel = localStorage.getItem(`manga_agent_model_${providerId}`) || localStorage.getItem(`manga_ai_model_${providerId}`) || currentModelsList[0];
-      const items = filtered.slice(0, 120).map((modelId) => {
+      const items = filtered.slice(0, 500).map((modelId) => {
         const isDraft = modelId.startsWith("__new_model_");
         const metaKey = modelId;
         const meta = loadModelMeta(providerId, metaKey);
+        const det = !isDraft ? detailsMap[modelId] : null;
+        if (det) {
+          if (!meta.displayName && det.name) meta.displayName = det.name;
+          if (!meta.contextWindow && det.context_window) meta.contextWindow = fmtTokCap(det.context_window);
+          if (!meta.maxOutputTokens && det.max_output_tokens) meta.maxOutputTokens = fmtTokCap(det.max_output_tokens);
+          if (typeof det.input_image === "boolean" && localStorage.getItem(`manga_model_meta_${providerId}_${metaKey}`) === null) {
+            meta.inputImage = det.input_image;
+          }
+        }
         const item = el("details", "settings-model-item dsh-model-item");
         if (isDraft) item.open = true;
         const sum = el("summary", "settings-model-summary dsh-model-summary");
         const left = el("div", "dsh-model-title");
         const idCode = el("code", "settings-model-id", isDraft ? (meta.draftId || "New model") : modelId);
         left.append(idCode);
-        const subName = el("span", "dsh-model-display", meta.displayName || "");
+        const shownName = meta.displayName && meta.displayName !== modelId ? meta.displayName : "";
+        const subName = el("span", "dsh-model-display", shownName);
         left.append(subName);
         const isDefault = !isDraft && modelId === activeModel;
         const pickBtn = button(isDefault ? "Mặc định" : "Chọn", `ui-btn ui-btn-compact ${isDefault ? "is-active" : "ui-btn-ghost"}`);

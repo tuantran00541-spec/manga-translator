@@ -8,10 +8,11 @@ from app.agent.skills import frontmatter
 
 WORKSPACE_DIRS = (".agents/agents", ".claude/agents")
 HOME_DIRS = (".manga-agent/agents", ".claude/agents")
-READ_TOOLS = frozenset({"list_dir", "read_file", "search", "glob", "symbols", "view_image", "web_fetch", "web_search", "skill"})
-EDIT_TOOLS = frozenset({"write_file", "edit_file", "web_download"})
-ALIASES = {"read": {"read_file"}, "grep": {"search"}, "glob": {"glob"}, "ls": {"list_dir"}, "bash": {"run_command"},
-           "edit": EDIT_TOOLS, "write": EDIT_TOOLS, "multiedit": EDIT_TOOLS, "webfetch": {"web_fetch"}, "websearch": {"web_search"}, "skill": {"skill"}}
+READ_TOOLS = frozenset({"read", "view_image", "skill"})
+EDIT_TOOLS = frozenset({"write", "web_download"})
+ALIASES = {"read": {"read"}, "read_file": {"read"}, "grep": {"read"}, "search": {"read"}, "glob": {"read"}, "ls": {"read"}, "list_dir": {"read"},
+           "symbols": {"read"}, "bash": {"run_command"}, "edit": EDIT_TOOLS, "edit_file": EDIT_TOOLS, "write": EDIT_TOOLS, "write_file": EDIT_TOOLS,
+           "multiedit": EDIT_TOOLS, "webfetch": {"read"}, "web_fetch": {"read"}, "websearch": {"read"}, "web_search": {"read"}, "skill": {"skill"}}
 NAME_RE = re.compile(r"^[a-z0-9](?:[a-z0-9_-]{0,62}[a-z0-9])?$")
 
 

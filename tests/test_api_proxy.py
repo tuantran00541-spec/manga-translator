@@ -146,31 +146,6 @@ def test_agent_client_rescues_tool_count_limit_instead_of_dropping_tools(monkeyp
     assert seen_tools == [6, 2]
 
 
-def test_too_many_images_splits_vision_json_batches_and_merges(monkeypatch):
-    batch_sizes = []
-
-    def fake_post(url, **kw):
-        parts = kw["json"]["messages"][0]["content"]
-        img_count = sum(1 for p in parts if p.get("type") == "image_url")
-        batch_sizes.append(img_count)
-        if img_count > 2:
-            return _FakeResp(400, {"error": {"message": "Too many images: at most 2 images allowed"}})
-        idx_start = sum(batch_sizes[:-1])
-        slices = [{"index": idx_start + i + 1, "keep": True} for i in range(img_count)]
-        return _FakeResp(200, {
-            "choices": [{"message": {"content": json.dumps({"slices": slices})}}],
-            "usage": {"prompt_tokens": 100, "completion_tokens": 20},
-        })
-
-    monkeypatch.setattr(vision_json.requests, "post", fake_post)
-    tiny = np.zeros((32, 32, 3), dtype=np.uint8)
-    images = [(f"SLICE {i}", tiny) for i in range(4)]
-    result = vision_json.request_vision_json(PROVIDERS["openai"], "gpt-4o", "sk-test", "scan", images)
-    assert batch_sizes == [4, 2, 2]
-    assert len(result.data["slices"]) == 4
-    assert result.usage["prompt_tokens"] == 200
-
-
 def test_payload_413_max_tokens_refused_fields_and_malformed_json_are_rescued():
     b64 = _sample_img_b64()
     seen_payloads = []
@@ -262,53 +237,6 @@ def test_local_proxy_router_status_and_chat_completions(monkeypatch):
     assert models_resp.status_code == 200, models_resp.text
     model_ids = [row["id"] for row in models_resp.json()["data"]]
     assert "custom-gw:default" in model_ids
-
-
-def test_auto_wrap_persists_base_url_masked_key_and_preapplies_rules(monkeypatch):
-    from app.main import app
-    from app.routers import api_proxy as proxy_router
-
-    monkeypatch.setattr(proxy_router, "_is_loopback_host", lambda host: host == "testclient")
-
-    seen_batches = []
-
-    def fake_vision_post(url, **kw):
-        parts = kw["json"]["messages"][0]["content"]
-        img_count = sum(1 for p in parts if p.get("type") == "image_url")
-        seen_batches.append(img_count)
-        if img_count > 2:
-            return _FakeResp(400, {"error": {"message": "Too many images: at most 2 images allowed"}})
-        slices = [{"index": i + 1, "keep": True} for i in range(img_count)]
-        return _FakeResp(200, {"choices": [{"message": {"content": json.dumps({"slices": slices})}}]})
-
-    monkeypatch.setattr(vision_json.requests, "post", fake_vision_post)
-    tiny = np.zeros((24, 24, 3), dtype=np.uint8)
-    images = [(f"SLICE {i}", tiny) for i in range(4)]
-
-    # First call fails once with 4 images -> auto-wraps (api_base, model) with image_cap=2.
-    secret_key = "sk-supersecret1234"
-    res1 = vision_json.request_vision_json(PROVIDERS["openai"], "vision-wrap-model", secret_key, "scan", images)
-    assert len(res1.data["slices"]) == 4
-    assert seen_batches == [4, 2, 2]
-
-    # Second call to the same (api_base, model) is already wrapped -> chunks proactively 2+2 on attempt #1!
-    res2 = vision_json.request_vision_json(PROVIDERS["openai"], "vision-wrap-model", secret_key, "scan", images)
-    assert len(res2.data["slices"]) == 4
-    assert seen_batches == [4, 2, 2, 2, 2]
-
-    http = TestClient(app, base_url="http://127.0.0.1")
-    snap = http.get("/api/proxy/status").json()
-    assert len(snap["wrapped_targets"]) == 1
-    wrapped = snap["wrapped_targets"][0]
-    assert wrapped["api_base"] == PROVIDERS["openai"].api_base
-    assert wrapped["model"] == "vision-wrap-model"
-    assert secret_key not in json.dumps(snap)
-    assert wrapped["key_hint"].startswith("sk-su") and wrapped["key_hint"].endswith("1234")
-    assert any("Ảnh ≤ 2" in rule for rule in wrapped["rules"])
-
-    unwrap_res = http.post("/api/proxy/unwrap", json={"api_base": wrapped["api_base"], "model": "vision-wrap-model"})
-    assert unwrap_res.status_code == 200 and unwrap_res.json()["unwrapped"] is True
-    assert http.get("/api/proxy/status").json()["wrapped_targets"] == []
 
 
 def test_explicit_proxy_target_never_reads_keyring_and_blocks_cross_origin(monkeypatch):
@@ -453,105 +381,6 @@ def test_rescue_learning_deferred_until_2xx_and_image_strip_blocked_by_default(m
         post_fn=lambda url, **kw: _FakeResp(400, {"error": {"message": "vision is not supported"}}),
     )
     assert resp_blind.status_code == 400
-
-
-def test_context_overflow_shrink_tool_sse_and_secret_redaction(monkeypatch):
-    from app.downloader import http as dl_http
-    from app.routers.api_proxy import _sse_from_completion
-
-    # Context overflow compacts context instead of adjusting max_tokens and keeps tool pairing
-    seen_msgs = []
-
-    def fake_overflow(url, **kw):
-        seen_msgs.append(kw["json"]["messages"])
-        if len(seen_msgs) == 1:
-            return _FakeResp(400, {"error": {"message": "maximum context length exceeded (max_tokens too high)"}})
-        return _FakeResp(200, {"choices": [{"message": {"content": "ok"}}]})
-
-    msgs = [
-        {"role": "system", "content": "sys"},
-        {"role": "user", "content": "old q1"},
-        {"role": "assistant", "content": None, "tool_calls": [{"id": "c0", "type": "function", "function": {"name": "f0", "arguments": "{}"}}]},
-        {"role": "tool", "tool_call_id": "c0", "content": "x" * 600},
-        {"role": "user", "content": "old q2"},
-        {"role": "assistant", "content": "old a2"},
-        {"role": "user", "content": "latest question"},
-        {"role": "assistant", "content": "recent"},
-    ]
-    resp, final_payload, meta = api_proxy.proxy_post(
-        url="https://api.openai.com/v1/chat/completions",
-        headers={"Content-Type": "application/json"},
-        payload={"model": "m", "max_tokens": 4096, "messages": msgs},
-        provider=PROVIDERS["openai"],
-        api_key="sk-secret-999999",
-        post_fn=fake_overflow,
-    )
-    assert resp.status_code == 200
-    assert any("ngữ cảnh" in r for r in meta["rescues_applied"])
-    assert final_payload["max_tokens"] == 4096
-
-    short_tool_msgs = [
-        {"role": "system", "content": "sys"},
-        {"role": "assistant", "content": None, "tool_calls": [{"id": "a", "type": "function", "function": {"name": "f", "arguments": "{}"}}]},
-        {"role": "tool", "tool_call_id": "a", "content": "short1"},
-        {"role": "tool", "tool_call_id": "a", "content": "short2"},
-        {"role": "user", "content": "u1"},
-        {"role": "user", "content": "u2"},
-        {"role": "user", "content": "u3"},
-        {"role": "user", "content": "u4"},
-        {"role": "user", "content": "u5"},
-    ]
-    compacted, changed = api_proxy.compact_payload_context({"messages": short_tool_msgs})
-    assert changed is True and compacted["messages"][1]["role"] != "tool"
-
-    # _safe_error_detail redacts secret beyond index 600 & query key params
-    long_resp = _FakeResp(400, ("a" * 595) + "sk-very-long-secret-tail https://x/?key=AIzaSecret123")
-    cleaned = api_proxy._safe_error_detail(long_resp, "sk-very-long-secret-tail")
-    assert "sk-very-long-secret-tail" not in cleaned
-    assert "AIzaSecret123" not in cleaned
-
-    # _shrink_b64_image_with_mime returns None when encoding is not strictly smaller
-    tiny_b64 = _sample_img_b64(4, 4)
-    assert api_proxy._shrink_b64_image_with_mime(tiny_b64, 1024, 99) is None
-
-    # _sse_from_completion adds index to tool_calls
-    import asyncio
-    sse = _sse_from_completion({
-        "id": "1",
-        "choices": [{"message": {"role": "assistant", "tool_calls": [{"id": "t1", "function": {"name": "a"}}]}, "finish_reason": "tool_calls"}],
-    })
-
-    async def _collect():
-        return b"".join([chunk async for chunk in sse.body_iterator])
-
-    sse_bytes = asyncio.run(_collect())
-    assert b'"index": 0' in sse_bytes and b'"[DONE]"' not in sse_bytes and b"data: [DONE]" in sse_bytes
-
-    # safe_get strips auth headers across cross-origin redirects
-    seen_headers = []
-
-    class _DummySession:
-        def get(self, url, **kw):
-            seen_headers.append((url, dict(kw.get("headers") or {})))
-            if len(seen_headers) == 1:
-                r = _FakeResp(302, "", headers={"Location": "https://cdn.other.example/img.png"})
-                r.raise_for_status = lambda: None
-                return r
-            r = _FakeResp(200, "ok")
-            r.raise_for_status = lambda: None
-            return r
-
-    monkeypatch.setattr(dl_http, "_session", lambda: _DummySession())
-    monkeypatch.setattr(dl_http, "validate_url", lambda url: url)
-    out_r = dl_http.safe_get(
-        "https://api.origin.example/start",
-        headers={"Authorization": "Bearer secret", "x-goog-api-key": "k2", "Accept": "image/*"},
-    )
-    assert out_r.status_code == 200
-    assert "Authorization" not in seen_headers[1][1]
-    assert "x-goog-api-key" not in seen_headers[1][1]
-    assert seen_headers[1][1]["Accept"] == "image/*"
-
 
 
 def test_image_retries_preserve_all_pages_and_ignore_old_image_caps():

@@ -37,46 +37,34 @@ def _collect(items, objs):
     return _collect_pass1_skip_and_preserve(items, {0: objs}, {0})
 
 
-def test_pass1_collect_skips_watermark():
-    skip, preserve = _collect(
-        [_item(kind="skip", raw_text="asurascans.com")], {"o1": _obj()}
-    )
-    assert skip == {} and preserve == {}
+def test_pass1_collect_preserves_strict_credit_instead_of_cleaning():
+    # Academy ch5 p000/p086: erasing credit half-worked and smeared;
+    # strict credit judged skip/sfx/title is preserved from the start,
+    # even with detector bubble evidence or real ink.
+    for raw in (
+        "asurascans.com",
+        "TL | SHOUNEN",
+        "Read at",
+        "for the fastest releases",
+        "CONTINUE READING THE NOVEL AT ASURASCANS.COM/NOVELS",
+        "Join Our Discord\nAsura.gg/discord",
+    ):
+        skip, preserve = _collect(
+            [_item(kind="skip", raw_text=raw)],
+            {"o1": _obj(verified_balloon=True, container="bubble")},
+        )
+        assert skip == {0: {"b1"}}, raw
+        assert len(preserve[0]) == 1, raw
 
 
-def test_pass1_collect_skips_not_l1_done():
-    skip, preserve = _collect([_item(l1_done=False)], {"o1": _obj()})
-    assert skip == {} and preserve == {}
-
-
-def test_pass1_collect_skips_i_t3_skipped_ink_and_bubble():
-    skip, preserve = _collect(
-        [_item()], {"o1": _obj(i_t3_skipped_ink=True)}
-    )
-    assert skip == {} and preserve == {}
-    skip, preserve = _collect(
-        [_item(kind="sfx", raw_text="BOOM")],
-        {"o1": _obj(verified_balloon=True)},
-    )
-    assert skip == {} and preserve == {}
-
-
-def test_pass1_collect_skip_with_ink_not_preserved():
-    # Post-Pass-2: skip + real ink + non-dialogue kind -> i_t3_skipped_ink,
-    # never a preserve region.
-    skip, preserve = _collect(
-        [_item()], {"o1": _obj(source_stroke_cov=0.5)}
-    )
-    assert skip == {} and preserve == {}
-
-
-def test_pass1_collect_art_sfx_and_plain_skip_preserved():
-    skip, preserve = _collect(
-        [_item(kind="sfx", raw_text="BOOM")], {"o1": _obj()}
-    )
-    assert skip == {0: {"b1"}} and len(preserve[0]) == 1
-    skip, preserve = _collect([_item()], {"o1": _obj()})
-    assert skip == {0: {"b1"}} and len(preserve[0]) == 1
+def test_pass1_collect_credit_text_as_dialogue_still_cleans():
+    # Kind gate: a dialogue verdict mentioning a scans domain is story
+    # text — no skip-clean, no preserve (it must translate + clean).
+    for kind in ("speech", "narration", "system", "ui"):
+        skip, preserve = _collect(
+            [_item(kind=kind, raw_text="Check asurascans.com")], {"o1": _obj()}
+        )
+        assert skip == {} and preserve == {}, kind
 
 
 def test_pass1_collect_readable_title_preserve_only_and_sfx_speech_nothing():
@@ -86,13 +74,6 @@ def test_pass1_collect_readable_title_preserve_only_and_sfx_speech_nothing():
     assert skip == {} and len(preserve[0]) == 1
     skip, preserve = _collect(
         [_item(kind="sfx", raw_text="what are you doing here")], {"o1": _obj()}
-    )
-    assert skip == {} and preserve == {}
-
-
-def test_pass1_collect_speech_empty_not_preserved():
-    skip, preserve = _collect(
-        [_item(kind="speech", raw_text="")], {"o1": _obj()}
     )
     assert skip == {} and preserve == {}
 
@@ -198,7 +179,7 @@ def test_deferred_seg_none_clears_detect_fast_done(tmp_path):
     assert result["detect_fast_done"] is False
 
 
-def test_deferred_residual_page_leftover_runs(tmp_path):
+def test_deferred_residual_page_leftover_no_longer_runs(tmp_path):
     mask = np.zeros((20, 30), np.uint8)
     mask[5:15, 4:16] = 255
     seg = BubbleBox(
@@ -210,4 +191,4 @@ def test_deferred_residual_page_leftover_runs(tmp_path):
     pipeline._process_page(
         image_path, tmp_path, existing_boxes=existing, pre_detected=True
     )
-    assert detector.page_leftover_calls >= 1
+    assert detector.page_leftover_calls == 0

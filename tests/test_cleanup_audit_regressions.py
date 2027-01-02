@@ -119,57 +119,6 @@ def test_slicer_chunked_color_mask_matches_full_array():
     assert np.array_equal(chunked_mask, ref_mask)
 
 
-def test_leftover_passes_only_rescan_prior_leftovers(monkeypatch, tmp_path):
-    """After pass 1 finds leftovers, pass 2 must only re-check those leftover boxes, not all page boxes."""
-    from app.page_processing import PageProcessingMixin
-
-    img_path = tmp_path / "page.png"
-    img = np.full((200, 200, 3), 255, dtype=np.uint8)
-    # I-C1 residual gate: pass 2 only runs when real residual ink remains in a
-    # leftover box, so plant residual ink inside b1/l1 for the loop to trigger.
-    img[15:25, 15:40] = 0
-    assert cv2.imwrite(str(img_path), img)
-    processed_dir = tmp_path / "proc"
-    processed_dir.mkdir()
-
-    b1 = BubbleBox(10, 10, 60, 40, 0.9, np.full((30, 50), 255, np.uint8), "kiuyha", safe_to_inpaint=True)
-    b2 = BubbleBox(100, 100, 160, 140, 0.9, np.full((40, 60), 255, np.uint8), "kiuyha", safe_to_inpaint=True)
-    l1 = BubbleBox(12, 12, 58, 38, 0.9, np.full((26, 46), 255, np.uint8), "kiuyha", safe_to_inpaint=True)
-
-    seen_target_counts: list[int] = []
-
-    class _FakeDetector:
-        def detect(self, _im):
-            return [b1, b2]
-
-        def last_metrics(self):
-            return {}
-
-        def leftover_boxes(self, _clean, targets):
-            seen_target_counts.append(len(targets))
-            if len(seen_target_counts) == 1:
-                return [l1]
-            return []
-
-    class _FakeInpainter:
-        def inpaint(self, im, _boxes, **_kw):
-            return im.copy()
-
-        def last_metrics(self):
-            return {}
-
-    class _Dummy(PageProcessingMixin):
-        detector = _FakeDetector()
-        inpainter = _FakeInpainter()
-
-        def _write_page_cleanup(self, *_args, **_kwargs):
-            return None
-
-    monkeypatch.setattr("app.render.balloon_layout.plan_balloon_regions", lambda *_a, **_k: [])
-    _Dummy()._process_page(img_path, processed_dir)
-    assert seen_target_counts == [2, 1], f"expected pass 1 to scan 2 boxes and pass 2 to scan 1 leftover, got {seen_target_counts}"
-
-
 def test_lifespan_preload_runs_in_background_thread(monkeypatch):
     """Startup lifespan must not block waiting on a slow LaMa preload."""
     from app import main as app_main

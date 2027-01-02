@@ -5,18 +5,9 @@ from app.translation import prompts as _prompts
 CONTAINERS = _prompts.CONTAINERS
 TYPOGRAPHY_ROLES = _prompts.TYPOGRAPHY_ROLES
 SETTING_REGISTERS = _prompts.SETTING_REGISTERS
-SETTING_DESCRIPTIONS = _prompts.SETTING_DESCRIPTIONS
 _GENERAL_REGISTER = _prompts._GENERAL_REGISTER
-_TASK = _prompts._TASK
-_TEXT_TASK = _prompts._TEXT_TASK
-_OUTPUT = _prompts._OUTPUT
-_TEXT_OUTPUT = _prompts._TEXT_OUTPUT
-_VIETNAMESE = _prompts._VIETNAMESE
-_VIETNAMESE_CORE = _prompts._VIETNAMESE_CORE
-_VIETNAMESE_VISION_ADDON = _prompts._VIETNAMESE_VISION_ADDON
 parse_setting = _prompts.parse_setting
 setting_register = _prompts.setting_register
-setting_question = _prompts.setting_question
 
 from app.translation import genre_menus as _genre_menus
 
@@ -26,16 +17,14 @@ SETTING_TO_GENRE = _genre_menus.SETTING_TO_GENRE
 parse_genre = _genre_menus.parse_genre
 select_genre = _genre_menus.select_genre
 menu_block = _genre_menus.menu_block
-system_prompt = _prompts.system_prompt
-text_system_prompt = _prompts.text_system_prompt
 
 import threading
 from collections.abc import Mapping
 
 
 MAX_NOTES_CHARS = 1500
-MAX_CHARACTERS = 40
-MAX_ADDRESS_PAIRS = 80
+MAX_CHARACTERS = 80
+MAX_ADDRESS_PAIRS = 120
 MAX_FIELD_CHARS = 80
 MAX_LINE_CHARS = 160
 

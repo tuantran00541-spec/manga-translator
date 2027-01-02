@@ -33,20 +33,25 @@ class _AIModeBaseRequest(BaseModel):
     budget_usd: float = 0.30
     workers: int = Field(default=PIPELINE_DEFAULT_WORKERS, ge=1, le=8)
     story_notes: str = Field(default="", max_length=1500)
-    polish: bool = False
-    execution_mode: str = Field(default="reader_first")
-    images_per_request: int = Field(default=2, ge=1, le=8)
     translate_provider: str | None = None
     translate_model: str | None = None
     comic_format: Literal["auto", "manhwa", "manga"] = "manhwa"
+    # Project mode scopes series memory by project instead of chapter URL.
+    series_key: str = Field(default="", max_length=100)
 
-    @field_validator("execution_mode")
+    @field_validator("workers")
     @classmethod
-    def _execution_mode(cls, value: str | None) -> str:
-        raw = str(value or "reader_first").strip().lower()
-        if raw in ("reader_first", "reader-first", "reader", "waterfall", "chapter", "contact_sheet", "legacy", ""):
-            return "reader_first"
-        raise ValueError(f"Unsupported execution_mode: {value}")
+    def _clamp_workers(cls, value: int) -> int:
+        from app.runtime_responsiveness import clamp_workers
+        return clamp_workers(value)
+
+    @field_validator("series_key")
+    @classmethod
+    def _series_key(cls, value: str) -> str:
+        cleaned = str(value or "").strip().lower()
+        if cleaned and not all(c.isalnum() and c.isascii() or c == "-" for c in cleaned):
+            raise ValueError("series_key must be lowercase letters, digits and dashes")
+        return cleaned
 
     @field_validator("translate_provider")
     @classmethod
@@ -168,6 +173,20 @@ def _ensure_idle() -> None:
         raise HTTPException(409, "Một tác vụ hoặc hàng đợi Chế độ AI khác đang chạy.")
 
 
+MIN_FREE_BYTES = 512 * 1024 * 1024
+
+
+def _free_bytes() -> int:
+    """Free bytes on the processed-data filesystem, -1 when unknown (bug11)."""
+    from app.config import PROCESSED_DIR
+
+    try:
+        st = os.statvfs(PROCESSED_DIR)
+        return int(st.f_bavail) * int(st.f_frsize)
+    except (OSError, AttributeError):
+        return -1
+
+
 def _free_inodes() -> int:
     from app.config import PROCESSED_DIR
 
@@ -238,12 +257,10 @@ def _resolve_direct_execution(req: _AIModeBaseRequest) -> tuple[object, str, AIM
         budget_usd=req.budget_usd,
         workers=req.workers,
         story_notes=req.story_notes,
-        polish=req.polish,
-        images_per_request=req.images_per_request,
-        execution_mode=req.execution_mode,
         comic_format=req.comic_format,
         translate_provider=translate_provider_id,
         translate_model=translate_model_name,
+        series_key=req.series_key,
     )
     return provider, api_key, settings, text_provider, text_api_key
 
@@ -296,6 +313,15 @@ async def _start_ai_mode(
             f"Sắp hết quota file trên đĩa (còn {free_inodes} file). "
             "Hãy dọn dữ liệu chương cũ rồi thử lại.",
         )
+    # Free-bytes preflight (bug11): inodes alone miss a full disk; a
+    # chapter writes raw+clean+rendered images and dies mid-stage ENOSPC.
+    free_bytes = await run_in_threadpool(_free_bytes)
+    if 0 <= free_bytes < MIN_FREE_BYTES:
+        raise HTTPException(
+            503,
+            f"Sắp hết dung lượng đĩa (còn {free_bytes // (1024 * 1024)} MB). "
+            "Hãy dọn dữ liệu chương cũ rồi thử lại.",
+        )
     async with _START_LOCK:
         _ensure_idle()
         provider, api_key, base_settings, text_provider, text_api_key = await run_in_threadpool(
@@ -313,12 +339,10 @@ async def _start_ai_mode(
             budget_usd=base_settings.budget_usd,
             workers=base_settings.workers,
             story_notes=base_settings.story_notes,
-            polish=base_settings.polish,
-            images_per_request=base_settings.images_per_request,
-            execution_mode=base_settings.execution_mode,
             comic_format=base_settings.comic_format,
             translate_provider=base_settings.translate_provider,
             translate_model=base_settings.translate_model,
+            series_key=base_settings.series_key,
         )
         try:
             return ai_mode_jobs.start(
@@ -426,9 +450,16 @@ async def _resume_chapter_job(
     try:
         budget_usd = float(saved.get("budget_usd") if saved.get("budget_usd") is not None else 0.30)
         workers = int(saved.get("workers") if saved.get("workers") is not None else 2)
-        images_per_request = int(saved.get("images_per_request") if saved.get("images_per_request") is not None else 2)
     except (TypeError, ValueError) as exc:
         raise HTTPException(400, f"Điểm lưu Chế độ AI có tham số số không hợp lệ: {exc}") from exc
+    # Clamp checkpoint numerics to the request contract (bug10c): a saved
+    # budget/workers from another entry point (bridge allowed $20) must
+    # resume clamped, not die as an uncaught validation 500.
+    if not math.isfinite(budget_usd):
+        budget_usd = 0.30
+    from app.runtime_responsiveness import clamp_workers as _clamp_workers
+    budget_usd = max(0.01, min(2.0, budget_usd))
+    workers = _clamp_workers(workers)
     req = AIModeStartRequest(
         url=None,
         chapter_id=chapter_id,
@@ -437,16 +468,14 @@ async def _resume_chapter_job(
         target_lang=str(saved.get("target_lang") or "vi"),
         budget_usd=budget_usd,
         workers=workers,
-        story_notes=str(saved.get("story_notes") or ""),
-        polish=bool(saved.get("polish") or False),
-        images_per_request=images_per_request,
-        execution_mode="reader_first",
+        story_notes=str(saved.get("story_notes") or "")[:1500],
         comic_format=str(
             saved.get("comic_format") or state_comic_format
             or manifest.get("comic_format") or "manhwa"
         ),
         translate_provider=saved.get("translate_provider") or None,
         translate_model=saved.get("translate_model") or None,
+        series_key=str(saved.get("series_key") or ""),
     )
     # Restore lane fallbacks recorded in the checkpoint; current lane
     # provider/model already ride in the saved settings above.
@@ -499,6 +528,9 @@ def _auto_resume_preflight(saved: dict) -> str | None:
         return "transient"
     free_inodes = _free_inodes()
     if 0 <= free_inodes < 5000:
+        return "transient"
+    free_bytes = _free_bytes()
+    if 0 <= free_bytes < MIN_FREE_BYTES:
         return "transient"
     try:
         provider = resolve_vision_provider(str(saved.get("provider") or ""))
@@ -790,11 +822,6 @@ def _series_key(url: str) -> str:
     if not key:
         raise HTTPException(400, "This URL does not name a series")
     return key
-
-
-@router.get("/series")
-def list_series_memory() -> list[dict]:
-    return series_memory.list_series()
 
 
 @router.post("/series/read")

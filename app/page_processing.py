@@ -11,14 +11,12 @@ import cv2
 import numpy as np
 
 from app.detector.boxes import BubbleBox, _merge_mask_evidence, apply_final_nms, bubble_masks_are_separate_lobes
-from app.detector.ink_mask import CONTRAST_ARTWORK_MASK, PANEL_INK_MASK, fills_rectangle
+from app.detector.ink_mask import PANEL_INK_MASK, fills_rectangle
 from app.image_io import encode_mask, read_image, write_image
 from app.inpaint.clustering import compute_crop_region
 from app.inpaint.panel_fill import fit_panel_grid
-from app.logging_config import logger
 from app.manifest_utils import assign_stable_detector_box_ids
 from app.region_policy import geometry_in_preserve_regions, subtract_regions_from_mask
-from app.inpaint.mask_geometry import remap_local_mask_page_space
 from app.mask_store import decode_mask_value
 from app.parameters import (
     DETECTION_CONTENT_STD_MIN,
@@ -58,7 +56,11 @@ _CLEAN_PIPELINE_SOURCE_FILES = (
     "app/pipelines/manhwa.py",
     "app/detector/ctd_mask.py",
     "app/detector/ctd_native.py",
+    "app/detector/geometry_nms.py",
+    "app/detector/segmenter.py",
+    "app/inpaint/router.py",
     "app/detector/kiuyha_detector.py",
+    "app/detector/display_split.py",
     "app/detector/boxes.py",
     "app/detector/bubble_mask.py",
     "app/detector/ink_mask.py",
@@ -150,8 +152,58 @@ def _letters_u8(letters) -> np.ndarray | None:
     return array.astype(np.uint8)
 
 
+def _is_merged_display_record(rec: dict) -> bool:
+    """Stored border-protected box whose letters merge unlike clusters.
+
+    Such a mask must not be reused on re-clean: force re-segmentation so
+    the detector splits it (ch4 p49 merged SFX + dialogue bubble).
+    """
+    if rec.get("mask_source") != "border_protected_display":
+        return False
+    letters = decode_mask_value(rec.get("letters_mask"))
+    if letters is None:
+        return False
+    from app.detector.display_split import has_display_cluster_split
+
+    return has_display_cluster_split(letters > 0)
+
+
+def _segment_pieces(entry) -> list:
+    """Normalize segment_boxes entries: list, single box, or None."""
+    if entry is None:
+        return []
+    if isinstance(entry, (list, tuple)):
+        return [box for box in entry if box is not None]
+    return [entry]
+
+
+def _apply_segment_piece(rec: dict, seg) -> None:
+    rec.update({
+        "x1": int(seg.x1), "y1": int(seg.y1), "x2": int(seg.x2), "y2": int(seg.y2),
+        "_mask_array": seg.mask,
+        "_letters_array": _letters_u8(getattr(seg, "letters", None)),
+        "bubble_mask": copy.deepcopy(getattr(seg, "bubble_mask", None)),
+        "_core": seg.core,
+        "mask_source": seg.mask_source,
+        "safe_to_inpaint": bool(seg.safe_to_inpaint),
+        "source_role": seg.source_role,
+        "deferred_reason": seg.deferred_reason,
+        "needs_review": bool(seg.needs_review),
+        "ocr_eligible": bool(seg.ocr_eligible),
+        "semantic_type": seg.semantic_type,
+        "class_name": seg.class_name,
+    })
+    if abs(float(getattr(seg, "angle_deg", 0.0) or 0.0)) > 1.0:
+        rec["angle_deg"] = round(float(seg.angle_deg), 2)
+        if getattr(seg, "obb", None) and len(seg.obb) == 4:
+            rec["obb"] = [[int(pt[0]), int(pt[1])] for pt in seg.obb]
+    else:
+        rec.pop("angle_deg", None)
+        rec.pop("obb", None)
+
+
 def _prepare_panel_fill(image: np.ndarray, box: BubbleBox, letters: np.ndarray | None) -> bool:
-    if box.semantic_type != "free_text" or box.mask_source not in {"text_segmenter", CONTRAST_ARTWORK_MASK}:
+    if box.semantic_type != "free_text" or box.mask_source != "text_segmenter":
         return False
     if letters is None or box.mask is None or letters.shape != box.mask.shape or not box.verified_mask:
         return False
@@ -172,44 +224,6 @@ def _prepare_panel_fill(image: np.ndarray, box: BubbleBox, letters: np.ndarray |
     return True
 
 
-LEFTOVER_OUTLINE_RATIO = 1.5
-
-
-def _fold_leftover(records: list[dict], box: BubbleBox) -> None:
-    cx, cy = (box.x1 + box.x2) / 2, (box.y1 + box.y2) / 2
-    for record in records:
-        mask = record.get("_mask_array")
-        x1, y1, x2, y2 = (int(record[k]) for k in ("x1", "y1", "x2", "y2"))
-        if not (x1 <= cx <= x2 and y1 <= cy <= y2) or mask is None or mask.shape != (y2 - y1, x2 - x1):
-            continue
-        if (
-            box.x1 <= x1 and box.y1 <= y1 and box.x2 >= x2 and box.y2 >= y2
-            and (box.x2 - box.x1) * (box.y2 - box.y1)
-            >= LEFTOVER_OUTLINE_RATIO * max(1, (x2 - x1) * (y2 - y1))
-        ):
-            if box.mask is not None and box.mask.shape == (box.y2 - box.y1, box.x2 - box.x1):
-                mask |= box.mask[y1 - box.y1:y2 - box.y1, x1 - box.x1:x2 - box.x1]
-            return
-        ux1, uy1, ux2, uy2 = min(x1, box.x1), min(y1, box.y1), max(x2, box.x2), max(y2, box.y2)
-        if box.mask is None or box.mask.shape != (box.y2 - box.y1, box.x2 - box.x1):
-            logger.warning("Leftover box at ({}, {}) has no usable mask; leaving its record unfolded",
-                           box.x1, box.y1)
-            return
-        grown = np.zeros((uy2 - uy1, ux2 - ux1), np.uint8)
-        grown[y1 - uy1:y2 - uy1, x1 - ux1:x2 - ux1] = mask
-        grown[box.y1 - uy1:box.y2 - uy1, box.x1 - ux1:box.x2 - ux1] |= box.mask
-        target = dict(x1=ux1, y1=uy1, x2=ux2, y2=uy2)
-        letters = remap_local_mask_page_space(record.get("_letters_array"), record, target)
-        record.update(**target, _mask_array=grown, _letters_array=letters)
-        for key in ("ocr_color_profile", "ocr_text_color", "ocr_text_region", "ocr_font_size"):
-            record.pop(key, None)
-        return
-    logger.warning("Leftover box at ({}, {}) matches no first-pass record; its mask stays as stored",
-                   box.x1, box.y1)
-
-
-# I-C1: residual-gated re-clean runs at most two rounds.
-LEFTOVER_PASSES = 2
 SEAM_CONTAINED = 0.5
 
 
@@ -294,19 +308,10 @@ class PageProcessingMixin:
         original_image: np.ndarray,
         preserve_regions: list[dict] | None,
     ) -> None:
-        h, w = clean_image.shape[:2]
+        from app.preserve_ink import restore_preserve_region
+
         for region in preserve_regions or []:
-            if not isinstance(region, dict):
-                continue
-            try:
-                x1 = max(0, min(w, int(region["x1"])))
-                y1 = max(0, min(h, int(region["y1"])))
-                x2 = max(0, min(w, int(region["x2"])))
-                y2 = max(0, min(h, int(region["y2"])))
-            except (KeyError, TypeError, ValueError):
-                continue
-            if x2 > x1 and y2 > y1:
-                clean_image[y1:y2, x1:x2] = original_image[y1:y2, x1:x2]
+            restore_preserve_region(clean_image, original_image, region)
 
     @staticmethod
     def _discard_page_temporaries(page_data: dict) -> None:
@@ -401,11 +406,9 @@ class PageProcessingMixin:
         from app.inpaint.cleanup_verification import verify_cleanup
         verify_cleanup(page_data, image, clean_image, preserve_regions)
         from app.render.balloon_layout import plan_balloon_regions
-        allow_merge = bool(page_data.pop("_allow_multi_box_balloon_merge", True))
         page_data["balloons"] = plan_balloon_regions(
             image, clean_image, page_data.get("boxes") or [],
             core=page_data.pop("_core_bounds", None), preserve_regions=preserve_regions or (),
-            allow_multi_box_merge=allow_merge,
         )
         write_started = time.perf_counter()
         write_image(Path(page_data["tmp_clean"]), clean_image)
@@ -483,9 +486,13 @@ class PageProcessingMixin:
                 "source_role": b.source_role,
                 "deferred_reason": b.deferred_reason,
             }
+            if getattr(b, "split_primary", False) and getattr(b, "split_parent", None):
+                rec["_split_primary"] = True
+                rec["_split_parent"] = [int(v) for v in b.split_parent]
             if core_bounds is not None:
                 cy1, cy2 = core_bounds
-                if rec["y2"] <= cy1 or rec["y1"] >= cy2:
+                cy = (rec["y1"] + rec["y2"]) / 2.0
+                if cy < cy1 or cy >= cy2:
                     rec["overlap_context_only"] = True
                     rec["ocr_eligible"] = False
             if rec.get("ocr_eligible"):
@@ -495,6 +502,9 @@ class PageProcessingMixin:
             detector_records.append(rec)
 
         assign_stable_detector_box_ids(detector_records, existing_boxes)
+        for rec in detector_records:
+            rec.pop("_split_primary", None)
+            rec.pop("_split_parent", None)
         manual_boxes = [b for b in existing_boxes if isinstance(b, dict) and b.get("manual")]
         return {
             "boxes": detector_records + manual_boxes,
@@ -511,7 +521,6 @@ class PageProcessingMixin:
         stitch_core: dict | None = None,
         supplemental_detections: list[BubbleBox] | None = None,
         seam_context_unavailable: bool = False,
-        screen=None,
         defer_chapter_ai: bool = False,
         detector=None,
         pipeline_profile=None,
@@ -559,19 +568,27 @@ class PageProcessingMixin:
             ]
             to_seg_indices: list[int] = []
             to_seg_boxes: list[BubbleBox] = []
+            ink_only_indices: set[int] = set()
             can_segment = hasattr(active_detector, "segment_boxes")
             for idx_b, rec in enumerate(non_manual):
-                if (
-                    rec.get("removed")
-                    or rec.get("overlap_context_only")
-                    or rec.get("pass1_skip_clean")
-                    or geometry_in_preserve_regions(preserve_holder, rec)
-                ):
+                if rec.get("removed") or rec.get("overlap_context_only"):
                     continue
-                if not can_segment or (
+                if geometry_in_preserve_regions(preserve_holder, rec):
+                    # Preserved boxes are never inpainted, but they still
+                    # need CTD letters: the preserve region protects that
+                    # ink, not its whole rect (ch2 p15 rect restore
+                    # revived dialogue inside the rect).
+                    if can_segment and decode_mask_value(rec.get("letters_mask")) is None:
+                        ink_only_indices.add(idx_b)
+                    else:
+                        continue
+                elif rec.get("pass1_skip_clean"):
+                    continue
+                elif not can_segment or (
                     rec.get("mask_source") != "kiuyha_fast"
                     and rec.get("safe_to_inpaint")
                     and rec.get("mask")
+                    and not _is_merged_display_record(rec)
                 ):
                     continue
                 to_seg_indices.append(idx_b)
@@ -591,11 +608,22 @@ class PageProcessingMixin:
                         bubble_mask=rec.get("bubble_mask"),
                     )
                 )
-            segmented = (
-                active_detector.segment_boxes(image, to_seg_boxes)
-                if (to_seg_boxes and can_segment)
-                else []
-            )
+            all_non_manual_cores = [
+                (int(rec["x1"]), int(rec["y1"]), int(rec["x2"]), int(rec["y2"]))
+                for rec in non_manual
+                if all(k in rec for k in ("x1", "y1", "x2", "y2"))
+            ]
+            if to_seg_boxes and can_segment:
+                import inspect
+                seg_params = inspect.signature(active_detector.segment_boxes).parameters
+                if "all_page_cores" in seg_params:
+                    segmented = active_detector.segment_boxes(
+                        image, to_seg_boxes, all_page_cores=all_non_manual_cores
+                    )
+                else:
+                    segmented = active_detector.segment_boxes(image, to_seg_boxes)
+            else:
+                segmented = []
             detector_metrics = active_detector.last_metrics() if to_seg_boxes else {}
             detect_ms = (time.perf_counter() - detect_started_at) * 1000.0
             # No screen() on the deferred path (review 3 P2.5 trade-off):
@@ -614,25 +642,56 @@ class PageProcessingMixin:
                     or rec.get("pass1_skip_clean")
                     or geometry_in_preserve_regions(preserve_holder, rec)
                 )
+                extra_records: list[dict] = []
                 if idx_b in seg_by_idx:
-                    seg = seg_by_idx[idx_b]
-                    if seg is not None:
-                        rec.update({
-                            "x1": int(seg.x1), "y1": int(seg.y1), "x2": int(seg.x2), "y2": int(seg.y2),
-                            "_mask_array": seg.mask,
-                            "_letters_array": _letters_u8(getattr(seg, "letters", None)),
-                            "bubble_mask": copy.deepcopy(getattr(seg, "bubble_mask", None)),
-                            "_core": seg.core,
-                            "mask_source": seg.mask_source,
-                            "safe_to_inpaint": bool(seg.safe_to_inpaint),
-                            "source_role": seg.source_role,
-                            "deferred_reason": seg.deferred_reason,
-                            "needs_review": bool(seg.needs_review),
-                        })
-                        if abs(float(getattr(seg, "angle_deg", 0.0) or 0.0)) > 1.0:
-                            rec["angle_deg"] = round(float(seg.angle_deg), 2)
-                            if getattr(seg, "obb", None) and len(seg.obb) == 4:
-                                rec["obb"] = [[int(p[0]), int(p[1])] for p in seg.obb]
+                    pieces = _segment_pieces(seg_by_idx[idx_b])
+                    if idx_b in ink_only_indices:
+                        seg = next(
+                            (piece for piece in pieces
+                             if getattr(piece, "letters", None) is not None),
+                            None,
+                        )
+                        if seg is not None:
+                            rec["_preserve_letters"] = _letters_u8(seg.letters)
+                            rec["_preserve_letters_rect"] = (
+                                int(seg.x1), int(seg.y1), int(seg.x2), int(seg.y2)
+                            )
+                        rec["_mask_array"] = None
+                        rec["_letters_array"] = None
+                        rec["safe_to_inpaint"] = False
+                    elif pieces:
+                        # The enclosed dialogue piece inherits the stored
+                        # record (and its translation link); sibling pieces
+                        # become fresh records with no inherited identity.
+                        primary = next(
+                            (piece for piece in pieces
+                             if getattr(piece, "split_primary", False)),
+                            None,
+                        )
+                        if primary is None:
+                            primary = next(
+                                (piece for piece in pieces
+                                 if isinstance(getattr(piece, "bubble_mask", None), dict)
+                                 and piece.bubble_mask.get("kind") == "bubble"),
+                                pieces[0],
+                            )
+                        _apply_segment_piece(rec, primary)
+                        for piece in pieces:
+                            if piece is primary:
+                                continue
+                            extra = {
+                                key: copy.deepcopy(value)
+                                for key, value in rec.items()
+                                if key not in (
+                                    "id", "mask", "letters_mask", "bubble_mask",
+                                    "_mask_array", "_letters_array", "_core",
+                                    "angle_deg", "obb", "ocr_text",
+                                    "ocr_color_profile", "ocr_text_color",
+                                    "geometry_overridden", "detector_anchor",
+                                )
+                            }
+                            _apply_segment_piece(extra, piece)
+                            extra_records.append(extra)
                     else:
                         rec["_mask_array"] = None
                         rec["_letters_array"] = None
@@ -645,6 +704,7 @@ class PageProcessingMixin:
                     if is_skipped:
                         rec["safe_to_inpaint"] = False
                 detector_records.append(rec)
+                detector_records.extend(extra_records)
             detected = []
         else:
             if use_core_detector:
@@ -666,9 +726,7 @@ class PageProcessingMixin:
                 image_height=image.shape[0],
             )
             detect_ms = (time.perf_counter() - detect_started_at) * 1000.0
-            screen_started_at = time.perf_counter()
-            art = screen(image, detected) if screen is not None and detected else set()
-            screen_ms = (time.perf_counter() - screen_started_at) * 1000.0
+            screen_ms = 0.0
 
             existing_boxes = copy.deepcopy(existing_boxes or [])
             detector_records = [
@@ -698,13 +756,17 @@ class PageProcessingMixin:
                 }
                 for b in detected
             ]
-            for index in art:
-                detector_records[index]["removed"] = True
-                detector_records[index]["screened_art"] = True
+            for rec, b in zip(detector_records, detected):
+                if getattr(b, "split_primary", False) and getattr(b, "split_parent", None):
+                    rec["_split_primary"] = True
+                    rec["_split_parent"] = [int(v) for v in b.split_parent]
 
         from app.ocr.visual_metadata import sample_source_text_color_profile, set_source_color
 
         assign_stable_detector_box_ids(detector_records, existing_boxes)
+        for rec in detector_records:
+            rec.pop("_split_primary", None)
+            rec.pop("_split_parent", None)
         old_by_id = {str(b.get("id")): b for b in existing_boxes if isinstance(b, dict) and b.get("id")}
         recovered = {}
         for box_id, old in old_by_id.items():
@@ -812,6 +874,42 @@ class PageProcessingMixin:
             manual_box.allow_rectangle_fallback = not old.get("ai_recovered")
             effective_boxes.append(manual_box)
 
+        if preserve_regions:
+            from app.preserve_ink import attach_preserve_ink, preserve_ink_mask
+
+            claimed = [
+                ((int(r["x1"]), int(r["y1"]), int(r["x2"]), int(r["y2"])),
+                 r.get("_mask_array"))
+                for r in inpainted_records
+                if r.get("_mask_array") is not None
+            ]
+            for region in preserve_regions:
+                if not isinstance(region, dict) or preserve_ink_mask(region) is not None:
+                    continue
+                for rec in detector_records:
+                    letters = rec.get("_preserve_letters")
+                    letters_rect = rec.get("_preserve_letters_rect")
+                    if letters is None:
+                        letters = rec.get("_letters_array")
+                        if letters is None:
+                            letters = decode_mask_value(rec.get("letters_mask"))
+                        letters_rect = (
+                            int(rec["x1"]), int(rec["y1"]),
+                            int(rec["x2"]), int(rec["y2"]),
+                        ) if letters is not None else None
+                    if letters is None or letters_rect is None:
+                        continue
+                    if not geometry_in_preserve_regions(
+                        {"preserve_regions": [region]},
+                        {"x1": letters_rect[0], "y1": letters_rect[1],
+                         "x2": letters_rect[2], "y2": letters_rect[3]},
+                    ) and not geometry_in_preserve_regions(
+                        {"preserve_regions": [region]}, rec
+                    ):
+                        continue
+                    if attach_preserve_ink(region, letters, letters_rect, claimed):
+                        break
+
         auto_inpaint_started_at = time.perf_counter()
         deferred_ai_items: list[dict] | None = [] if defer_chapter_ai else None
         # I-M1: always pass the profile inpaint kwargs (both manga and
@@ -841,105 +939,6 @@ class PageProcessingMixin:
                 **inpaint_opts,
             )
             auto_inpaint_metrics = self.inpainter.last_metrics()
-        deferred_regions_for_skip = [
-            {"x1": c[0], "y1": c[1], "x2": c[2], "y2": c[3]}
-            for item in (deferred_ai_items or [])
-            for c in (item["crop_box"],)
-        ]
-        second_pass_boxes = 0
-        residual_rounds = 0
-        residual_pixels = 0
-        seen: set[tuple[int, int, int, int]] = set()
-        leftover_targets = effective_boxes
-        def _run_leftover_pass(pass_boxes: list[BubbleBox]) -> None:
-            nonlocal clean_image, residual_rounds, residual_pixels, second_pass_boxes
-            residual_rounds += 1
-            residual_pixels += sum(
-                int(np.count_nonzero(box.mask > 127))
-                for box in pass_boxes if box.mask is not None
-            )
-            seen.update((box.x1, box.y1, box.x2, box.y2) for box in pass_boxes)
-            second_pass_boxes += len(pass_boxes)
-            if deferred_ai_items is None:
-                clean_image = self.inpainter.inpaint(
-                    clean_image, pass_boxes, protected_regions=preserve_regions, **inpaint_opts
-                )
-            else:
-                before = len(deferred_ai_items)
-                clean_image = self.inpainter.inpaint(
-                    clean_image, pass_boxes, protected_regions=preserve_regions,
-                    deferred_ai_items=deferred_ai_items, **inpaint_opts,
-                )
-                deferred_regions_for_skip.extend(
-                    {"x1": c[0], "y1": c[1], "x2": c[2], "y2": c[3]}
-                    for item in deferred_ai_items[before:]
-                    for c in (item["crop_box"],)
-                )
-            for box in pass_boxes:
-                _fold_leftover(inpainted_records, box)
-
-        for _ in range(LEFTOVER_PASSES if effective_boxes else 0):
-            candidates = [box for box in active_detector.leftover_boxes(clean_image, leftover_targets)
-                         if not geometry_in_preserve_regions({"preserve_regions": preserve_regions},
-                             {"x1": box.x1, "y1": box.y1, "x2": box.x2, "y2": box.y2})
-                         and not geometry_in_preserve_regions({"preserve_regions": deferred_regions_for_skip},
-                             {"x1": box.x1, "y1": box.y1, "x2": box.x2, "y2": box.y2})
-                         and (box.x1, box.y1, box.x2, box.y2) not in seen]
-            from app.inpaint.cleanup_verification import residual_gated_reclean_boxes
-
-            leftovers = residual_gated_reclean_boxes(
-                image, clean_image, candidates, leftover_targets,
-                preserve_regions=preserve_regions or (),
-            )
-            leftovers = [
-                box for box in leftovers
-                if (box.x1, box.y1, box.x2, box.y2) not in seen
-                and not geometry_in_preserve_regions(
-                    {"preserve_regions": deferred_regions_for_skip},
-                    {"x1": box.x1, "y1": box.y1, "x2": box.x2, "y2": box.y2},
-                )
-            ]
-            if not leftovers:
-                break
-            seen.update((box.x1, box.y1, box.x2, box.y2) for box in candidates)
-            _run_leftover_pass(leftovers)
-            leftover_targets = leftovers
-
-        if residual_rounds < 2 and hasattr(active_detector, "page_leftover_boxes"):
-            from app.inpaint.cleanup_verification import residual_gated_reclean_boxes
-
-            page_cands = [
-                box for box in active_detector.page_leftover_boxes(clean_image)
-                if not geometry_in_preserve_regions({"preserve_regions": preserve_regions},
-                    {"x1": box.x1, "y1": box.y1, "x2": box.x2, "y2": box.y2})
-                and not geometry_in_preserve_regions({"preserve_regions": deferred_regions_for_skip},
-                    {"x1": box.x1, "y1": box.y1, "x2": box.x2, "y2": box.y2})
-                and (box.x1, box.y1, box.x2, box.y2) not in seen
-            ]
-            if page_cands:
-                # Pass effective_boxes as targets so bubble_mask metadata can be inherited,
-                # skipping non-candidate targets so only page_cands rectangles run.
-                page_leftovers = [
-                    box for box in residual_gated_reclean_boxes(
-                        image, clean_image, page_cands, effective_boxes,
-                        preserve_regions=preserve_regions or (),
-                    )
-                    if box.source_model == "page_post_clean_rescue"
-                    or any(
-                        box.x1 == c.x1 and box.y1 == c.y1 and box.x2 == c.x2 and box.y2 == c.y2
-                        for c in page_cands
-                    )
-                ]
-                page_leftovers = [
-                    box for box in page_leftovers
-                    if (box.x1, box.y1, box.x2, box.y2) not in seen
-                    and not geometry_in_preserve_regions(
-                        {"preserve_regions": deferred_regions_for_skip},
-                        {"x1": box.x1, "y1": box.y1, "x2": box.x2, "y2": box.y2},
-                    )
-                ]
-                if page_leftovers:
-                    _run_leftover_pass(page_leftovers)
         auto_inpaint_ms = (time.perf_counter() - auto_inpaint_started_at) * 1000.0
 
         tmp_clean_path = processed_dir / f"clean_{img_path.name}.{uuid.uuid4().hex[:12]}.tmp.png"
@@ -968,9 +967,36 @@ class PageProcessingMixin:
         if deferred_regions:
             detection_issues.append("deferred_regions")
         if not detector_records:
+            # Item 43: require evidence of a text-like glyph cluster (not raw art
+            # contrast gray.std()) before flagging content_heavy_zero_box, eliminating
+            # false positives on pure artwork panels.
             gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
             if float(gray.std()) > DETECTION_CONTENT_STD_MIN:
-                detection_issues.append("content_heavy_zero_box")
+                edges_z = cv2.Canny(gray, 100, 220)
+                n_cc_z, _, stats_z, _ = cv2.connectedComponentsWithStats(edges_z, connectivity=8)
+                glyph_centers: list[tuple[int, int]] = []
+                for ci in range(1, n_cc_z):
+                    cw_z = int(stats_z[ci, cv2.CC_STAT_WIDTH])
+                    ch_z = int(stats_z[ci, cv2.CC_STAT_HEIGHT])
+                    ca_z = int(stats_z[ci, cv2.CC_STAT_AREA])
+                    if 4 <= cw_z <= 48 and 8 <= ch_z <= 56 and ca_z >= 14:
+                        cx_z = int(stats_z[ci, cv2.CC_STAT_LEFT]) + cw_z // 2
+                        cy_z = int(stats_z[ci, cv2.CC_STAT_TOP]) + ch_z // 2
+                        glyph_centers.append((cx_z, cy_z))
+                # Check if at least 12 glyph-like components sit in a tight 240x160 band.
+                has_text_cluster = False
+                if len(glyph_centers) >= 12:
+                    glyph_centers.sort(key=lambda pt: pt[1])
+                    for gi in range(len(glyph_centers) - 11):
+                        y_lo = glyph_centers[gi][1]
+                        band = [pt[0] for pt in glyph_centers[gi : gi + 24] if pt[1] - y_lo <= 140]
+                        if len(band) >= 12:
+                            band.sort()
+                            if any(band[bi + 11] - band[bi] <= 260 for bi in range(len(band) - 11)):
+                                has_text_cluster = True
+                                break
+                if has_text_cluster:
+                    detection_issues.append("content_heavy_zero_box")
         detection_state = "needs_review" if detection_issues else "verified"
         inpainter = self.inpainter
         inpaint_model_path = getattr(inpainter, "lama_model_path", None)
@@ -999,10 +1025,7 @@ class PageProcessingMixin:
                 "authorized": len(effective_boxes),
                 "review_only": len(unverified_regions),
                 "deferred": len(deferred_regions),
-                "second_pass_boxes": second_pass_boxes,
-                "residual_reclean_rounds": residual_rounds,
-                "residual_pixels": residual_pixels,
-                "screened_art": len(art),
+                "screened_art": 0,
             },
             "auto_inpaint": auto_inpaint_metrics,
             "manual_inpaint": {},
@@ -1021,17 +1044,16 @@ class PageProcessingMixin:
             "tmp_clean": tmp_clean_path.as_posix(),
             "boxes": [
                 {
-                    **{k: v for k, v in record.items() if k not in ("_mask_array", "_letters_array", "_core")},
+                    **{k: v for k, v in record.items() if k not in ("_mask_array", "_letters_array", "_core",
+                                              "_preserve_letters", "_preserve_letters_rect")},
                     "mask": encode_mask(record.get("_mask_array")),
                     "letters_mask": encode_mask(record.get("_letters_array")),
                 }
                 for record in detector_records
             ],
             "balloons": [],
+            "preserve_regions": copy.deepcopy(preserve_regions) if preserve_regions is not None else None,
             "_core_bounds": core_bounds,
-            "_allow_multi_box_balloon_merge": bool(
-                getattr(pipeline_profile, "allow_multi_box_balloon_merge", True)
-            ),
             "detection_state": detection_state,
             "detection_issues": detection_issues,
             "unverified_regions": unverified_regions,

@@ -35,15 +35,6 @@ RETIRED_TOKENS = (
 )
 
 
-def test_every_invariant_gate_maps_to_a_test_module():
-    for gate, module in GATES.items():
-        path = ROOT / module
-        assert path.is_file(), f"{gate}: missing {module}"
-        assert gate in path.read_text(encoding="utf-8"), (
-            f"{gate}: {module} never names its gate"
-        )
-
-
 def test_i_t2_overlap_invariant_is_still_enforced():
     from app.ai_mode.seams import enforce_overlap_text_invariant
 

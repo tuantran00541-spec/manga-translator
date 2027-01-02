@@ -2,7 +2,7 @@
   const HEAD = { "X-Manga-Agent": "1" };
   const VERBS = {
     "": "Lệnh lỗi",
-    list_dir: "Xem thư mục", read_file: "Đọc", search: "Tìm", glob: "Tìm tệp", write_file: "Ghi", edit_file: "Sửa",
+    read: "Đọc", write: "Ghi", browser: "Mở web", list_dir: "Xem thư mục", read_file: "Đọc", search: "Tìm", glob: "Tìm tệp", write_file: "Ghi", edit_file: "Sửa",
     run_command: "Chạy", web_fetch: "Tải trang", skill: "Kỹ năng", todo_write: "Kế hoạch",
     plugin_write: "Ghi phần mở rộng", task: "Tác vụ con", spawn_agent: "Tạo tác vụ con", wait_agent: "Chờ tác vụ con",
     send_input: "Nhắn tác vụ con", close_agent: "Đóng tác vụ con", memory: "Ghi nhớ", ask_user: "Hỏi người dùng",
@@ -16,7 +16,7 @@
   };
 
   const TALLY = {
-    run_command: ["chạy", "lệnh"], read_file: ["đọc", "tệp"], edit_file: ["sửa", "tệp"], write_file: ["sửa", "tệp"],
+    run_command: ["chạy", "lệnh"], read: ["đọc", "tệp"], write: ["sửa", "tệp"], browser: ["duyệt", "trang"], read_file: ["đọc", "tệp"], edit_file: ["sửa", "tệp"], write_file: ["sửa", "tệp"],
     create: ["chạy", "công cụ"],
     spawn_agent: ["tạo", "tác vụ con"], wait_agent: ["chờ", "tác vụ con"],
     send_input: ["nhắn", "tác vụ con"], close_agent: ["đóng", "tác vụ con"], memory: ["ghi nhớ", "mục"],
@@ -26,6 +26,38 @@
     job_output: ["đọc", "tác vụ"], job_stop: ["dừng", "tác vụ"],
     schedule_create: ["hẹn", "lượt"], web_search: ["tìm web", "lần"],
   };
+
+  const VERBS_EN = {
+    "": "Tool error",
+    read: "Read", write: "Write", browser: "Browse", list_dir: "List", read_file: "Read", search: "Search", glob: "Find files", write_file: "Write", edit_file: "Edit",
+    run_command: "Run", web_fetch: "Fetch page", skill: "Skill", todo_write: "Plan",
+    plugin_write: "Write extension", task: "Subtask", spawn_agent: "Spawn agent", wait_agent: "Wait for agent",
+    send_input: "Message agent", close_agent: "Close agent", memory: "Memory", ask_user: "Ask user",
+    goal_done: "Goal done", findings_append: "Record findings",
+    symbols: "Find symbol", web_search: "Web search", web_download: "Download", view_image: "View image",
+    tool_search: "Find tool", create: "Create tool", run_script: "Run script", fan_out: "Run parallel",
+    job_output: "Read job", job_input: "Job input", job_stop: "Stop job",
+    context_notes: "Notes", new_context: "New context",
+    schedule_create: "Schedule", schedule_list: "Schedules", schedule_delete: "Cancel schedule",
+    use_model: "Use paid model",
+  };
+  const TALLY_EN = {
+    run_command: ["ran", "commands"], read: ["read", "files"], write: ["edited", "files"], browser: ["browsed", "pages"], read_file: ["read", "files"], edit_file: ["edited", "files"], write_file: ["edited", "files"],
+    create: ["ran", "tools"],
+    spawn_agent: ["spawned", "agents"], wait_agent: ["waited for", "agents"],
+    send_input: ["messaged", "agents"], close_agent: ["closed", "agents"], memory: ["saved", "memories"],
+    list_dir: ["listed", "folders"], search: ["searched", "times"], glob: ["searched", "times"], symbols: ["searched", "times"],
+    web_fetch: ["fetched", "pages"], skill: ["opened", "skills"], task: ["ran", "subtasks"], mcp: ["called", "MCP tools"],
+    run_script: ["ran", "scripts"], fan_out: ["ran", "parallel batches"], job_input: ["sent input to", "jobs"],
+    job_output: ["read", "jobs"], job_stop: ["stopped", "jobs"],
+    schedule_create: ["scheduled", "runs"], web_search: ["searched web", "times"],
+  };
+  const langPick = (vi, en) => new Proxy(vi, {
+    get: (t, k) => (document.documentElement.dataset.uiLang === "en" && k in en ? en[k] : t[k]),
+    has: (t, k) => k in t || k in en,
+  });
+  const VERBS_L = langPick(VERBS, VERBS_EN);
+  const TALLY_L = langPick(TALLY, TALLY_EN);
 
   const $ = (id) => document.getElementById(id);
 
@@ -62,14 +94,22 @@
     return node;
   }
 
+  function scrollHost() {
+    const stage = document.querySelector(".app-stage");
+    if (stage && stage.scrollHeight > stage.clientHeight + 2) return stage;
+    return document.scrollingElement || document.documentElement;
+  }
+
   function nearBottom() {
-    return window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 160;
+    const sc = scrollHost();
+    return sc.clientHeight + sc.scrollTop >= sc.scrollHeight - 160;
   }
 
   // Smooth stick-to-bottom: ease toward the tail on rAF instead of teleporting
   // on every poll (the OpenCode/macOS feel). Any manual scroll input cancels.
   let followRaf = 0;
-  const cancelFollow = () => { if (followRaf) cancelAnimationFrame(followRaf); followRaf = 0; };
+  let followLastTs = 0;
+  const cancelFollow = () => { if (followRaf) cancelAnimationFrame(followRaf); followRaf = 0; followLastTs = 0; };
   window.addEventListener("wheel", cancelFollow, { passive: true });
   window.addEventListener("touchstart", cancelFollow, { passive: true });
   window.addEventListener("keydown", (e) => {
@@ -77,15 +117,21 @@
   });
   function follow(stick) {
     if (!stick || followRaf) return;
+    const sc = scrollHost();
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      window.scrollTo({ top: document.documentElement.scrollHeight });
+      sc.scrollTop = sc.scrollHeight;
       return;
     }
-    const step = () => {
-      const max = document.documentElement.scrollHeight - window.innerHeight;
-      const diff = max - window.scrollY;
-      if (diff <= 1) { followRaf = 0; return; }
-      window.scrollTo(0, window.scrollY + Math.max(1, diff * 0.2));
+    const step = (now) => {
+      const host = scrollHost();
+      const max = host.scrollHeight - host.clientHeight;
+      const diff = max - host.scrollTop;
+      if (diff <= 1) { followRaf = 0; followLastTs = 0; return; }
+      const dt = followLastTs ? Math.min(48, Math.max(4, now - followLastTs)) : 16;
+      followLastTs = now;
+      // Frame-rate-independent exponential ease (~22% per 16ms frame).
+      const factor = 1 - Math.pow(0.78, dt / 16);
+      host.scrollTop = host.scrollTop + Math.max(1, diff * factor);
       followRaf = requestAnimationFrame(step);
     };
     followRaf = requestAnimationFrame(step);
@@ -93,19 +139,42 @@
 
   function inline(text) {
     const out = document.createDocumentFragment();
-    String(text).split(/(`[^`\n]+`|\*\*[^*\n]+\*\*|~~[^~\n]+~~|\*[^*\n]+\*|\[[^\]\n]+\]\(https?:\/\/[^\s)]+\))/).forEach((part) => {
+    const codes = [];
+    const safe = String(text).replace(/`([^`\n]+)`/g, (_, inner) => {
+      const idx = codes.push(inner) - 1;
+      return `\u0000C${idx}\u0000`;
+    });
+    const appendPlain = (parent, s) => {
+      String(s).split(/(\u0000C\d+\u0000)/).forEach((seg) => {
+        const m = /^\u0000C(\d+)\u0000$/.exec(seg);
+        if (m) parent.append(el("code", "", codes[Number(m[1])]));
+        else if (seg) parent.append(document.createTextNode(seg));
+      });
+    };
+    safe.split(/(\*\*[^*\n]+\*\*|~~[^~\n]+~~|\*[^*\n]+\*|\[[^\]\n]+\]\(https?:\/\/[^\s)]+\))/).forEach((part) => {
       const link = /^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)$/.exec(part);
-      if (/^`[^`]+`$/.test(part)) out.append(el("code", "", part.slice(1, -1)));
-      else if (/^\*\*[^*]+\*\*$/.test(part)) out.append(el("strong", "", part.slice(2, -2)));
-      else if (/^~~[^~]+~~$/.test(part)) out.append(el("del", "", part.slice(2, -2)));
-      else if (/^\*[^*]+\*$/.test(part) && part.length > 2) out.append(el("em", "", part.slice(1, -1)));
-      else if (link) {
-        const a = el("a", "", link[1]);
+      if (/^\*\*[^*]+\*\*$/.test(part)) {
+        const st = el("strong");
+        appendPlain(st, part.slice(2, -2));
+        out.append(st);
+      } else if (/^~~[^~]+~~$/.test(part)) {
+        const dl = el("del");
+        appendPlain(dl, part.slice(2, -2));
+        out.append(dl);
+      } else if (/^\*[^*]+\*$/.test(part) && part.length > 2) {
+        const em = el("em");
+        appendPlain(em, part.slice(1, -1));
+        out.append(em);
+      } else if (link) {
+        const a = el("a");
+        appendPlain(a, link[1]);
         a.href = link[2];
         a.target = "_blank";
         a.rel = "noopener noreferrer";
         out.append(a);
-      } else if (part) out.append(document.createTextNode(part));
+      } else if (part) {
+        appendPlain(out, part);
+      }
     });
     return out;
   }
@@ -188,49 +257,169 @@
     return tblWrap;
   }
 
+  let mermaidPromise = null;
+  let mermaidSeq = 0;
+  function loadMermaid() {
+    if (window.mermaid) return Promise.resolve(window.mermaid);
+    if (mermaidPromise) return mermaidPromise;
+    mermaidPromise = new Promise((resolve, reject) => {
+      const s = document.createElement("script");
+      s.src = "/static/vendor/mermaid.min.js";
+      s.async = true;
+      s.onload = () => {
+        try {
+          window.mermaid?.initialize({
+            startOnLoad: false,
+            theme: "dark",
+            securityLevel: "strict",
+            fontFamily: "inherit",
+            themeVariables: {
+              darkMode: true,
+              background: "transparent",
+              primaryColor: "#1f2430",
+              primaryTextColor: "#eef1f6",
+              primaryBorderColor: "#3a4254",
+              lineColor: "#8b97ad",
+              secondaryColor: "#181c24",
+              tertiaryColor: "#14171f",
+            },
+          });
+          resolve(window.mermaid);
+        } catch (err) {
+          reject(err);
+        }
+      };
+      s.onerror = () => reject(new Error("Could not load mermaid.min.js"));
+      document.head.appendChild(s);
+    });
+    return mermaidPromise;
+  }
+
+  function mermaidCard(code) {
+    const clean = String(code || "").replace(/^\n+|\n+$/g, "");
+    const card = el("div", "agent-code-card agent-mermaid-card");
+    const head = el("div", "agent-code-head");
+    const acts = el("div", "agent-mermaid-acts");
+    let showingCode = false;
+
+    const stage = el("div", "agent-mermaid-stage");
+    stage.append(el("span", "agent-mermaid-loading", "Đang vẽ sơ đồ…"));
+    const pre = el("pre", "agent-pre agent-mermaid-src", clean);
+    pre.hidden = true;
+
+    const toggle = button("Code", "agent-code-copy", () => {
+      showingCode = !showingCode;
+      stage.hidden = showingCode;
+      pre.hidden = !showingCode;
+      toggle.textContent = showingCode ? "Sơ đồ" : "Code";
+    });
+    const copy = button("Sao chép", "agent-code-copy", () => {
+      navigator.clipboard?.writeText(clean).then(() => {
+        copy.textContent = "Đã chép";
+        setTimeout(() => { copy.textContent = "Sao chép"; }, 1400);
+      });
+    });
+
+    acts.append(toggle, copy);
+    head.append(el("span", "agent-code-lang", "DIAGRAM"), acts);
+    card.append(head, stage, pre);
+
+    const id = `agent-mmd-${Date.now()}-${++mermaidSeq}`;
+    loadMermaid()
+      .then((mmd) => mmd.render(id, clean))
+      .then((res) => {
+        const parsed = new DOMParser().parseFromString(res.svg || "", "image/svg+xml");
+        const svgEl = parsed.documentElement && parsed.documentElement.tagName.toLowerCase() === "svg"
+          ? document.importNode(parsed.documentElement, true)
+          : null;
+        if (svgEl) {
+          svgEl.removeAttribute("height");
+          svgEl.style.maxWidth = "100%";
+          svgEl.style.height = "auto";
+          stage.replaceChildren(svgEl);
+        } else {
+          stage.replaceChildren();
+        }
+      })
+      .catch(() => {
+        // Fallback to raw code if syntax is invalid or mermaid failed to load.
+        showingCode = true;
+        stage.hidden = true;
+        pre.hidden = false;
+        toggle.hidden = true;
+      });
+    return card;
+  }
+
   function prose(text) {
     const wrap = el("div", "agent-prose");
-    const raw = String(text || "");
-    const parts = raw.split(/```([\w-]*)\n?/);
-    for (let i = 0; i < parts.length; i += 2) {
-      const chunk = parts[i];
-      if (chunk) {
-        // Normalize headings and insert a blank line before a table header when the model omits it.
-        const norm = chunk
-          .replace(/^(#{1,4} .*)\n(?=\S)/gm, "$1\n\n")
-          .replace(/^([^\n|][^\n]*)\n(\|[^\n]+\|\n\|?(?:\s*:?-{2,}:?\s*\|))/gm, "$1\n\n$2");
-        norm.split(/\n{2,}/).forEach((block) => {
-          const lines = block.split("\n").filter((l) => l.trim());
-          if (!lines.length) return;
-          if (lines.length >= 2 && lines[0].includes("|") && isTableSep(lines[1])) {
-            wrap.append(renderTableBlock(lines));
-          } else if (lines.length === 1 && /^\s*(?:---+|\*\*\*+|___+)\s*$/.test(lines[0])) {
-            wrap.append(el("hr", "agent-hr"));
-          } else if (lines.every((l) => /^\s*>\s?/.test(l))) {
-            const q = el("blockquote", "agent-quote");
-            lines.forEach((l, n) => { if (n) q.append(el("br")); q.append(inline(l.replace(/^\s*>\s?/, ""))); });
-            wrap.append(q);
-          } else if (lines.every((l) => /^\s*[-*] /.test(l)) || lines.every((l) => /^\s*\d+[.)] /.test(l))) {
-            const list = el(/^\s*\d/.test(lines[0]) ? "ol" : "ul");
-            lines.forEach((l) => { const item = el("li"); item.append(inline(l.replace(/^\s*(?:[-*]|\d+[.)]) /, ""))); list.append(item); });
-            wrap.append(list);
-          } else if (/^#{1,4} /.test(lines[0]) && lines.length === 1) {
-            const head = el("p", "agent-prose-head");
-            head.append(inline(lines[0].replace(/^#+ /, "")));
-            wrap.append(head);
-          } else {
-            const para = el("p");
-            lines.forEach((l, n) => { if (n) para.append(el("br")); para.append(inline(l)); });
-            wrap.append(para);
-          }
-        });
+    wrap.dataset.noI18n = "1";
+    const raw = String(text || "").replace(/\r\n/g, "\n");
+    // Line-by-line fenced code scanner so multiple code blocks never desync.
+    const segments = [];
+    let buf = [];
+    let inFence = false;
+    let fenceLang = "code";
+    let fenceMark = "```";
+    for (const line of raw.split("\n")) {
+      const mOpen = !inFence && /^\s*(`{3,})([\w.+-]*)\s*$/.exec(line);
+      const mClose = inFence && new RegExp(`^\\s*${fenceMark}\\s*$`).test(line);
+      if (mOpen) {
+        if (buf.length) segments.push({ type: "prose", text: buf.join("\n") });
+        buf = [];
+        inFence = true;
+        fenceMark = mOpen[1];
+        fenceLang = mOpen[2] || "code";
+      } else if (mClose) {
+        segments.push({ type: "code", lang: fenceLang, text: buf.join("\n") });
+        buf = [];
+        inFence = false;
+        fenceLang = "code";
+      } else {
+        buf.push(line);
       }
-      if (i + 2 < parts.length) {
-        const lang = parts[i + 1] || "code";
-        const body = parts[i + 2] || "";
-        wrap.append(codeCard(body, lang));
-        i += 1;
+    }
+    if (buf.length) {
+      segments.push(inFence
+        ? { type: "code", lang: fenceLang, text: buf.join("\n") }
+        : { type: "prose", text: buf.join("\n") });
+    }
+    for (const seg of segments) {
+      if (seg.type === "code") {
+        wrap.append(seg.lang.toLowerCase() === "mermaid" ? mermaidCard(seg.text) : codeCard(seg.text, seg.lang));
+        continue;
       }
+      const chunk = seg.text;
+      if (!chunk.trim()) continue;
+      // Normalize headings and insert a blank line before a table header when the model omits it.
+      const norm = chunk
+        .replace(/^(#{1,4} .*)\n(?=\S)/gm, "$1\n\n")
+        .replace(/^([^\n|][^\n]*)\n(\|[^\n]+\|\n\|?(?:\s*:?-{2,}:?\s*\|))/gm, "$1\n\n$2");
+      norm.split(/\n{2,}/).forEach((block) => {
+        const lines = block.split("\n").filter((l) => l.trim());
+        if (!lines.length) return;
+        if (lines.length >= 2 && lines[0].includes("|") && isTableSep(lines[1])) {
+          wrap.append(renderTableBlock(lines));
+        } else if (lines.length === 1 && /^\s*(?:---+|\*\*\*+|___+)\s*$/.test(lines[0])) {
+          wrap.append(el("hr", "agent-hr"));
+        } else if (lines.every((l) => /^\s*>\s?/.test(l))) {
+          const q = el("blockquote", "agent-quote");
+          lines.forEach((l, n) => { if (n) q.append(el("br")); q.append(inline(l.replace(/^\s*>\s?/, ""))); });
+          wrap.append(q);
+        } else if (lines.every((l) => /^\s*[-*] /.test(l)) || lines.every((l) => /^\s*\d+[.)] /.test(l))) {
+          const list = el(/^\s*\d/.test(lines[0]) ? "ol" : "ul");
+          lines.forEach((l) => { const item = el("li"); item.append(inline(l.replace(/^\s*(?:[-*]|\d+[.)]) /, ""))); list.append(item); });
+          wrap.append(list);
+        } else if (/^#{1,4} /.test(lines[0]) && lines.length === 1) {
+          const head = el("p", "agent-prose-head");
+          head.append(inline(lines[0].replace(/^#+ /, "")));
+          wrap.append(head);
+        } else {
+          const para = el("p");
+          lines.forEach((l, n) => { if (n) para.append(el("br")); para.append(inline(l)); });
+          wrap.append(para);
+        }
+      });
     }
     return wrap;
   }
@@ -292,12 +481,57 @@
     return icon;
   }
 
+  function _shortReadQuery(a) {
+    const raw = String(a.q || (Array.isArray(a.paths) ? a.paths.join(", ") : "") || "").trim();
+    if (!raw) return "all";
+    const compactPath = (s) => s.replace(/[A-Za-z]:[\\/][^,\s\[\]]+/g, (m) => {
+      const parts = m.replace(/\\/g, "/").split("/").filter(Boolean);
+      return parts.length > 3 ? parts.slice(-3).join("/") : parts.join("/");
+    });
+    const out = compactPath(raw) + (a.lines ? ` [${a.lines}]` : "");
+    return out.length > 96 ? `${out.slice(0, 93)}…` : out;
+  }
+
   function toolBadge(c) {
     const name = c.name || "";
-    const path = String((c.args || {}).path || "");
+    const args = c.args || {};
+    const path = String(args.path || "");
     const dot = path.lastIndexOf(".");
     const ext = dot > -1 ? path.slice(dot + 1).toLowerCase() : "";
     const wrap = el("span", "agent-row-icon");
+    if (name === "read") {
+      const q = String(args.q || (Array.isArray(args.paths) ? args.paths[0] : "") || "").trim();
+      const ql = q.toLowerCase();
+      if (ql.startsWith("search ") || ql.startsWith("web ") || ql.startsWith("http://") || ql.startsWith("https://")) {
+        wrap.append(svgIcon(["M7 3A4 4 0 1 0 7 11A4 4 0 1 0 7 3", "M10.2 10.2L13.5 13.5"]));
+        return wrap;
+      }
+      const firstFile = q.split(",")[0].replace(/\s*\[.*$/, "").replace(/:\d.*$/, "").replace(/^outline\s+/i, "").trim();
+      const fdot = firstFile.lastIndexOf(".");
+      const fext = fdot > -1 ? firstFile.slice(fdot + 1).toLowerCase() : "";
+      if (fext && /^[a-z0-9]{1,4}$/.test(fext) && !ql.startsWith("all")) {
+        wrap.append(el("span", "agent-ext-badge", fext.toUpperCase()));
+        return wrap;
+      }
+      wrap.append(svgIcon(["M4 2.5H9.5L12.5 5.5V13.5H4Z", "M9.5 2.5V5.5H12.5"]));
+      return wrap;
+    }
+    if (name === "browser") {
+      wrap.append(svgIcon(["M8 2a6 6 0 1 0 0 12A6 6 0 0 0 8 2Z", "M2.5 8h11", "M8 2c1.8 1.6 1.8 10.4 0 12", "M8 2c-1.8 1.6-1.8 10.4 0 12"]));
+      return wrap;
+    }
+    if (name === "write") {
+      const firstPath = Array.isArray(args.files) && args.files[0]?.path ? String(args.files[0].path) : path;
+      const cleanP = firstPath.replace(/\s*\[.*$/, "").trim();
+      const edot = cleanP.lastIndexOf(".");
+      const eext = edot > -1 ? cleanP.slice(edot + 1).toLowerCase() : "";
+      if (eext && /^[a-z0-9]{1,4}$/.test(eext)) {
+        wrap.append(el("span", "agent-ext-badge", eext.toUpperCase()));
+        return wrap;
+      }
+      wrap.append(svgIcon(["M10.8 2.8L13.2 5.2L5.8 12.6L2.8 13.2L3.4 10.2Z"]));
+      return wrap;
+    }
     if ((name === "edit_file" || name === "write_file" || name === "read_file" || name === "plugin_write") && ext && /^[a-z0-9]{1,4}$/.test(ext)) {
       wrap.append(el("span", "agent-ext-badge", ext.toUpperCase()));
       return wrap;
@@ -320,6 +554,20 @@
 
   function rowTarget(c) {
     const a = c.args || {};
+    if (c.name === "read") {
+      return _shortReadQuery(a);
+    }
+    if (c.name === "browser") {
+      const q = String(a.q || "snap").trim();
+      return q.length > 90 ? `${q.slice(0, 87)}…` : q;
+    }
+    if (c.name === "write") {
+      if (Array.isArray(a.files) && a.files.length) {
+        const names = a.files.map((f) => shortPath(String((f || {}).path || "").replace(/\s*\[.*$/, ""))).filter(Boolean);
+        return names.length <= 2 ? names.join(", ") : `${names[0]}, ${names[1]} (+${names.length - 2})`;
+      }
+      return shortPath(a.path) + (a.delete ? " (xóa)" : "");
+    }
     if (c.name === "read_file" || c.name === "edit_file" || c.name === "write_file" || c.name === "view_image") {
       const base = shortPath(a.path);
       if (c.name === "read_file" && a.start_line && a.end_line) return `${base} #L${a.start_line}-${a.end_line}`;
@@ -343,6 +591,25 @@
   function diffStats(c) {
     const a = c.args || {};
     const count = (s) => (String(s || "").match(/\n/g) || []).length + (s ? 1 : 0);
+    if (c.name === "write") {
+      const items = Array.isArray(a.files) && a.files.length ? a.files : [a];
+      let add = 0, rem = 0;
+      for (const it of items) {
+        if (!it || typeof it !== "object") continue;
+        if (it.content != null) { add += count(it.content); }
+        else if (Array.isArray(it.edits) && it.edits.length) {
+          for (const e of it.edits) {
+            if (!e) continue;
+            add += count(e.new ?? e.new_text);
+            rem += count(e.old ?? e.old_text);
+          }
+        } else {
+          add += count(it.new ?? it.new_text);
+          rem += count(it.old ?? it.old_text);
+        }
+      }
+      return (add || rem) ? [add, rem] : null;
+    }
     if (c.name === "edit_file") return editPairs(a).reduce((t, e) => [t[0] + count((e || {}).new_text), t[1] + count((e || {}).old_text)], [0, 0]);
     if (c.name === "write_file") return [count(a.content), 0];
     return null;
@@ -356,12 +623,13 @@
 
   function formatTokens(n) {
     const val = Number(n || 0);
+    if (val >= 1_000_000) return `${(val / 1_000_000).toFixed(val >= 10_000_000 ? 1 : 2)}M`;
     return val >= 1000 ? `${(val / 1000).toFixed(1)}k` : String(val);
   }
 
   window._AgentUI = {
-    VERBS,
-    TALLY,
+    VERBS: VERBS_L,
+    TALLY: TALLY_L,
     $,
     store,
     call,
