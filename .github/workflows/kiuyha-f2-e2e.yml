@@ -101,10 +101,10 @@ jobs:
       MANGA_ORT_PROVIDER: cpu
     steps:
       - name: Checkout rig (main)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Checkout pinned app (f4f39e792)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ env.APP_REF }}
           path: appcopy-pin
@@ -224,10 +224,10 @@ jobs:
       MANGA_ORT_PROVIDER: cpu
     steps:
       - name: Checkout rig (main)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Checkout pinned app (f4f39e792)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ env.APP_REF }}
           path: appcopy-pin
@@ -279,7 +279,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Setup Python 3.12
         uses: actions/setup-python@v5
         with:

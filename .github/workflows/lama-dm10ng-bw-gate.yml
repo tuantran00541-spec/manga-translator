@@ -64,7 +64,7 @@ jobs:
       OMP_NUM_THREADS: "2"
       PYTHONDONTWRITEBYTECODE: "1"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Download eval package + B/W pages + models
         env:
@@ -161,7 +161,7 @@ jobs:
       OMP_NUM_THREADS: "2"
       PYTHONDONTWRITEBYTECODE: "1"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Download eval package + ch124/wudang glow assets + models
         env:
@@ -255,7 +255,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Download shard artifacts
         uses: actions/download-artifact@v4

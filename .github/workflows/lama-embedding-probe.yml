@@ -40,7 +40,7 @@ jobs:
       matrix:
         variant: [emb, ctl]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: actions/setup-python@v5
         with:
@@ -131,7 +131,7 @@ jobs:
       MANGA_ORT_INTRA_OP_THREADS: "2"
       PYTHONDONTWRITEBYTECODE: "1"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Download eval package + assets + models
         env:
@@ -236,7 +236,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Download gate artifact
         uses: actions/download-artifact@v4
