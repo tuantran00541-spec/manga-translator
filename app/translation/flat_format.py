@@ -1,6 +1,6 @@
 """Flat line-based LLM output formats & dual parsers (flat-first, JSON fallback).
 
-Replaces fragile nested JSON outputs on Pass 1, Pass 1.5, Pass 2, and Genre
+Replaces fragile nested JSON outputs on Pass 1, Pass 2, and Genre
 classification so:
 - Dialogue quotes/colons/pipes never break syntax.
 - Partial truncation (finish_reason == "length") keeps all complete lines
@@ -174,30 +174,3 @@ def format_pass2_script_lines(chunk: list[dict[str, Any]]) -> str:
             line += f" [ocr: {ocr}]"
         lines.append(line)
     return "\n".join(lines)
-
-
-def parse_pass15_flat(raw_text: str, box_count: int) -> list[int] | None:
-    """Parse flat comma/space-separated Pass 1.5 IDs or NONE; returns None to let JSON fallback run."""
-    text = _THINK_RE.sub("", str(raw_text or "")).strip()
-    if not text or ("{" in text and '"save"' in text):
-        return None
-    # Strip code fences
-    cleaned_lines = [ln.strip() for ln in text.splitlines() if ln.strip() and not _FENCE_LINE_RE.match(ln)]
-    if not cleaned_lines:
-        return None
-    joined = " ".join(cleaned_lines).strip()
-    if joined.upper() in ("NONE", "EMPTY", "[]", "0"):
-        return []
-    # Accept strictly numbers separated by commas/spaces/semicolons
-    if not re.fullmatch(r"[\d\s,;]+", joined):
-        return None
-    out: list[int] = []
-    for tok in re.split(r"[\s,;]+", joined):
-        if not tok:
-            continue
-        n = int(tok)
-        if not 1 <= n <= box_count:
-            raise ValueError(f"pass15: save entry {n} out of range 1..{box_count}")
-        if n not in out:
-            out.append(n)
-    return sorted(out)

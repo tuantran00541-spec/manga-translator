@@ -822,9 +822,6 @@ class AIModeJobManager:
                 carried = report_carry.get(key)
                 if isinstance(carried, list) and carried:
                     job.report[key] = list(carried)
-            carried_p15 = report_carry.get("pass15_save") or report_carry.get("pass15")
-            if isinstance(carried_p15, dict) and carried_p15:
-                job.report["pass15_save"] = dict(carried_p15)
         job.stages = {
             key: {"label": label, "status": "pending", "done": 0, "total": 0, "detail": "", "elapsed_s": None}
             for key, label in STAGES

@@ -1088,8 +1088,8 @@ def post_single_completion(
 ) -> tuple[str, dict[str, Any]]:
     """Shared one-shot OpenAI/Gemini completion through api_proxy.proxy_post.
 
-    Used by Pass 1.5 save filter and Project Mode chapter summarization so
-    neither module duplicates auth/reasoning/proxy_post/ledger boilerplate.
+    Used by Project Mode chapter summarization and other one-shot callers so
+    callers do not duplicate auth/reasoning/proxy_post/ledger boilerplate.
     Returns ``(output_text, meta)``.
     """
     if not api_key:
