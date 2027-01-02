@@ -6,13 +6,61 @@ import json
 
 from app import series_memory
 from app.ai_mode.job_compat import _j
-from app.config import OUTPUT_DIR
+from app.config import OUTPUT_DIR, PROCESSED_DIR, RAW_DIR
 from app.manifest_utils import (
     get_manifest_lock,
     load_manifest_raw,
     save_manifest_raw,
 )
-from app.render.identity import _signature_context
+from app.render.identity import _signature_context, _signature_context_full
+
+
+def _prune_completed_chapter_intermediates(chapter_id: str, manifest: dict) -> int:
+    """After a chapter finishes rendering every active page, remove intermediate
+    sliced raw PNGs and processed clean/mask files while preserving default raw
+    images (RAW_DIR/<cid>/*), rendered dialogue outputs (OUTPUT_DIR/<cid>/page_*.png),
+    and chapter metadata (manifest.json, ai_mode_report.json, checkpoints).
+    """
+    import shutil
+
+    pages = manifest.get("pages") or []
+    if not pages:
+        return 0
+    out_dir = _j("OUTPUT_DIR", OUTPUT_DIR) / chapter_id
+    for idx, page in enumerate(pages):
+        if not isinstance(page, dict) or page.get("skipped"):
+            continue
+        if not page.get("rendered") or not (out_dir / f"page_{idx:03d}.png").is_file():
+            return 0
+
+    removed = 0
+    # 1. Remove sliced raw intermediates (keep default downloaded raw files at RAW_DIR/<cid>/*).
+    sliced_dir = RAW_DIR / chapter_id / "sliced"
+    if sliced_dir.is_dir():
+        try:
+            removed += sum(1 for f in sliced_dir.rglob("*") if f.is_file())
+            shutil.rmtree(sliced_dir, ignore_errors=True)
+        except OSError:
+            pass
+    # 2. Remove processed clean/auto_clean PNGs and externalized mask sidecars.
+    proc_dir = PROCESSED_DIR / chapter_id
+    if proc_dir.is_dir():
+        for pattern in ("clean_*.png", "auto_clean_*.png", "manual_mask_*.png", "manual_lama_mask_*.png"):
+            for fp in proc_dir.glob(pattern):
+                if fp.is_file():
+                    try:
+                        fp.unlink()
+                        removed += 1
+                    except OSError:
+                        pass
+        masks_dir = proc_dir / "masks"
+        if masks_dir.is_dir():
+            try:
+                removed += sum(1 for f in masks_dir.rglob("*") if f.is_file())
+                shutil.rmtree(masks_dir, ignore_errors=True)
+            except OSError:
+                pass
+    return removed
 
 
 class AIModeFinishMixin:
@@ -32,6 +80,7 @@ class AIModeFinishMixin:
         # or carries a fit blocker. Stale pages get one re-render round —
         # skipping pages not yet cleaned or global-seam groups already blocked.
         _seam_blocked = False
+        _rerendered_pages: list[int] = []
 
         def _rerender_stale(page_index: int) -> None:
             nonlocal _seam_blocked
@@ -43,31 +92,38 @@ class AIModeFinishMixin:
                 return
             try:
                 render_page(_render_request_from_page(chapter_id, page_index, page))
+                _rerendered_pages.append(page_index)
             except Exception as exc:
                 if "Global seam render" in str(exc) or "before processing" in str(exc):
                     _seam_blocked = True
                 raise
 
         def _rendered_current_in(cur_manifest: dict):
-            _b, _f = _signature_context(cur_manifest)
-            return lambda pi, _p, _m=cur_manifest, _b=_b, _f=_f: _current_rendered_path(
-                chapter_id, pi, _m, size_bands=_b, precomputed_fonts_rev=_f) is not None
+            _b, _f, _gkeys = _signature_context_full(cur_manifest)
+            return lambda pi, _p, _m=cur_manifest, _b=_b, _f=_f, _g=_gkeys: _current_rendered_path(
+                chapter_id, pi, _m, size_bands=_b, precomputed_fonts_rev=_f,
+                precomputed_group_key=_g.get(pi)) is not None
 
         def _run_finish_gate_and_save() -> tuple[dict, list[dict]]:
             manifest_cur = self._manifest()
-            enforce_finish_gate(
-                manifest_cur,
-                rerender=_rerender_stale,
-                rendered_current=_rendered_current_in(manifest_cur),
-            )
-            manifest_cur = self._manifest()
             render_stage = (self.job.stages or {}).get("render") or {}
             stage_total = int(render_stage.get("total") or 0) or None
-            blockers = finish_blockers(
+            first_blockers = enforce_finish_gate(
                 manifest_cur,
+                rerender=_rerender_stale,
                 expected_page_count=stage_total,
                 rendered_current=_rendered_current_in(manifest_cur),
             )
+            if _rerendered_pages:
+                manifest_cur = self._manifest()
+                blockers = finish_blockers(
+                    manifest_cur,
+                    expected_page_count=stage_total,
+                    rendered_current=_rendered_current_in(manifest_cur),
+                )
+            else:
+                # Item 4: no pages were re-rendered, so pass-1 blockers are already exact.
+                blockers = first_blockers
             self.report["finish_blockers"] = blockers
             self.report["finish_blocked"] = bool(blockers)
             fit_blockers = [b for b in blockers if b.get("kind") == "render_fit"]
@@ -83,7 +139,7 @@ class AIModeFinishMixin:
                     latest_manifest.pop("finish_blockers", None)
                 latest_manifest["workflow"] = {"stage": "review", "page_index": 0}
                 record_chapter_coverage(latest_manifest, self.report)
-                _j("save_manifest_raw", save_manifest_raw)(chapter_id, latest_manifest)
+                _j("save_manifest_raw", save_manifest_raw)(chapter_id, latest_manifest, dirty_page_indices=())
             return latest_manifest, layout_conflict_reviews(latest_manifest)
 
         manifest, layout_reviews = await asyncio.to_thread(_run_finish_gate_and_save)
@@ -179,6 +235,22 @@ class AIModeFinishMixin:
             # and semantic translation cache live under the cache dir and
             # must survive job completion for reruns (P2-9/10).
             prune_agent_crops(chapter_id, keep_latest=0)
+            # Prune intermediate sliced/clean/mask files after chapter finishes rendering
+            # all active pages, keeping default raw images + rendered dialogue outputs.
+            if not self.report.get("render_errors") and not any(
+                b.get("kind") == "render_stale" for b in (self.report.get("finish_blockers") or [])
+            ):
+                pruned = _prune_completed_chapter_intermediates(chapter_id, manifest)
+                if pruned > 0:
+                    self.report["intermediates_pruned_files"] = pruned
+                    try:
+                        with _j("get_manifest_lock", get_manifest_lock)(chapter_id):
+                            latest = _j("load_manifest_raw", load_manifest_raw)(chapter_id)
+                            latest["intermediates_pruned"] = True
+                            _j("save_manifest_raw", save_manifest_raw)(chapter_id, latest, dirty_page_indices=())
+                    except Exception:
+                        pass
+                    report_path.write_text(json.dumps(self.report, ensure_ascii=False, indent=1), encoding="utf-8")
 
         await asyncio.to_thread(_finalize_reports_and_memory)
         self._progress(1, 1, "Xong")

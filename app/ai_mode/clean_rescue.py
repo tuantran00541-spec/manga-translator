@@ -63,6 +63,17 @@ def recover_uncleaned_translated_regions(self, page_index: int) -> None:
     }
     preserves = page.get("preserve_regions") or []
     residue_list = [r for r in (page.get("residue_regions") or []) if isinstance(r, dict)]
+    has_any_deferred = any(
+        isinstance(b, dict) and (b.get("deferred_reason") or b.get("safe_to_inpaint") is False)
+        for b in boxes_by_id.values()
+    )
+    # Fast-path gate (Item 9): slices already verified clean with zero deferred/residue
+    # flags skip per-object retained-ink measurement and stamp clean digest immediately.
+    if not residue_list and not has_any_deferred and not page.get("deferred_regions") and not page.get("unverified_regions") and int(page.get("clean_revision") or 0) > 0:
+        page["rescue_attempted"] = True
+        page["rescue_clean_digest"] = cur_clean_digest
+        return
+
     rescue_mask = np.zeros((h, w), dtype=np.uint8)
     rescued_box_ids: set[str] = set()
     dilate_k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
@@ -88,6 +99,8 @@ def recover_uncleaned_translated_regions(self, page_index: int) -> None:
             for sid in src_ids
         )
         overlaps_residue = any(overlap_share(reg, r) >= 0.25 for r in residue_list)
+        if not (has_deferred or overlaps_residue) and int(page.get("clean_revision") or 0) > 0:
+            continue
         bm = obj.get("bubble_mask")
         ink_stats = retained_source_ink_stats(
             raw_im, clean_im, rect, preserve_regions=preserves, bubble_mask=bm
@@ -130,6 +143,9 @@ def recover_uncleaned_translated_regions(self, page_index: int) -> None:
         rescued_box_ids.update(str(sid) for sid in src_ids if sid)
 
     if int(np.count_nonzero(rescue_mask > 0)) < 24:
+        # Stamp clean slices so resume skips re-measuring them.
+        page["rescue_attempted"] = True
+        page["rescue_clean_digest"] = cur_clean_digest
         return
 
     cfg = load_inpaint_settings()
@@ -207,7 +223,7 @@ def recover_uncleaned_translated_regions(self, page_index: int) -> None:
                             b["needs_review"] = False
             cur_page["rescue_attempted"] = True
             cur_page["rescue_clean_digest"] = after_digest
-            save_fn(chapter_id, cur)
+            save_fn(chapter_id, cur, dirty_page_indices=(page_index,))
     except Exception as exc:
         from app.logging_config import logger
         logger.warning("Pre-render rescue manifest update failed on p{}: {}", page_index + 1, exc)

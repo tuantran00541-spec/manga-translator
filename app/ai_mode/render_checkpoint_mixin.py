@@ -15,7 +15,7 @@ from app.manifest_utils import (
     load_manifest_raw,
     save_manifest_raw,
 )
-from app.render.identity import _signature_context
+from app.render.identity import _signature_context, _signature_context_full
 
 
 def _has_unrecorded_skipped(manifest: dict, page_index: int) -> bool:
@@ -214,7 +214,8 @@ class RenderCheckpointMixin:
 
 
     def _render_checkpoint_entry(self, manifest: dict, page_index: int, output_path,
-                                 *, size_bands=None, precomputed_fonts_rev=None) -> dict | None:
+                                 *, size_bands=None, precomputed_fonts_rev=None,
+                                 precomputed_group_key: str | None = None) -> dict | None:
         try:
             from app.render.identity import file_revision, render_input_signature
             from app.render.global_seam import content_digest
@@ -227,7 +228,8 @@ class RenderCheckpointMixin:
             return {
                 "input_signature": render_input_signature(
                     manifest, page_index,
-                    size_bands=size_bands, precomputed_fonts_rev=precomputed_fonts_rev),
+                    size_bands=size_bands, precomputed_fonts_rev=precomputed_fonts_rev,
+                    precomputed_group_key=precomputed_group_key),
                 "output_digest": content_digest(path),
                 "output_revision": list(file_revision(path)),
                 "render_revision": int(page.get("render_revision") or 0),
@@ -245,6 +247,7 @@ class RenderCheckpointMixin:
     def _render_checkpoint_hit(
         self, manifest: dict, page_index: int, entry: dict | None, output_path,
         *, size_bands=None, precomputed_fonts_rev=None,
+        precomputed_group_key: str | None = None,
     ) -> bool:
         if not isinstance(entry, dict):
             return False
@@ -255,10 +258,13 @@ class RenderCheckpointMixin:
             from app.render.identity import render_input_signature
             from app.render.global_seam import content_digest
 
+            digest = content_digest(path)
+            if str(entry.get("output_digest") or "") != digest:
+                return False
             signature = render_input_signature(
                 manifest, page_index,
-                size_bands=size_bands, precomputed_fonts_rev=precomputed_fonts_rev)
-            digest = content_digest(path)
+                size_bands=size_bands, precomputed_fonts_rev=precomputed_fonts_rev,
+                precomputed_group_key=precomputed_group_key)
         except Exception as exc:
             logger.warning(
                 "Render checkpoint hit check failed for chapter {} page {}: {}; "
@@ -267,8 +273,6 @@ class RenderCheckpointMixin:
             )
             return False
         if str(entry.get("input_signature") or "") != signature:
-            return False
-        if str(entry.get("output_digest") or "") != digest:
             return False
         pages = manifest.get("pages") or []
         if not 0 <= page_index < len(pages) or not isinstance(pages[page_index], dict):
@@ -302,7 +306,7 @@ class RenderCheckpointMixin:
                     page["render_identity_version"] = RENDER_IDENTITY_VERSION
                     page["render_input_signature"] = str(entry.get("input_signature") or "")
                     page["render_output_revision"] = output_revision
-                    _j("save_manifest_raw", save_manifest_raw)(chapter_id, manifest)
+                    _j("save_manifest_raw", save_manifest_raw)(chapter_id, manifest, dirty_page_indices=())
                     return True
 
             if not _persist():
@@ -371,7 +375,14 @@ class RenderCheckpointMixin:
                 return
         state = self._load_render_checkpoint()
         entries = {str(k): v for k, v in (state.get("pages") or {}).items()}
-        _bands, _frev = _signature_context(manifest)
+        # Fast-exit on fresh chapters (Item 2): if no checkpoint entries and no rendered
+        # PNG exists on disk yet, record misses without computing group_keys/signatures.
+        out_dir = _j("OUTPUT_DIR", OUTPUT_DIR) / chapter_id
+        if not entries and (not out_dir.is_dir() or not any(out_dir.glob("page_*.png"))):
+            for _ in indices:
+                self._bump_render_checkpoint_metric("misses")
+            return
+        _bands, _frev, _gkeys = _signature_context_full(manifest)
         for page_index in indices:
             try:
                 output_path = _render_output_path(chapter_id, page_index)
@@ -382,33 +393,39 @@ class RenderCheckpointMixin:
                     chapter_id, page_index, exc,
                 )
                 output_path = None
+            if output_path is None or not Path(output_path).is_file():
+                self._bump_render_checkpoint_metric("misses")
+                continue
             entry = entries.get(str(page_index))
-            if output_path is not None and self._render_checkpoint_hit(
+            gkey = _gkeys.get(page_index)
+            if self._render_checkpoint_hit(
                     manifest, page_index, entry, output_path,
-                    size_bands=_bands, precomputed_fonts_rev=_frev):
+                    size_bands=_bands, precomputed_fonts_rev=_frev,
+                    precomputed_group_key=gkey):
                 if self._restore_render_checkpoint_stamp(page_index, entry, output_path):
                     self._apply_render_stamp_to_snapshot(manifest, page_index, entry, output_path)
                     self._bump_render_checkpoint_metric("hits")
                     continue
             current = None
-            if output_path is not None:
-                try:
-                    current = _current_rendered_path(
-                        chapter_id, page_index, manifest,
-                        size_bands=_bands, precomputed_fonts_rev=_frev)
-                except Exception as exc:
-                    logger.warning(
-                        "Render checkpoint prepare failed for chapter {} page {}: "
-                        "current-render probe failed: {}",
-                        chapter_id, page_index, exc,
-                    )
-                    current = None
+            try:
+                current = _current_rendered_path(
+                    chapter_id, page_index, manifest,
+                    size_bands=_bands, precomputed_fonts_rev=_frev,
+                    precomputed_group_key=gkey)
+            except Exception as exc:
+                logger.warning(
+                    "Render checkpoint prepare failed for chapter {} page {}: "
+                    "current-render probe failed: {}",
+                    chapter_id, page_index, exc,
+                )
+                current = None
             if current is not None and not _has_unrecorded_skipped(manifest, page_index):
                 adopt_path = current if isinstance(current, Path) else output_path
                 adopted_entry = (
                     self._render_checkpoint_entry(
                         manifest, page_index, adopt_path,
-                        size_bands=_bands, precomputed_fonts_rev=_frev)
+                        size_bands=_bands, precomputed_fonts_rev=_frev,
+                        precomputed_group_key=gkey)
                     if adopt_path is not None else None
                 )
                 if adopted_entry is not None and self._store_render_checkpoint_entry(page_index, adopted_entry):
@@ -435,12 +452,14 @@ class RenderCheckpointMixin:
             return
         if not isinstance(manifest, dict):
             return
-        _bands, _frev = _signature_context(manifest)
+        _bands, _frev, _gkeys = _signature_context_full(manifest)
         for page_index in indices:
+            gkey = _gkeys.get(page_index)
             try:
                 if _current_rendered_path(
                         chapter_id, page_index, manifest,
-                        size_bands=_bands, precomputed_fonts_rev=_frev) is None:
+                        size_bands=_bands, precomputed_fonts_rev=_frev,
+                        precomputed_group_key=gkey) is None:
                     continue
             except Exception as exc:
                 logger.warning(
@@ -462,13 +481,14 @@ class RenderCheckpointMixin:
                 continue
             entry = self._render_checkpoint_entry(
                 manifest, page_index, output_path,
-                size_bands=_bands, precomputed_fonts_rev=_frev)
+                size_bands=_bands, precomputed_fonts_rev=_frev,
+                precomputed_group_key=gkey)
             if entry is not None:
                 self._store_render_checkpoint_entry(page_index, entry)
         self._flush_render_checkpoint()
 
 
-    def _refresh_render_checkpoint(self) -> None:
+    def _refresh_render_checkpoint(self, changed_indices: set[int] | list[int] | None = None) -> None:
         from app.routers.image import _current_rendered_path
 
         chapter_id = str(self.job.chapter_id or "")
@@ -486,19 +506,29 @@ class RenderCheckpointMixin:
         if not isinstance(manifest, dict):
             return
         pages = manifest.get("pages") or []
-        _bands, _frev = _signature_context(manifest)
+        changed_set = set(changed_indices) if changed_indices is not None else None
+        # Drop skipped pages unconditionally, but only re-probe signatures for
+        # changed indices (or all pages when changed_indices is None).
+        to_probe: list[int] = []
         for page_index, page in enumerate(pages):
             if not isinstance(page, dict):
                 continue
             if page.get("skipped"):
-                # A skipped page renders nothing; a checkpoint entry stored
-                # before the skip is stale state, drop it (P3-12).
                 self._drop_render_checkpoint_entry(page_index)
                 continue
+            if changed_set is None or page_index in changed_set:
+                to_probe.append(page_index)
+        if not to_probe:
+            self._flush_render_checkpoint()
+            return
+        _bands, _frev, _gkeys = _signature_context_full(manifest)
+        for page_index in to_probe:
+            gkey = _gkeys.get(page_index)
             try:
                 current = _current_rendered_path(
                     chapter_id, page_index, manifest,
-                    size_bands=_bands, precomputed_fonts_rev=_frev)
+                    size_bands=_bands, precomputed_fonts_rev=_frev,
+                    precomputed_group_key=gkey)
             except Exception as exc:
                 logger.warning(
                     "Render checkpoint refresh failed for chapter {} page {}: "
@@ -518,7 +548,8 @@ class RenderCheckpointMixin:
                     continue
                 entry = self._render_checkpoint_entry(
                     manifest, page_index, output_path,
-                    size_bands=_bands, precomputed_fonts_rev=_frev)
+                    size_bands=_bands, precomputed_fonts_rev=_frev,
+                    precomputed_group_key=gkey)
                 if entry is not None:
                     self._store_render_checkpoint_entry(page_index, entry)
             else:

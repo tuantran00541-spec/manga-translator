@@ -5,7 +5,7 @@ from fastapi.responses import FileResponse
 
 from app.config import OUTPUT_DIR, PROCESSED_DIR, RAW_DIR
 from app.logging_config import logger
-from app.manifest_utils import load_manifest_raw
+from app.manifest_utils import load_manifest_raw, load_manifest_readonly
 from app.render.identity import render_artifact_is_current
 from app.security import validate_chapter_id, validate_image_size, validate_managed_path
 
@@ -40,11 +40,13 @@ def _fallback_page_path(chapter_id: str, page: dict) -> Path | None:
 
 
 def _current_rendered_path(chapter_id: str, page_index: int, manifest: dict,
-                           *, size_bands=None, precomputed_fonts_rev=None) -> Path | None:
+                           *, size_bands=None, precomputed_fonts_rev=None,
+                           precomputed_group_key: str | None = None) -> Path | None:
     path = _rendered_file_path(chapter_id, page_index)
     if render_artifact_is_current(manifest, page_index, path,
                                   size_bands=size_bands,
-                                  precomputed_fonts_rev=precomputed_fonts_rev):
+                                  precomputed_fonts_rev=precomputed_fonts_rev,
+                                  precomputed_group_key=precomputed_group_key):
         return path
     return None
 
@@ -66,7 +68,7 @@ def get_image(chapter_id: str, page_index: int, kind: str):
         raise HTTPException(400, f"Invalid kind: {kind}")
 
     try:
-        manifest = load_manifest_raw(chapter_id)
+        manifest = load_manifest_readonly(chapter_id)
         pages = manifest.get("pages", [])
         if page_index >= len(pages):
             raise HTTPException(404, f"Page index {page_index} out of range")
@@ -87,7 +89,7 @@ def get_image(chapter_id: str, page_index: int, kind: str):
         if path is None or not path.exists():
             raise HTTPException(404, "Image file not found")
         validate_image_size(path)
-        return FileResponse(path)
+        return FileResponse(path, headers={"Cache-Control": "private, max-age=300"})
     except HTTPException:
         raise
     except Exception as exc:

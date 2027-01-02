@@ -153,13 +153,31 @@ def _load_render_snapshot(req: RenderRequest) -> tuple[dict, dict, str, dict]:
             raise HTTPException(409, "Cannot render this page before processing")
         drafts = copy.deepcopy(manifest.get("drafts", {}))
         original_bands = chapter_size_bands(pages)
+        profile = resolve_pipeline_profile(manifest)
+        orig_group = (
+            group_indices(pages, req.page_index)
+            if profile.use_global_seam
+            else ()
+        )
+        orig_group_key = (
+            group_key([(i, pages[i]) for i in orig_group], original_bands)
+            if orig_group
+            else ""
+        )
         try:
-            signature = render_input_signature(manifest, req.page_index, size_bands=original_bands)
+            signature = render_input_signature(
+                manifest,
+                req.page_index,
+                size_bands=original_bands,
+                precomputed_group_key=orig_group_key,
+            )
         except FileNotFoundError as exc:
             raise HTTPException(404, "Base image not found. Hãy chạy xử lý trang trước khi kết xuất.") from exc
-        projected = copy.deepcopy(pages)
+        # Scoped copy: only deep-copy the active page (and its seam group if any)
+        # instead of deep-copying all 60-114 pages under the manifest lock.
+        projected = list(pages)
+        projected[req.page_index] = copy.deepcopy(pages[req.page_index])
         _persist_text_object_state(projected[req.page_index], req, _request_style_maps(req))
-        profile = resolve_pipeline_profile(manifest)
         group = (
             group_indices(projected, req.page_index)
             if profile.use_global_seam
@@ -179,8 +197,15 @@ def _load_render_snapshot(req: RenderRequest) -> tuple[dict, dict, str, dict]:
                     font = style_get(req.fonts,str(obj.get("id")))
                     if font is not None:
                         obj["font_selection_mode"] = "auto" if str(font).lower()=="auto" else "user"
-            page["_global_group"] = [(i,projected[i]) for i in group]
-            page["_global_snapshot_key"] = group_key([(i, pages[i]) for i in group], original_bands)
+            for i in group:
+                if i != req.page_index:
+                    projected[i] = copy.deepcopy(pages[i])
+            page["_global_group"] = [(i, projected[i]) for i in group]
+            page["_global_snapshot_key"] = (
+                orig_group_key
+                if group == orig_group
+                else group_key([(i, pages[i]) for i in group], original_bands)
+            )
         size_bands = chapter_size_bands(projected)
     return page, drafts, signature, size_bands, profile
 
@@ -318,9 +343,15 @@ def _commit_global_render(req, raster, metadata, group, snapshot_signature, snap
             manifest = load_manifest_raw(req.chapter_id)
             pages = manifest.get("pages", [])
             try:
-                if (render_input_signature(manifest, req.page_index) != snapshot_signature
-                        or group_key([(index, pages[index]) for index in group_indices],
-                                     chapter_size_bands(pages)) != snapshot_group_key):
+                cur_bands = chapter_size_bands(pages)
+                cur_gkey = group_key([(index, pages[index]) for index in group_indices], cur_bands)
+                if (cur_gkey != snapshot_group_key
+                        or render_input_signature(
+                            manifest,
+                            req.page_index,
+                            size_bands=cur_bands,
+                            precomputed_group_key=cur_gkey,
+                        ) != snapshot_signature):
                     return False, None
             except (IndexError, OSError, ValueError):
                 return False, None

@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import marshal
 import os
+import threading
 import time
 import uuid
 from contextlib import contextmanager
@@ -142,6 +143,51 @@ def _apply_translations_checkpoint(manifest: dict, chapter_dir: Path) -> bool:
     return changed
 
 
+_READONLY_MANIFEST_LOCK = threading.Lock()
+_READONLY_MANIFEST_CACHE: dict[str, tuple[tuple[int, int], dict]] = {}
+_READONLY_MANIFEST_CACHE_MAX = 8
+
+
+def invalidate_manifest_cache(chapter_id: str | None = None) -> None:
+    with _READONLY_MANIFEST_LOCK:
+        if chapter_id is None:
+            _READONLY_MANIFEST_CACHE.clear()
+        else:
+            _READONLY_MANIFEST_CACHE.pop(str(chapter_id), None)
+
+
+def load_manifest_readonly(chapter_id: str) -> dict:
+    """Return a stat-cached manifest dict for strictly read-only callers (image serving, probes).
+
+    Callers MUST NOT mutate the returned dict or its nested lists/dicts.
+    """
+    validate_chapter_id(chapter_id)
+    chapter_dir = PROCESSED_DIR / chapter_id
+    manifest_path = chapter_dir / "manifest.json"
+    try:
+        st = manifest_path.stat()
+        key = (st.st_mtime_ns, st.st_size)
+    except OSError:
+        return load_manifest_raw(chapter_id)
+    if _checkpoint_is_newer_than_manifest(chapter_dir, manifest_path):
+        return load_manifest_raw(chapter_id)
+    with _READONLY_MANIFEST_LOCK:
+        cached = _READONLY_MANIFEST_CACHE.get(chapter_id)
+        if cached is not None and cached[0] == key:
+            return cached[1]
+    manifest = load_manifest_raw(chapter_id)
+    try:
+        st2 = manifest_path.stat()
+        key2 = (st2.st_mtime_ns, st2.st_size)
+    except OSError:
+        return manifest
+    with _READONLY_MANIFEST_LOCK:
+        if len(_READONLY_MANIFEST_CACHE) >= _READONLY_MANIFEST_CACHE_MAX:
+            _READONLY_MANIFEST_CACHE.pop(next(iter(_READONLY_MANIFEST_CACHE)), None)
+        _READONLY_MANIFEST_CACHE[chapter_id] = (key2, manifest)
+    return manifest
+
+
 def load_manifest_raw(chapter_id: str) -> dict:
     validate_chapter_id(chapter_id)
     chapter_dir = PROCESSED_DIR / chapter_id
@@ -157,6 +203,7 @@ def load_manifest_raw(chapter_id: str) -> dict:
                 return manifest
         raise HTTPException(404, f"Chapter {chapter_id} not found")
     manifest = _load_valid_manifest_json(manifest_path)
+    already_normalized = False
     if manifest is None:
         manifest = _load_valid_manifest_json(backup_path) if backup_path.is_file() else None
         if manifest is None:
@@ -166,7 +213,14 @@ def load_manifest_raw(chapter_id: str) -> dict:
     elif _checkpoint_is_newer_than_manifest(chapter_dir, manifest_path):
         logger.warning("Chapter {} applying newer translations_checkpoint.json over manifest.json", chapter_id)
         _apply_translations_checkpoint(manifest, chapter_dir)
-    normalize_manifest_schema(manifest)
+    else:
+        try:
+            st = manifest_path.stat()
+            already_normalized = _LAST_WRITTEN_MANIFEST.get(str(manifest_path)) == (st.st_mtime_ns, st.st_size)
+        except OSError:
+            already_normalized = False
+    if not already_normalized:
+        normalize_manifest_schema(manifest)
     if not manifest.get("chapter_coverage_recorded"):
         try:
             report_dir = (OUTPUT_DIR / chapter_id).resolve()
@@ -444,6 +498,7 @@ def save_manifest_raw(
             backup_path=backup_path,
             backup_tmp=backup_tmp,
         )
+        invalidate_manifest_cache(chapter_id)
         try:
             (processed_dir / "translations_checkpoint.json").unlink(missing_ok=True)
         except OSError:

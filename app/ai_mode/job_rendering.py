@@ -17,13 +17,14 @@ from app.manifest_utils import (
     load_manifest_raw,
     save_manifest_raw,
 )
-from app.render.identity import _signature_context
+from app.render.identity import _signature_context, _signature_context_full
 
 MAX_PAGE_RENDER_ATTEMPTS = 4
 
 
 def _page_needs_render(chapter_id: str, page_index: int, manifest: dict,
-                       *, size_bands=None, precomputed_fonts_rev=None) -> bool:
+                       *, size_bands=None, precomputed_fonts_rev=None,
+                       precomputed_group_key: str | None = None) -> bool:
     from app.routers.image import _current_rendered_path
 
     pages = manifest.get("pages") or []
@@ -34,7 +35,8 @@ def _page_needs_render(chapter_id: str, page_index: int, manifest: dict,
         return False
     if _current_rendered_path(chapter_id, page_index, manifest,
                               size_bands=size_bands,
-                              precomputed_fonts_rev=precomputed_fonts_rev) is None:
+                              precomputed_fonts_rev=precomputed_fonts_rev,
+                              precomputed_group_key=precomputed_group_key) is None:
         return True
     # I-R3: a fit failure already recorded as a blocker awaits a human fix,
     # not another render attempt. Only unrecorded skipped/overset objects
@@ -104,15 +106,19 @@ class AIModeRenderingMixin(RenderCheckpointMixin, AIModeFinishMixin):
                 seen_in_group.add(m)
             primary_reps.append((members[0], members))
 
+        rendered_groups: set[int] = set()
+
         async def _run_group(rep_index: int, members: list[int]) -> None:
             nonlocal done
+            did_render = False
             try:
                 async with gate:
                     self._check_cancel()
                     manifest = self._manifest()
-                    _b, _f = _signature_context(manifest)
+                    _b, _f, _gkeys = _signature_context_full(manifest)
                     if any(_page_needs_render(chapter_id, m, manifest,
-                                               size_bands=_b, precomputed_fonts_rev=_f)
+                                               size_bands=_b, precomputed_fonts_rev=_f,
+                                               precomputed_group_key=_gkeys.get(m))
                            for m in members):
                         # Pre-render rescue must cover slices in a global_seam
                         # group that actually lack text_objects or have
@@ -150,6 +156,8 @@ class AIModeRenderingMixin(RenderCheckpointMixin, AIModeFinishMixin):
                             f"Đang render lát {rep_index + 1}/{total}...",
                         )
                         await self._render_one(rep_index)
+                        did_render = True
+                        rendered_groups.update(members)
             except (asyncio.CancelledError,):
                 raise
             except Exception as exc:
@@ -168,18 +176,19 @@ class AIModeRenderingMixin(RenderCheckpointMixin, AIModeFinishMixin):
                 logger.opt(exception=True).warning(
                     "Render group {} failed (isolated): {}", members, type(exc).__name__
                 )
-            try:
-                await asyncio.to_thread(self._checkpoint_current_pages, members)
-            except Exception as exc:
-                logger.opt(exception=True).warning(
-                    "Render checkpoint persist failed for {}: {}", members, type(exc).__name__
-                )
+            if did_render:
+                try:
+                    await asyncio.to_thread(self._checkpoint_current_pages, members)
+                except Exception as exc:
+                    logger.opt(exception=True).warning(
+                        "Render checkpoint persist failed for {}: {}", members, type(exc).__name__
+                    )
             done += len(members)
             self._progress(min(done, total), total)
 
         await asyncio.to_thread(self._prepare_render_checkpoint, indices, manifest_snap)
         await asyncio.gather(*(_run_group(rep, members) for rep, members in primary_reps))
-        await asyncio.to_thread(self._refresh_render_checkpoint)
+        await asyncio.to_thread(self._refresh_render_checkpoint, changed_indices=rendered_groups)
         refreshed_total = self._active_page_total()
         final_total = total if refreshed_total is None else refreshed_total
         self._progress(final_total, final_total)
@@ -348,5 +357,4 @@ class AIModeRenderingMixin(RenderCheckpointMixin, AIModeFinishMixin):
                             "kết xuất, không giữ ảnh gốc — cần chỉnh bản dịch hoặc vùng chữ"
                         ),
                     })
-        await asyncio.to_thread(self._checkpoint_current_pages, [page_index])
 

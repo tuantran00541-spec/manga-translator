@@ -64,11 +64,44 @@ def _request_style_maps(req: RenderRequest) -> dict[str, dict]:
 
 
 def _resolve_snapshot_fonts(page: dict, styles: dict[str, dict], load_raw_bgr=None, clean=None, translations=None) -> None:
+    from app.render.font_catalog import load_font_catalog, ZERO_FONT_SPEC
     from app.render.visual_font_matcher import match_font, match_series_prior
     from app.render.typography_groups import resolve_groups
 
     resolved = styles.setdefault("resolved_fonts", {})
-    raw = load_raw_bgr() if load_raw_bgr is not None else None
+    has_catalog_fonts = bool(load_font_catalog().records)
+    if not has_catalog_fonts:
+        # Fast path when no TTF/OTF files exist in font_catalog: every object
+        # resolves to ZeroFont without decoding raw images or running font-group matching.
+        for obj in page.get("text_objects") or []:
+            if (not isinstance(obj, dict) or not obj.get("id") or obj.get("source_missing")
+                    or text_object_in_preserve_region(page, obj)):
+                continue
+            oid = str(obj["id"])
+            requested = style_get(styles.get("fonts", {}), oid)
+            if requested is not None:
+                obj.setdefault("style", {})["font"] = str(requested)
+                obj["font_selection_mode"] = "auto" if str(requested).lower() == "auto" else "user"
+            font_id = ZERO_FONT_SPEC
+            mode = str(obj.get("font_selection_mode") or "auto")
+            resolved[oid] = {
+                "font": font_id,
+                "font_selection_mode": mode,
+                "font_match": {"reason": "zero_font_only_catalog", "requested_font": font_id, "requested_mode": mode},
+            }
+            styles.setdefault("fonts", {})[oid] = font_id
+        return
+
+    raw_loaded = False
+    raw = None
+
+    def _get_raw():
+        nonlocal raw_loaded, raw
+        if not raw_loaded:
+            raw_loaded = True
+            raw = load_raw_bgr() if load_raw_bgr is not None else None
+        return raw
+
     for obj in page.get("text_objects") or []:
         if (not isinstance(obj, dict) or not obj.get("id") or obj.get("source_missing")
                 or text_object_in_preserve_region(page, obj)):
@@ -93,19 +126,21 @@ def _resolve_snapshot_fonts(page: dict, styles: dict[str, dict], load_raw_bgr=No
         )
         ordinary_speech = is_bubble_obj and role_key in ("", "dialogue", "thought", "whisper")
         has_raw_style = metadata.get("reason") == "raw_font_style"
-        if mode in ("auto", "ai") and raw is not None and not ordinary_speech and not has_raw_style:
-            target = style_get(translations or {}, oid, obj.get("translation", ""))
-            match = match_font(raw, obj, str(target or ""))
-            if match is None and page.get("typography_prior"):
-                match = match_series_prior(raw, obj, str(target or ""), page["typography_prior"])
-            if match is not None:
-                font_id, metadata = match
-                mode = "auto"
+        if mode in ("auto", "ai") and not ordinary_speech and not has_raw_style:
+            raw_img = _get_raw()
+            if raw_img is not None:
+                target = style_get(translations or {}, oid, obj.get("translation", ""))
+                match = match_font(raw_img, obj, str(target or ""))
+                if match is None and page.get("typography_prior"):
+                    match = match_series_prior(raw_img, obj, str(target or ""), page["typography_prior"])
+                if match is not None:
+                    font_id, metadata = match
+                    mode = "auto"
         metadata = {**metadata, "requested_font": original_font, "requested_mode": original_mode}
         resolved[oid] = {"font": font_id, "font_selection_mode": mode, "font_match": metadata}
     active = [obj for obj in page.get("text_objects") or []
               if isinstance(obj, dict) and str(obj.get("id") or "") in resolved]
-    resolve_groups(active, resolved, raw, clean, translations)
+    resolve_groups(active, resolved, _get_raw(), clean, translations)
     _stabilize_dialogue_bubble_fonts(active, resolved, translations)
     _stabilize_narration_box_fonts(active, resolved, translations)
     for oid, item in resolved.items():

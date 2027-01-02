@@ -71,22 +71,46 @@ __all__ = [
 def _measure_w(draw, text: str, font, *, stroke_w: int = 0, bold_extra: int = 0) -> float:
     if not text:
         return 0.0
+    cache = getattr(font, "_mw_cache", None)
+    key = (text, stroke_w, bool(bold_extra))
+    if cache is not None:
+        hit = cache.get(key)
+        if hit is not None:
+            return hit
     _x0, _y0, _x1, _y1, w, _h = measure_line_ink(draw, text, font, stroke_w=stroke_w, bold=bool(bold_extra))
-    return float(w)
+    val = float(w)
+    try:
+        if cache is None:
+            cache = {}
+            setattr(font, "_mw_cache", cache)
+        if len(cache) < 2048:
+            cache[key] = val
+    except (AttributeError, TypeError):
+        pass
+    return val
 
 
 def _balanced_wrap(draw, words: list[str], font, box_w: int, *, stroke_w: int = 0, bold_extra: int = 0) -> list[str]:
     n = len(words)
     if n <= 1:
         return list(words)
+    # Prefix-sum word widths (O(n) measurements instead of O(n^2) getbbox calls).
+    word_w = [_measure_w(draw, w, font, stroke_w=stroke_w, bold_extra=bold_extra) for w in words]
+    space_w = max(
+        1.0,
+        _measure_w(draw, "a b", font, stroke_w=stroke_w, bold_extra=bold_extra)
+        - _measure_w(draw, "a", font, stroke_w=stroke_w, bold_extra=bold_extra)
+        - _measure_w(draw, "b", font, stroke_w=stroke_w, bold_extra=bold_extra),
+    )
+    prefix = [0.0] * (n + 1)
+    for k, ww in enumerate(word_w):
+        prefix[k + 1] = prefix[k] + ww
     # DP: minimize squared slack so multi-line dialogue balances visually inside bubbles.
     dp = [(float("inf"), 0)] * (n + 1)
     dp[n] = (0.0, n)
     for i in range(n - 1, -1, -1):
-        line = ""
         for j in range(i, n):
-            line = f"{line} {words[j]}".strip()
-            w = _measure_w(draw, line, font, stroke_w=stroke_w, bold_extra=bold_extra)
+            w = (prefix[j + 1] - prefix[i]) + (j - i) * space_w
             if w > box_w and j > i:
                 break
             slack = 0.0 if j == n - 1 else (box_w - min(w, box_w)) ** 2

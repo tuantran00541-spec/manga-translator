@@ -92,6 +92,11 @@ async def lifespan(app: FastAPI):
     if removed_temp_artifacts:
         logger.info("Removed {} stale temporary artifact(s) from previous runs", removed_temp_artifacts)
 
+    from app.render.global_seam import cleanup_stale_global_seam_tiles
+    removed_seam_tiles = cleanup_stale_global_seam_tiles()
+    if removed_seam_tiles:
+        logger.info("Swept {} stale global-seam tile dir(s) from previous runs", removed_seam_tiles)
+
     from app.ai_mode.checkpoint import mark_interrupted_jobs
     interrupted_jobs = mark_interrupted_jobs()
     if interrupted_jobs:
