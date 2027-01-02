@@ -554,11 +554,10 @@ class AgentCommandsMixin:
                 path = self.workspace.resolve(name)
             except ToolError:
                 continue
-            tool = "read_file" if path.is_file() else "list_dir"
-            if not path.exists() or rules.check(self.rules, tool, {"path": name}, self._rel) == "deny":
+            if not path.exists() or rules.check(self.rules, "read", {"q": name}, self._rel) == "deny":
                 continue
             try:
-                body = self.workspace.run(tool, {"path": name} if tool == "read_file" else {"path": name, "depth": 2})
+                body = self.workspace.run("read", {"q": name})
             except ToolError:
                 continue
             names.append(name)

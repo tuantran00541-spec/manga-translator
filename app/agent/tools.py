@@ -51,8 +51,8 @@ KIND = {"read": "read", "write": "edit", "browser": "net", "list_dir": "read", "
 
 SPECS = [
     {"name": "read", "description": (
-        "Read files, line slices, file listings, outlines, code search, or web search/fetch in one call. "
-        "Pass q as: 'a.py' (full file), 'a.py, b.py' (multiple files), "
+        "Read files, images, line slices, folders, file listings, outlines, code search, or web search/fetch in one call. "
+        "Pass q as: 'a.py' (full file or image), 'a.py, b.py' (multiple files), "
         "'a.py:120' or 'a.py 120' or 'a.py[120]' (lines 1-120), 'a.py[120:300]' (lines 120-300), "
         "'a.py[-80:]' (last 80 lines), 'a.py[1:40, 200:260]' (multiple slices), "
         "'outline a.py' (functions/classes with line numbers), "
@@ -75,10 +75,8 @@ SPECS = [
     ),
      "parameters": {"type": "object", "properties": {
          "path": {"type": "string", "description": "File path (optionally with line range like 'app/main.py[10:15]')."},
-         "old": {"type": "string", "description": "Exact text to replace (alias: old_text)."},
-         "new": {"type": "string", "description": "Replacement text (alias: new_text)."},
-         "old_text": {"type": "string"},
-         "new_text": {"type": "string"},
+         "old": {"type": "string", "description": "Exact text to replace."},
+         "new": {"type": "string", "description": "Replacement text."},
          "content": {"type": "string", "description": "Full file content to create or overwrite."},
          "expect_lines": {"type": "integer", "description": "Optional current line count guard when overwriting an existing file with content."},
          "edits": {"type": "array", "items": {"type": "object"}, "description": "Multiple {old, new} replacements in one file."},
@@ -93,30 +91,8 @@ SPECS = [
     ),
      "parameters": {"type": "object", "required": ["q"], "properties": {
          "q": {"type": "string", "description": "Browser command, e.g. 'open https://example.com', 'click @e3', 'type @e1 hello --enter', 'scroll down'."}}}},
-    {"name": "list_dir", "description": "List what a folder holds, depth 1 to 4.",
-     "parameters": {"type": "object", "properties": {"path": {"type": "string"}, "depth": {"type": "integer", "description": "1 to 4"}}}},
-    {"name": "read_file", "description": "Read a text file with line numbers. offset is 1-based (default 1), limit defaults to 500 lines; the tail says the next offset when more remains. Prefer symbols/search first, then read the exact range.",
-     "parameters": {"type": "object", "required": ["path"], "properties": {
-         "path": {"type": "string"}, "offset": {"type": "integer", "description": "1-based first line"},
-         "limit": {"type": "integer", "description": "lines to read, default 500, max 2000"}}}},
-    {"name": "symbols", "description": "List a file's classes and functions, or find where a name is defined.",
-     "parameters": {"type": "object", "properties": {"path": {"type": "string"}, "name": {"type": "string"}}}},
     {"name": "view_image", "description": "Look at an image file.",
      "parameters": {"type": "object", "required": ["path"], "properties": {"path": {"type": "string"}}}},
-    {"name": "search", "description": "Search files for a regular expression, file:line rows, capped at 80 hits. Narrow path/glob first; files_only lists per-file counts; context adds that many lines around each hit.",
-     "parameters": {"type": "object", "required": ["pattern"], "properties": {
-         "pattern": {"type": "string"}, "path": {"type": "string"}, "glob": {"type": "string"}, "ignore_case": {"type": "boolean"},
-         "context": {"type": "integer"}, "files_only": {"type": "boolean"}}}},
-    {"name": "glob", "description": "Find files whose path matches a pattern, newest first.",
-     "parameters": {"type": "object", "required": ["pattern"], "properties": {"pattern": {"type": "string"}, "path": {"type": "string"}}}},
-    {"name": "write_file", "description": "Create a file or replace all of its content.",
-     "parameters": {"type": "object", "required": ["path", "content"], "properties": {"path": {"type": "string"}, "content": {"type": "string"}}}},
-    {"name": "edit_file", "description": "Change a file by replacing old_text with new_text; old_text must match one place unless replace_all is set. edits applies several replacements in order.",
-     "parameters": {"type": "object", "required": ["path"], "properties": {
-         "path": {"type": "string"}, "old_text": {"type": "string"}, "new_text": {"type": "string"},
-         "replace_all": {"type": "boolean"},
-         "edits": {"type": "array", "items": {"type": "object", "required": ["old_text", "new_text"], "properties": {
-             "old_text": {"type": "string"}, "new_text": {"type": "string"}}}}}}},
     {"name": "run_command", "description": "Run a shell command and return its output and exit code. Every other harness tool "
                                             "(skills, helper agents, web, MCP, created tools, branch, adopt) is also a shell command, "
                                             "`<name> key=value ...`, that prints its result; `agent-tool --help` lists them.",
@@ -124,12 +100,6 @@ SPECS = [
          "command": {"type": "string"}, "timeout": {"type": "integer", "description": "Seconds, at most 1800. Defaults to 30s when omitted; if still running after 30s it moves to background so you can inspect or set an explicit timeout."},
          "background": {"type": "boolean", "description": "Start it and return a job id at once; read it with job_output, stop it with job_stop."},
          "tty": {"type": "boolean", "description": "With background: run it on a terminal so job_input can type into it."}}}},
-    {"name": "web_fetch", "description": "Fetch a web page as Markdown; offset reads further, find returns the matching lines.",
-     "parameters": {"type": "object", "required": ["url"], "properties": {
-         "url": {"type": "string"}, "max_chars": {"type": "integer"}, "offset": {"type": "integer"}, "find": {"type": "string"}}}},
-    {"name": "web_search", "description": "Search the web.",
-     "parameters": {"type": "object", "required": ["query"], "properties": {
-         "query": {"type": "string"}, "count": {"type": "integer"}, "recency": {"type": "string", "enum": ["day", "week", "month", "year"]}}}},
     {"name": "web_download", "description": "Download a file from the web into the workspace.",
      "parameters": {"type": "object", "required": ["url", "path"], "properties": {"url": {"type": "string"}, "path": {"type": "string"}}}},
 ]
@@ -315,7 +285,7 @@ class Workspace:
     def resolve(self, path: str | None, *, write: bool = False) -> Path:
         if path and "\n" in path:
             raise ToolError(f"path holds a line break, so the other arguments ended up inside it: {path.splitlines()[0]!r} … "
-                            "Pass each argument (path, old_text, new_text, content) as its own field.")
+                            "Pass each argument (path, old, new, content) as its own field.")
         target = (self.root / (path or ".")).resolve()
         if getattr(self, "access_mode", "full_access") != "full_access":
             if not target.is_relative_to(self.root):
@@ -350,7 +320,7 @@ class Workspace:
         names = {r.lower(): r for r in found}
         close = [names[n] for n in difflib.get_close_matches(want, list(names), n=3, cutoff=0.6)]
         close += [r for r in found if r.lower().rsplit("/", 1)[-1] == name and r not in close][:3]
-        hint = f"; did you mean {', '.join(close[:4])}?" if close else "; use glob or list_dir to find it"
+        hint = f"; did you mean {', '.join(close[:4])}?" if close else "; use read(q='all') to find it"
         return ToolError(f"{path!r} is not a {what}{hint}")
 
     def skipped(self, folder: Path) -> bool:
@@ -363,16 +333,17 @@ class Workspace:
             return str(path)
 
     def run(self, name: str, args: dict) -> str:
-        handler = getattr(self, f"_tool_{name}", None)
-        if handler is None:
-            raise ToolError(f"Unknown tool {name!r}")
         if not isinstance(args, dict):
             raise ToolError(f"{name}: arguments must be a JSON object")
         args = self._coerce(name, args)
-        try:
-            output = handler(**args)
-        except TypeError as exc:
-            raise ToolError(f"Bad arguments for {name}: {exc}") from exc
+        handler = getattr(self, f"_tool_{name}", None)
+        if handler is not None:
+            try:
+                output = handler(**args)
+            except TypeError as exc:
+                raise ToolError(f"Bad arguments for {name}: {exc}") from exc
+        else:
+            output = self._run_legacy(name, args)
         if KIND.get(name) == "edit":
             changed = self.targets(name, args)
             for path in changed:
@@ -381,6 +352,73 @@ class Workspace:
             if problems:
                 output += f"\nSyntax check failed:\n{problems}"
         return output
+
+    def _run_legacy(self, name: str, args: dict) -> str:
+        """Thin compatibility bridge forwarding legacy tool names onto read/write."""
+        try:
+            if name == "read_file":
+                path = str(args["path"])
+                offset = max(1, int(args.get("offset", 1)))
+                limit = max(1, min(MAX_READ_LINES, int(args.get("limit", DEFAULT_READ_LINES))))
+                target = self.resolve(path)
+                if target.is_dir():
+                    return f"{path} is a folder; its entries:\n{self._read_dir(path)}"
+                if not target.is_file():
+                    raise self.missing(path)
+                with target.open("rb") as fh:
+                    if b"\0" in fh.read(8192):
+                        raise ToolError(f"{path!r} is a binary file")
+                return self._tool_read(q=f"{path}[{offset}:{offset + limit - 1}]")
+            if name == "list_dir":
+                return self._read_dir(str(args.get("path", ".")), int(args.get("depth", 1)))
+            if name == "symbols":
+                path = str(args.get("path", "."))
+                sym_name = args.get("name")
+                top = self.resolve(path)
+                if top.is_file() and not sym_name:
+                    return "\n".join(self._outline(top)) or "No definitions found"
+                return self._read_search(f"{sym_name or ''} in:{path}".strip(), MAX_OUTPUT_CHARS)
+            if name == "search":
+                pat = str(args["pattern"])
+                scope = str(args.get("path", "."))
+                q = f"{pat} in:{scope}" if scope and scope != "." else pat
+                return self._read_search(q, MAX_OUTPUT_CHARS)
+            if name == "glob":
+                pat = str(args["pattern"]).lstrip("./")
+                top = self.resolve(str(args.get("path", ".")))
+                matched = [f for f in self._files(top) if _path_glob(f.relative_to(top).as_posix(), pat)
+                           or ("/" not in pat and fnmatch.fnmatch(f.name, pat))]
+                matched.sort(key=lambda f: f.stat().st_mtime if f.exists() else 0, reverse=True)
+                rows = [self.rel(f) for f in matched[:MAX_LIST_ENTRIES]]
+                return "\n".join(rows) + (f"\n… {len(matched) - len(rows)} more" if len(matched) > len(rows) else "") if rows else "No files"
+            if name == "write_file":
+                return self._tool_write(path=str(args["path"]), content=str(args["content"]))
+            if name == "edit_file":
+                return self._tool_write(
+                    path=str(args["path"]),
+                    old=args.get("old_text"),
+                    new=args.get("new_text"),
+                    edits=args.get("edits"),
+                    replace_all=bool(args.get("replace_all", False)),
+                )
+            if name == "web_fetch":
+                return self._web_fetch(
+                    url=str(args["url"]),
+                    max_chars=int(args.get("max_chars", MAX_OUTPUT_CHARS)),
+                    offset=int(args.get("offset", 0)),
+                    find=str(args.get("find", "")),
+                )
+            if name == "web_search":
+                return self._web_search(
+                    query=str(args["query"]),
+                    count=int(args.get("count", 8)),
+                    recency=str(args.get("recency", "")),
+                )
+        except KeyError as exc:
+            raise ToolError(f"Bad arguments for {name}: missing {exc}") from exc
+        except TypeError as exc:
+            raise ToolError(f"Bad arguments for {name}: {exc}") from exc
+        raise ToolError(f"Unknown tool {name!r}")
 
     @staticmethod
     def _coerce(name: str, args: dict) -> dict:
@@ -429,7 +467,7 @@ class Workspace:
             return
         if target not in self.seen:
             if overwrite:
-                raise ToolError(f"{shown} already exists; read_file it first, or use edit_file to change part of it")
+                raise ToolError(f"{shown} already exists; read it first, or use write(path=..., old=..., new=...) to change part of it")
             return
         if target.stat().st_mtime_ns != self.seen[target]:
             raise ToolError(f"{shown} changed since you last read it; read it again before changing it")
@@ -529,10 +567,10 @@ class Workspace:
             return f"Screenshot captured ({res.get('title') or ''} — {res.get('url') or ''}); temporary image cleaned up."
         return str(res)
 
-    def _tool_list_dir(self, path: str = ".", depth: int = 1) -> str:
+    def _read_dir(self, path: str = ".", depth: int = 1) -> str:
         top = self.resolve(path)
         if not top.is_dir():
-            raise self.missing(path, "folder") if not top.exists() else ToolError(f"{path!r} is a file; read it with read_file")
+            raise self.missing(path, "folder") if not top.exists() else ToolError(f"{path!r} is a file; read it with read")
         depth = max(1, min(4, int(depth)))
         rows: list[str] = []
 
@@ -835,9 +873,11 @@ class Workspace:
                     spec, range_spec = m_space.group(1).strip(), m_space.group(2).strip()
         target = self._resolve_read_target(spec)
         if target.is_dir():
-            return f"=== {self.rel(target)}/ (folder) ===\n{self._tool_list_dir(spec)}"
+            return f"=== {self.rel(target)}/ (folder) ===\n{self._read_dir(spec)}"
         if not target.is_file():
             raise self.missing(spec)
+        if target.suffix.lower() in IMAGE_TYPES and not range_spec:
+            return self._load_image(target, spec)
         rel = self.rel(target)
         size = target.stat().st_size
         if size > 10_000_000 and not range_spec:
@@ -915,7 +955,7 @@ class Workspace:
                     find_parts.append(tok.split(":", 1)[1])
                 else:
                     find_parts.append(tok)
-            return self._tool_web_fetch(url=url, max_chars=cap, offset=offset, find=" ".join(find_parts).strip())
+            return self._web_fetch(url=url, max_chars=cap, offset=offset, find=" ".join(find_parts).strip())
         recency = ""
         count = 8
         q_parts: list[str] = []
@@ -935,7 +975,7 @@ class Workspace:
         query = " ".join(q_parts).strip()
         if not query:
             raise ToolError("web search query is empty")
-        return self._tool_web_search(query=query, count=count, recency=recency)
+        return self._web_search(query=query, count=count, recency=recency)
 
     def _tool_read(self, q: str = "", paths: list[str] | None = None, lines: str | None = None, max_chars: int = 32_000) -> str:
         cap = max(2_000, min(120_000, int(max_chars or 32_000)))
@@ -985,57 +1025,6 @@ class Workspace:
                 blocks.append(f"=== {spec} (error: {exc}) ===")
         return clip("\n\n".join(blocks), cap)
 
-    def _tool_read_file(self, path: str, offset: int = 1, limit: int = DEFAULT_READ_LINES) -> str:
-        target = self.resolve(path)
-        if target.is_dir():
-            return f"{path} is a folder; its entries:\n{self._tool_list_dir(path)}"
-        if not target.is_file():
-            raise self.missing(path)
-        with target.open("rb") as fh:
-            head = fh.read(8192)
-        if b"\0" in head:
-            raise ToolError(f"{path!r} is a binary file")
-        self._stamp(target)
-        start = max(1, int(offset))
-        count = max(1, min(MAX_READ_LINES, int(limit)))
-        chunk: list[str] = []
-        total = 0
-        with target.open("r", encoding="utf-8", errors="replace") as fh:
-            for n, line in enumerate(fh, 1):
-                total = n
-                if start <= n < start + count:
-                    chunk.append(_clip_line(line))
-                if n >= start + count and target.stat().st_size > 10_000_000:
-                    total = -1  # unknown without full scan; do not claim a count
-                    break
-        body = "\n".join(f"{start + i:>6}\t{line}" for i, line in enumerate(chunk))
-        if total < 0:
-            tail = f"\n… more lines; continue with offset={start + len(chunk)}"
-        else:
-            more = total - (start - 1 + len(chunk))
-            tail = f"\n… {more} more lines; continue with offset={start + len(chunk)}" if more > 0 else ""
-        return clip(body + tail) if chunk else f"(file has {max(total, 0)} lines)"
-
-    def _tool_symbols(self, path: str = ".", name: str | None = None) -> str:
-        top = self.resolve(path)
-        if top.is_file() and not name:
-            rows = self._outline(top)
-            return "\n".join(rows) or "No definitions found"
-        needle = (name or "").lower()
-        hits: list[str] = []
-        deadline = time.monotonic() + 10.0
-        for file in self._files(top):
-            if time.monotonic() > deadline:
-                return "\n".join(hits) + ("\n" if hits else "") + "… scan stopped after 10s; pass a narrower path"
-            if file.suffix in IMAGE_TYPES or file.stat().st_size > MAX_SEARCH_FILE_BYTES:
-                continue
-            for row in self._outline(file, flat=True):
-                if not needle or needle in row.split(" ", 2)[-1].lower():
-                    hits.append(f"{self.rel(file)}:{row}")
-                    if len(hits) >= MAX_SEARCH_HITS:
-                        return "\n".join(hits) + f"\n… stopped at {MAX_SEARCH_HITS} matches"
-        return "\n".join(hits) or "No definitions found"
-
     def _outline(self, file: Path, flat: bool = False) -> list[str]:
         try:
             if file.stat().st_size > 2_000_000:
@@ -1070,13 +1059,12 @@ class Workspace:
                 rows.append(f"{number}: {'  ' * indent}{found.group(1)} {found.group(2)}")
         return rows
 
-    def _tool_view_image(self, path: str) -> str:
-        target = self.resolve(path)
+    def _load_image(self, target: Path, shown: str) -> str:
         kind = IMAGE_TYPES.get(target.suffix.lower())
         if not target.is_file() or kind is None:
-            raise ToolError(f"{path!r} is not a png, jpg, gif or webp image")
+            raise ToolError(f"{shown!r} is not a png, jpg, gif or webp image")
         if target.stat().st_size > MAX_IMAGE_BYTES:
-            raise ToolError(f"{path!r} is larger than {MAX_IMAGE_BYTES // 1_000_000} MB; make a smaller copy with a command first")
+            raise ToolError(f"{shown!r} is larger than {MAX_IMAGE_BYTES // 1_000_000} MB; make a smaller copy with a command first")
         data = target.read_bytes()
         magic_ok = (
             (kind == "image/png" and data.startswith(b"\x89PNG\r\n\x1a\n"))
@@ -1085,70 +1073,12 @@ class Workspace:
             or (kind == "image/webp" and data[:4] == b"RIFF" and data[8:12] == b"WEBP")
         )
         if not magic_ok:
-            raise ToolError(f"{path!r} does not contain {kind} data (magic bytes mismatch); refusing to send it as an image")
+            raise ToolError(f"{shown!r} does not contain {kind} data (magic bytes mismatch); refusing to send it as an image")
         self.new_images.append((self.rel(target), f"data:{kind};base64,{base64.b64encode(data).decode()}"))
         return f"Image {self.rel(target)} loaded; it is shown to you in the next message."
 
-    def _tool_search(self, pattern: str, path: str = ".", glob: str | None = None, ignore_case: bool = False, context: int = 0,
-                     files_only: bool = False) -> str:
-        flags = re.IGNORECASE if ignore_case else 0
-        try:
-            regex = regex_module.compile(pattern, flags)
-            whole = None if re.search(r"\\[AZ]", pattern) else regex_module.compile(pattern, flags | regex_module.MULTILINE)
-        except regex_module.error as exc:
-            raise ToolError(f"Bad regular expression: {exc}. Escape literal brackets/dots (\\[, \\.); for plain text use a simple substring.") from exc
-        hits: list[str] = []
-        around = max(0, min(5, int(context or 0)))
-        for file in self._files(self.resolve(path), glob):
-            try:
-                if file.stat().st_size > MAX_SEARCH_FILE_BYTES:
-                    continue
-                data = file.read_bytes()
-            except OSError:
-                continue
-            if b"\0" in data[:8192]:
-                continue
-            text = data.decode("utf-8", errors="replace").replace("\r\n", "\n")
-            try:
-                if whole is not None and not whole.search(text, timeout=0.2):
-                    continue
-            except TimeoutError:
-                continue
-            lines = text.splitlines()
-            matched = []
-            for i, line in enumerate(lines):
-                try:
-                    if regex.search(line[:4000], timeout=0.05):
-                        matched.append(i)
-                except TimeoutError:
-                    break
-            if not matched:
-                continue
-            if files_only:
-                hits.append(f"{self.rel(file)} ({len(matched)})")
-            elif around:
-                shown, last = [], -2
-                for i in matched:
-                    for j in range(max(0, i - around, last + 1), min(len(lines), i + around + 1)):
-                        if shown and j > last + 1:
-                            shown.append("--")
-                        shown.append(f"{self.rel(file)}:{j + 1}{':' if j in matched else '-'} {lines[j].rstrip()[:300]}")
-                        last = j
-                hits += shown + ["--"]
-            else:
-                hits += [f"{self.rel(file)}:{i + 1}: {lines[i].strip()[:300]}" for i in matched]
-            if len(hits) >= MAX_SEARCH_HITS * (1 + 2 * around):
-                return "\n".join(hits) + f"\n… stopped after {len(hits)} lines; narrow the path or glob"
-        return clip("\n".join(hits).rstrip("-\n"), 12_000) if hits else "No matches; try a shorter pattern, wider path, or files_only=true"
-
-    def _tool_glob(self, pattern: str, path: str = ".") -> str:
-        top = self.resolve(path)
-        pattern = pattern.lstrip("./")
-        matched = [f for f in self._files(top) if _path_glob(f.relative_to(top).as_posix(), pattern)
-                   or ("/" not in pattern and fnmatch.fnmatch(f.name, pattern))]
-        matched.sort(key=lambda f: f.stat().st_mtime if f.exists() else 0, reverse=True)
-        rows = [self.rel(f) for f in matched[:MAX_LIST_ENTRIES]]
-        return "\n".join(rows) + (f"\n… {len(matched) - len(rows)} more" if len(matched) > len(rows) else "") if rows else "No files"
+    def _tool_view_image(self, path: str) -> str:
+        return self._load_image(self.resolve(path), path)
 
     def _edit_prepare_one(self, item: dict, default_replace_all: bool = False) -> tuple[Path, str | None, str, Path | None]:
         raw_path = str(item.get("path") or "").strip()
@@ -1325,39 +1255,6 @@ class Workspace:
             summaries.append(summary)
         return "\n".join(summaries)
 
-    def _tool_write_file(self, path: str, content: str) -> str:
-        target = self.resolve(path, write=True)
-        if target.is_dir():
-            raise ToolError(f"{path!r} is a folder")
-        self._fresh(target, path, overwrite=True)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        _atomic_write_text(target, str(content))
-        return f"Wrote {self.rel(target)} ({len(str(content).splitlines())} lines)"
-
-    def _tool_edit_file(self, path: str, old_text: str | None = None, new_text: str | None = None, replace_all: bool = False,
-                        edits: list | None = None) -> str:
-        target = self.resolve(path, write=True)
-        if not target.is_file():
-            raise self.missing(path)
-        self._fresh(target, path)
-        if not edits and old_text is not None:
-            edits = None
-        if edits is None:
-            if old_text is None or new_text is None:
-                raise ToolError("give old_text and new_text, or edits")
-            edits = [{"old_text": old_text, "new_text": new_text}]
-        if not isinstance(edits, list) or not edits:
-            raise ToolError("edits must be a non-empty list of {old_text, new_text}")
-        text, changes = target.read_bytes().decode("utf-8"), 0
-        for number, edit in enumerate(edits, 1):
-            where = f"edit {number}: " if len(edits) > 1 else ""
-            if not isinstance(edit, dict) or "old_text" not in edit or "new_text" not in edit:
-                raise ToolError(f"{where}each edit needs old_text and new_text")
-            text, count = _replace(text, str(edit["old_text"]), str(edit["new_text"]), bool(replace_all), where)
-            changes += count
-        _atomic_write_text(target, text)
-        return f"Edited {self.rel(target)} ({changes} change{'s' if changes != 1 else ''})"
-
     def _tool_run_command(self, command: str, timeout: int = COMMAND_TIMEOUT, background: bool = False, tty: bool = False) -> str:
         if not str(command).strip():
             raise ToolError("command is empty")
@@ -1405,7 +1302,7 @@ class Workspace:
         self._stamp(target)
         return f"Saved {self.rel(target)} ({len(body)} bytes)"
 
-    def _tool_web_fetch(self, url: str, max_chars: int = MAX_OUTPUT_CHARS, offset: int = 0, find: str = "") -> str:
+    def _web_fetch(self, url: str, max_chars: int = MAX_OUTPUT_CHARS, offset: int = 0, find: str = "") -> str:
         self.searches_in_row = 0
         url = str(url)
         page = self.pages.get(url)
@@ -1455,7 +1352,7 @@ class Workspace:
             raise ToolError(f"Could not fetch {url}: {getattr(exc, 'detail', exc)}") from exc
         return body, kind, response.encoding
 
-    def _tool_web_search(self, query: str, count: int = 8, recency: str = "") -> str:
+    def _web_search(self, query: str, count: int = 8, recency: str = "") -> str:
         self.searches_in_row += 1
         key = f"{' '.join(str(query).split()).lower()}|{count}|{recency}"
         cached = self.searched.get(key)
@@ -1470,7 +1367,7 @@ class Workspace:
             while len(self.searched) > PAGE_CACHE_SIZE:
                 self.searched.pop(next(iter(self.searched)))
         if self.searches_in_row >= SEARCH_STREAK:
-            found += (f"\n\n[Tip: this is search {self.searches_in_row} in a row. Open the most promising result with web_fetch, or fetch a page that "
+            found += (f"\n\n[Tip: this is search {self.searches_in_row} in a row. Open the most promising result with read(q='web <url>'), or fetch a page that "
                       "lists what you need (a project's docs, an index page such as https://github.com/trending/python, or an API URL), instead of "
                       "searching again. Short plain queries of 3 to 6 words work best; quotes and stacked terms often return nothing.]")
         return found

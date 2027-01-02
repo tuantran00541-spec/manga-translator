@@ -322,13 +322,13 @@ class AgentSubagentsMixin:
                 raise ToolError("pin needs paths")
             for item in map(str, paths):
                 rel = self.workspace.rel(self.workspace.resolve(item))
-                if rules.check(self.rules, "read_file", {"path": rel}, self._rel) == "deny":
+                if rules.check(self.rules, "read", {"q": rel}, self._rel) == "deny":
                     raise ToolError(f"{rel} may not be read")
                 cp.pins[rel] = str(args.get("note") or "")
             return "Pinned: " + ", ".join(cp.pins)
         if action == "restore":
             target = self.workspace.resolve(path, write=True) if path else None
-            if target is not None and rules.check(self.rules, "edit_file", {"path": str(target)}, self._rel) == "deny":
+            if target is not None and rules.check(self.rules, "write", {"path": str(target)}, self._rel) == "deny":
                 raise ToolError(f"{self.workspace.rel(target)} may not be edited")
             if not name and target is None:
                 raise ToolError("restore needs the name of a mark, or a path to put back as it was before this request")
@@ -366,7 +366,7 @@ class AgentSubagentsMixin:
         if cp.dropped:
             parts.append("Dropped attempts:\n" + "\n".join(f"- back to {d['mark']}: {d['why']}" for d in cp.dropped))
         rel = self._rel(path) if path else ""
-        if rel in cp.pins and rules.check(self.rules, "read_file", {"path": rel}, self._rel) != "deny":
+        if rel in cp.pins and rules.check(self.rules, "read", {"q": rel}, self._rel) != "deny":
             try:
                 parts.append(f"== {rel} ==\n" + clip(self.workspace.resolve(rel).read_text(encoding="utf-8", errors="replace"), 20_000))
             except OSError as exc:
@@ -920,4 +920,4 @@ class AgentSubagentsMixin:
         except OSError:
             return clip(output)
         return (f"{output[:6000]}\n… [full output saved to {path}: {len(output) - 10000} more characters; "
-                f"read it with read_file offset and limit, or search it] …\n{output[-4000:]}")
+                f"read it with read(q='{path}[1:200]') or search it] …\n{output[-4000:]}")

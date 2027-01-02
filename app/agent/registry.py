@@ -13,17 +13,19 @@ from app.parameters import AGENT_MAX_STEPS
 from app.agent import context, plugin_api, roles
 
 GROUPS = {
-    "list_dir": "files", "read_file": "files", "search": "files", "glob": "files", "symbols": "files", "view_image": "files",
-    "write_file": "edit", "edit_file": "edit", "checkpoint": "files",
-    "run_command": "shell", "job_output": "shell", "job_input": "shell", "job_stop": "shell", "web_fetch": "web", "web_search": "web", "web_download": "web", "skill": "skills", "mcp_resource": "mcp", "plugin_write": "extensions", "todo_write": "todo", "memory": "memory", "ask_user": "ask_user",
+    "read": "files", "view_image": "files", "list_dir": "files", "read_file": "files", "search": "files", "glob": "files", "symbols": "files",
+    "write": "edit", "write_file": "edit", "edit_file": "edit", "checkpoint": "files",
+    "run_command": "shell", "job_output": "shell", "job_input": "shell", "job_stop": "shell",
+    "browser": "web", "web_fetch": "web", "web_search": "web", "web_download": "web",
+    "skill": "skills", "mcp_resource": "mcp", "plugin_write": "extensions", "todo_write": "todo", "memory": "memory", "ask_user": "ask_user",
     "task": "subagents", "fan_out": "subagents", "spawn_agent": "subagents", "wait_agent": "subagents", "send_input": "subagents", "close_agent": "subagents",
     "schedule_create": "schedule", "schedule_list": "schedule", "schedule_delete": "schedule", "context_notes": "goal", "new_context": "goal", "findings_append": "goal", "goal_done": "goal",
 
 }
 COMMAND_GROUPS = {"goal": "goal", "undo": "edit", "memory": "memory", "agents": "subagents", "skills": "skills", "models": "subagents", "intent": "subagents", "mcp": "mcp"}
 ALL_GROUPS = sorted(set(GROUPS.values()) | {"mcp", "app"})
-REPLACEABLE = frozenset({"list_dir", "read_file", "symbols", "view_image", "search", "glob", "write_file", "edit_file",
-                         "run_command", "web_fetch", "web_search", "web_download"})
+REPLACEABLE = frozenset({"read", "write", "browser", "view_image", "run_command", "web_download",
+                         "list_dir", "read_file", "symbols", "search", "glob", "write_file", "edit_file", "web_fetch", "web_search"})
 ROLES = ("read", "edit", "exec", "net")
 PROFILE_FILES = {"user": (".manga-agent/profile.json",), "workspace": (".agents/profile.json",)}
 NAME_RE = re.compile(r"^[a-z][a-z0-9_]{0,40}$")

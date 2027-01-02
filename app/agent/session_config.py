@@ -390,13 +390,13 @@ EXAMPLE_CHECK = '''def check():
     out = tools.run_command(command="python -m pytest tests/test_text.py -q")
     return "PASS" if "[exit code 0]" in out else out[-1500:]'''
 EXAMPLE_BRANCH = """regex = '''
-tools.edit_file(path="app/text.py", old_text='return text.lower().replace(" ", "-")',
-                new_text='return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")')
-tools.edit_file(path="app/text.py", old_text="def slugify", new_text="import re\\\\n\\\\n\\\\ndef slugify")
+tools.write(path="app/text.py", old='return text.lower().replace(" ", "-")',
+            new='return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")')
+tools.write(path="app/text.py", old="def slugify", new="import re\\\\n\\\\n\\\\ndef slugify")
 '''
 strip = '''
-tools.edit_file(path="app/text.py", old_text='return text.lower().replace(" ", "-")',
-                new_text='return text.lower().replace(" ", "-").strip("!,.")')
+tools.write(path="app/text.py", old='return text.lower().replace(" ", "-")',
+            new='return text.lower().replace(" ", "-").strip("!,.")')
 '''
 return tools.branch({"regex": regex, "strip": strip}, check="print(tools.check())")"""
 EXAMPLE_ADOPT = '''tools.adopt("regex")
@@ -404,7 +404,7 @@ return tools.check()'''
 LEAN_CREATE = (
     "## Code Mode (`create` · `branch` · `adopt`)\n"
     "- Batch multi-step work in Python via `create`. Discover/inspect with `tools.find_tools(words)` and `tools.describe(name)`{script}.\n"
-    "- **Core `tools.*`**: read_file, edit_file, write_file, search, glob, list_dir, symbols, run_command, web_search, web_fetch, skill, agent, fan_out, checkpoint, memory, todo_write, ask_user, plugins, MCP.\n"
+    "- **Core `tools.*`**: read (files, images, outline, all, search, web), write (create, edit, move, delete, batch), browser, run_command, view_image, skill, agent, fan_out, checkpoint, memory, todo_write, ask_user, plugins, MCP.\n"
     "- **App `tools.*`**: Manga Translator controls (`tools.find_tools('app')`, e.g. `app_chapters`, `app_page`, `app_render_page`; `app_crop_inspect` + `view_image` for visual QA).\n"
     "- **State & reuse**: `builtins.memo` persists across `create` calls. Omitted/`keep=false` runs once & drops; `keep=true` keeps in session RAM.\n"
     "- **Parallel test**: `branch(branches={{'a': ..., 'b': ...}}, check=...)` runs isolated copies; apply winner with `adopt(name='a')`.\n"

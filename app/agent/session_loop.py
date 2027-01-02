@@ -43,7 +43,7 @@ class AgentLoopMixin:
             return _ses("TRANSLATOR_PROMPT")
         if self.depth:
             agent_obj = self.agent or agents.BUILTIN["explore"]
-            is_ro = agent_obj.tools is not None and not (agent_obj.tools & {"edit_file", "write_file", "run_command"})
+            is_ro = agent_obj.tools is not None and not (agent_obj.tools & {"write", "edit_file", "write_file", "run_command"})
             base = READ_ONLY_SYSTEM_PROMPT if is_ro else SYSTEM_PROMPT
         else:
             base = LEAN_PROMPT

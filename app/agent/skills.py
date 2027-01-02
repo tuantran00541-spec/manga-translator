@@ -16,7 +16,7 @@ MAX_FRONTMATTER_CHARS = 20_000
 MAX_SKILL_CHARS = 262_144
 NAMES = (
     "(Tool names here: TodoWrite is todo_write, Task or subagents are task or spawn_agent with wait_agent, Bash is run_command, "
-    "Read, Edit and Write are read_file, edit_file and write_file, asking the user is ask_user.)"
+    "Read/Grep/Glob/LS/WebFetch/WebSearch are read, Edit/Write are write, asking the user is ask_user.)"
 )
 
 
@@ -196,7 +196,7 @@ def load(skill: Skill) -> str:
             break
     files = "\n".join(f"- {e}" for e in extras)
     tail = (
-        f"\n\nFiles in this skill (read them with read_file using the skill path):\n{files}"
+        f"\n\nFiles in this skill (read them with read using the skill path):\n{files}"
         if extras
         else ""
     )

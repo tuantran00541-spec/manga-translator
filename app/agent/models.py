@@ -5,7 +5,7 @@ import re
 QUIRKS: list[tuple[re.Pattern, dict]] = [
     (re.compile(r"qwen", re.I), {"prompt_extra": (
         "Your tool calls must be valid JSON: write newlines inside strings as \\n and never leave a bare double quote inside a string. "
-        "Keep each argument under about 1500 characters; to hand over long text, save it with write_file and give the path.")}),
+        "Keep each argument under about 1500 characters; to hand over long text, save it with write and give the path.")}),
     (re.compile(r"agnes", re.I), {"prompt_extra": (
         "This provider limits requests per minute: start at most three helpers at a time and prefer fewer, larger steps.")}),
 ]
