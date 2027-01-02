@@ -55,7 +55,7 @@ jobs:
           md5sum models/ctd_seg.onnx models/kiuyha-tuned-new5.onnx
 
       - name: Setup Python 3.12
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
