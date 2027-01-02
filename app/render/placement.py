@@ -3,9 +3,7 @@ from __future__ import annotations
 import cv2
 import numpy as np
 
-from app.mask_store import decode_mask_value
 from app.render.balloon_layout import box_bounds
-from app.text_objects import source_box_ids
 
 
 def user_position(record: dict) -> bool:

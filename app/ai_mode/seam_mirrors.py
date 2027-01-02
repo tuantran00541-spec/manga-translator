@@ -45,18 +45,7 @@ def _core(page: dict) -> tuple[int, int, int] | None:
         return None
 
 
-def _rect(obj: dict, offset: int) -> tuple[int, int, int, int] | None:
-    region = obj.get("region")
-    if not isinstance(region, dict):
-        return None
-    try:
-        x1, y1 = int(region["x1"]), int(region["y1"]) + offset
-        x2, y2 = int(region["x2"]), int(region["y2"]) + offset
-    except (KeyError, TypeError, ValueError):
-        return None
-    if x2 <= x1 or y2 <= y1:
-        return None
-    return x1, y1, x2, y2
+from app.ai_mode.seam_overlap import _rect  # shared geometry helper
 
 
 def _source_words(obj: dict) -> list[str]:

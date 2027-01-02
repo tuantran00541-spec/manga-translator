@@ -15,7 +15,7 @@ from filelock import FileLock, Timeout
 from app.config import OUTPUT_DIR, PROCESSED_DIR
 from app.logging_config import logger
 from app.mask_store import externalize_page_masks, prune_page_masks
-from app.manifest_blockers import (
+from app.manifest_blockers import (  # noqa: F401
     RENDER_FIT_FAILURE_GUARDS,
     capture_processing_state,
     clear_render_fit_blockers,
@@ -27,13 +27,13 @@ from app.manifest_blockers import (
     record_render_fit_blockers,
     stale_clean_by_fingerprint,
 )
-from app.manifest_schema import (
+from app.manifest_schema import (  # noqa: F401
     assign_stable_detector_box_ids,
     bump_page_revision,
     new_box_id,
     normalize_manifest_schema,
 )
-from app.manifest_transactions import (
+from app.manifest_transactions import (  # noqa: F401
     _STALE_TEMP_PATTERNS,
     PageArtifactTransaction,
     atomic_replace,

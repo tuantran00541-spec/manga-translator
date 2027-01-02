@@ -191,25 +191,6 @@ def expire_render_state(chapter_id: str) -> bool:
     return clear_render_state(chapter_id)
 
 
-def save_review_state(chapter_id: str, state: dict[str, Any]) -> Path | None:
-    return _save_stage_state(chapter_id, review_state_path(str(chapter_id)), state, "review")
-
-
-def load_review_state(chapter_id: str) -> dict[str, Any] | None:
-    state = _load_stage_state(
-        chapter_id, review_state_path(chapter_id), label="review")
-    if state is None:
-        return None
-    pages = state.get("pages")
-    if pages is not None and not isinstance(pages, dict):
-        logger.warning(
-            "Review state for {} has invalid shape; treating as no checkpoint", chapter_id)
-        return None
-    if isinstance(pages, dict):
-        state["pages"] = {str(k): v for k, v in pages.items() if isinstance(v, dict)}
-    return state
-
-
 def clear_review_state(chapter_id: str) -> bool:
     return _clear_stage_state(review_state_path(chapter_id))
 

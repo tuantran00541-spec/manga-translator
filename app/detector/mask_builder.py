@@ -19,7 +19,7 @@ AUTO_DESTRUCTIVE_MASK_SOURCES = frozenset(
 )
 
 
-from app.detector.rim_protect import (
+from app.detector.rim_protect import (  # noqa: F401
     HARNESS_BUBBLE_RIM_GUARD_ENV,
     _border_ink_components,
     _bubble_interior_masks,

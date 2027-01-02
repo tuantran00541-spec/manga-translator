@@ -195,7 +195,7 @@ body:not([data-app-stage="landing"]) {
   --border-strong: rgba(255, 255, 255, 0.16);
   --text-primary: #f4f4f5;
   --text-secondary: #a1a1aa;
-  --text-muted: #71717a;
+  --text-muted: #8a8a93;
   --text-disabled: rgba(255, 255, 255, 0.34);
   --accent: #fafafa;
   --accent-hover: #e4e4e7;

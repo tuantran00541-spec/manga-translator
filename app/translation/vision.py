@@ -90,10 +90,6 @@ def _normalize_for_script_check(text: str) -> str:
     )
 
 
-def _ascii_words(text: str) -> list[str]:
-    return _ASCII_WORD.findall(unicodedata.normalize("NFKC", text or ""))
-
-
 def _letter_words(text: str) -> list[str]:
     return _WORD.findall(text or "")
 
@@ -126,20 +122,6 @@ def _english_segment_spans(line: str) -> list[tuple[int, int]]:
             flush()
     flush()
     return spans
-
-
-def _strip_english_segments(line: str) -> str:
-    spans = _english_segment_spans(line)
-    if not spans:
-        return line
-    out, pos = [], 0
-    for start, end in spans:
-        while end < len(line) and not line[end].isalnum() and not line[end].isspace():
-            end += 1
-        out.append(line[pos:start])
-        pos = end
-    out.append(line[pos:])
-    return re.sub(r"\s+", " ", "".join(out)).strip()
 
 
 def _line_is_english(line: str) -> bool:
@@ -233,72 +215,3 @@ def is_untranslated_leak(
     return False
 
 
-def _missing_diacritics(text: str) -> bool:
-    for line in text.splitlines():
-        line = _normalize_for_script_check(line)
-        if _has_non_ascii_letter(line):
-            continue
-        words = [word.lower() for word in _ascii_words(line)]
-        if sum(word in _BARE_VIETNAMESE for word in words) >= 2:
-            return True
-    return False
-
-
-def _line_is_latin_noise(line: str) -> bool:
-    words = _ascii_words(line)
-    if any(len(word) >= 2 for word in words) or _has_non_ascii_letter(line):
-        return False
-    normalized = _normalize_for_script_check(line)
-    return "/" in normalized or len(words) >= 2
-
-
-def _latin_noise(text: str) -> bool:
-    return any(_line_is_latin_noise(line) for line in str(text or "").splitlines())
-
-
-def _line_is_hangul_misread(source: str, line: str) -> bool:
-    if not _HANGUL.search(source or ""):
-        return False
-    if _has_non_ascii_letter(line):
-        return False
-    words = _ascii_words(line)
-    return bool(words) and not any(
-        char.lower() in _VOWELS for word in words for char in word
-    )
-
-
-def _hangul_misread(source: str, text: str) -> bool:
-    if not _HANGUL.search(source or ""):
-        return False
-    return any(_line_is_hangul_misread(source, line) for line in str(text or "").splitlines())
-
-
-def _filter_foreign_lines(value: str, source: str) -> str:
-    lines = str(value or "").splitlines()
-    if not any(_has_non_ascii_letter(line) for line in lines):
-        if _untranslated_english(value):
-            return ""
-        kept = [line for line in lines
-                if not (_missing_diacritics(line) or _latin_noise(line)
-                        or _hangul_misread(source, line))]
-        return "\n".join(kept)
-    kept = []
-    ascii_lines = [line for line in lines if not _has_non_ascii_letter(line)]
-    ascii_group_english = (
-        bool(ascii_lines)
-        and not any(_untranslated_english(line) for line in ascii_lines)
-        and _untranslated_english("\n".join(ascii_lines)))
-    for line in lines:
-        if _FOREIGN_SCRIPT.search(line):
-            continue
-        if not _has_non_ascii_letter(line):
-            if (ascii_group_english or _untranslated_english(line) or _missing_diacritics(line)
-                    or _latin_noise(line)
-                    or _hangul_misread(source, line)):
-                continue
-            kept.append(line)
-        else:
-            stripped = _strip_english_segments(line)
-            if stripped.strip():
-                kept.append(stripped)
-    return "\n".join(kept)

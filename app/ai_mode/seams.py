@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 
-from app.ai_mode.seam_mirrors import (
+from app.ai_mode.seam_mirrors import (  # noqa: F401
     LETTERING_KEYS,
     _owner,
     create_seam_mirrors,
@@ -10,7 +10,7 @@ from app.ai_mode.seam_mirrors import (
     seam_mirror_ids,
     sync_seam_mirrors,
 )
-from app.ai_mode.seam_overlap import (
+from app.ai_mode.seam_overlap import (  # noqa: F401
     _shared,
     _translations_duplicate,
     drop_overlapping_letters,

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-import inspect
 import json
 import os
 import copy
@@ -25,11 +24,9 @@ from app.ai_mode.job_rendering import AIModeRenderingMixin
 from app.ai_mode.job_seams import AIModeSeamsMixin
 from app.ai_mode.job_utils import MAX_REPORT_ITEMS, detail as _detail
 from app.config import OUTPUT_DIR, PROCESSED_DIR, RAW_DIR
-from app.image_io import read_image
 from app.logging_config import logger
-from app.manifest_utils import get_manifest_lock, get_page_lock, load_manifest_raw, save_manifest_raw
+from app.manifest_utils import get_manifest_lock, load_manifest_raw
 from app.parameters import PIPELINE_DEFAULT_WORKERS
-from app.security import validate_managed_path
 from app.translation.lane_routing import VISION, LaneRoute, LaneRouter
 from app.translation.prompt_cache import merge_prompt_cache_with_ledger
 from app.translation.request_ledger import RequestLedger, active_ledger
@@ -612,121 +609,6 @@ class AIModeRunner(ChapterFlowMixin, AIModeSeamsMixin, AIModeRenderingMixin):
             pending_indices,
             already_clean=already_clean,
         )
-
-    def _images(self, page_index: int, second_key: str, second_root) -> tuple:
-        page = self._manifest()["pages"][page_index]
-        chapter_id = self.job.chapter_id
-        original = read_image(validate_managed_path(page["original"], RAW_DIR / chapter_id))
-        other = read_image(validate_managed_path(page[second_key], second_root / chapter_id))
-        return original, other
-
-    def _in_core(self, page_index: int, boxes) -> tuple:
-        core = self._manifest()["pages"][page_index].get("stitch_core")
-        if not isinstance(core, dict):
-            return tuple(boxes)
-        try:
-            top, bottom = int(core["core_y1"]), int(core["core_y2"])
-        except (KeyError, TypeError, ValueError):
-            return tuple(boxes)
-        return tuple(box for box in boxes if top <= (box[1] + box[3]) / 2 < bottom)
-
-    def _page_boxes(self, page_index: int, *, for_repaint: bool = False) -> list[tuple[int, int, int, int]]:
-        from app.region_policy import geometry_in_preserve_regions
-
-        page = self._manifest()["pages"][page_index]
-        boxes = page.get("boxes") or []
-        return [
-            (int(b["x1"]), int(b["y1"]), int(b["x2"]), int(b["y2"]))
-            for b in boxes
-            if isinstance(b, dict)
-            and not b.get("removed")
-            and not (
-                for_repaint
-                and (
-                    not b.get("safe_to_inpaint")
-                    or b.get("deferred_reason")
-                    or b.get("overlap_context_only")
-                    or geometry_in_preserve_regions(page, b)
-                )
-            )
-            and all(k in b for k in ("x1", "y1", "x2", "y2"))
-        ]
-
-    def _still_reading(self, page_index: int, rects: list) -> list:
-        from app.detector.ctd_mask import still_reads
-
-        clean = self._images(page_index, "clean", PROCESSED_DIR)[1]
-        return [rect for rect in rects if still_reads(clean, tuple(int(v) for v in rect))]
-
-    async def _verify_repaint(self, page_index: int, rects: list) -> None:
-        from app.inpaint.cleanup_verification import verify_cleanup
-
-        chapter_id = self.job.chapter_id
-        coord_keys = ("x1", "y1", "x2", "y2")
-
-        def inspect(targets):
-            with get_page_lock(chapter_id, page_index):
-                page = self._manifest()["pages"][page_index]
-                revision = int(page.get("clean_revision") or 0)
-                return self._still_reading(page_index, targets), revision
-
-        left, revision = await asyncio.to_thread(inspect, rects)
-        if left:
-            self.report["repaint_retried"] += len(left)
-            await asyncio.to_thread(pipeline_fix, chapter_id, page_index, left)
-            left, revision = await asyncio.to_thread(inspect, rects)
-
-        def persist():
-            with get_page_lock(chapter_id, page_index), get_manifest_lock(chapter_id):
-                manifest = load_manifest_raw(chapter_id)
-                page = manifest["pages"][page_index]
-                if int(page.get("clean_revision") or 0) != revision:
-                    raise RuntimeError("Clean image changed during residue verification")
-                original = read_image(validate_managed_path(page["original"], RAW_DIR / chapter_id))
-                clean = read_image(validate_managed_path(page["clean"], PROCESSED_DIR / chapter_id))
-                checked = {tuple(map(int, rect)) for rect in rects}
-                evidence = dict(page, residue_regions=[])
-                compared = verify_cleanup(evidence, original, clean, page.get("preserve_regions") or [])
-                remaining = {}
-                for rect in left:
-                    remaining[tuple(map(int, rect))] = {
-                        **dict(zip(coord_keys, map(int, rect))),
-                        "reason": "post_repaint_residue",
-                    }
-                compared_box_ids = {
-                    str(b.get("id"))
-                    for b in page.get("boxes") or []
-                    if isinstance(b, dict) and b.get("id")
-                    and tuple(int(b.get(k, -1)) for k in coord_keys) in compared
-                }
-                for region in page.get("residue_regions") or []:
-                    coords = tuple(region.get(k) for k in coord_keys)
-                    reason = str(region.get("reason") or "")
-                    if reason == "retained_source_ink_outside_box" and evidence["residue_checked"]:
-                        # verify_cleanup already re-evaluated the annulus for
-                        # every compared box; do not lock stale outside_box
-                        # entries forever once repainted clean.
-                        if coords in checked or str(region.get("box_id") or "") in compared_box_ids:
-                            continue
-                    if (
-                        coords not in checked
-                        or not evidence["residue_checked"]
-                        or (reason == "retained_source_ink" and coords not in compared)
-                    ):
-                        remaining[coords] = region
-                for region in evidence["residue_regions"]:
-                    remaining[tuple(region[k] for k in coord_keys)] = region
-                page.update(
-                    residue_regions=list(remaining.values()),
-                    residue_checked=evidence["residue_checked"],
-                    cleanup_verified=evidence["cleanup_verified"] and not remaining,
-                    needs_review=bool(evidence["needs_review"] or remaining),
-                )
-                save_manifest_raw(chapter_id, manifest)
-                return [coords for coords in remaining if coords in checked]
-
-        for rect in await asyncio.to_thread(persist):
-            self._append_page_capped(self.report["residue_left"], {"page": page_index + 1, "rect": list(rect)})
 
     async def review(self) -> None:
         await self.chapter_local_review()

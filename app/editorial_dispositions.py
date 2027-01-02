@@ -3,7 +3,6 @@ from __future__ import annotations
 import hashlib
 
 from app.parameters import EDITORIAL_STORY_CANDIDATE_CONFIDENCE
-from app.region_policy import object_non_story_credit_text
 from app.text_objects import ensure_page_text_objects, source_box_ids
 
 

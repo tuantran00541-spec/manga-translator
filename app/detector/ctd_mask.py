@@ -403,10 +403,3 @@ def letter_mask(image: np.ndarray, box: tuple[int, int, int, int], *, with_lette
     return ((bx1, by1, bx2, by2), grown, seed) if with_letters else ((bx1, by1, bx2, by2), grown)
 
 
-def still_reads(clean: np.ndarray, box: tuple[int, int, int, int]) -> bool:
-    x1, y1, x2, y2 = box
-    crop = clean[max(0, y1):y2, max(0, x1):x2]
-    if min(crop.shape[:2]) < 8:
-        return False
-    seen = probability(crop) > THRESHOLD
-    return int(seen.sum()) > max(24, int(min(float(LEFT_SHARE), 0.0025) * seen.size))

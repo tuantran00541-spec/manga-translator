@@ -15,7 +15,6 @@ from app.detector.ink_mask import PANEL_INK_MASK, fills_rectangle
 from app.image_io import encode_mask, read_image, write_image
 from app.inpaint.clustering import compute_crop_region
 from app.inpaint.panel_fill import fit_panel_grid
-from app.logging_config import logger
 from app.manifest_utils import assign_stable_detector_box_ids
 from app.region_policy import geometry_in_preserve_regions, subtract_regions_from_mask
 from app.mask_store import decode_mask_value

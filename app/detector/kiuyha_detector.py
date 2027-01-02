@@ -25,7 +25,13 @@ from app.detector.geometry_nms import (  # noqa: F401
     _welded_words,
 )
 from app.detector.ink_mask import flat_background_ink  # noqa: F401
-from app.detector.kiuyha_constants import *  # noqa: F401,F403
+from app.detector.kiuyha_constants import (
+    COLUMN_GAP,
+    HALVES_MIN_OVERLAP,
+    LETTERBOX_VALUE,
+    RESCUE_MIN_SCORE,
+    STRIDE,
+)
 from app.detector.kiuyha_legacy import KiuyhaLegacyMixin
 from app.detector.kiuyha_segment import KiuyhaSegmentMixin
 from app.detector.segmenter import (  # noqa: F401

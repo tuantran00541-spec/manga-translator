@@ -335,12 +335,6 @@ class SavePreserveRegionsRequest(BaseModel):
         return value
 
 
-class SaveExcludedRegionsRequest(BaseModel):
-    chapter_id: str
-    page_index: int = Field(ge=0)
-    excluded_regions: list[RegionModel]
-
-
 class RepaintRegionsRequest(BaseModel):
     chapter_id: str
     page_index: int = Field(ge=0)

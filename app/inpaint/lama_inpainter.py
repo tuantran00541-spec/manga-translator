@@ -49,23 +49,7 @@ from app.inpaint.smart_fill import (
 from app.logging_config import logger
 from app.model_contracts import validate_lama_session  # noqa: F401
 from app.ort_utils import make_session  # noqa: F401
-from app.parameters import (
-    DYNAMIC_LAMA_MAX_SINGLE_CROP_DIM,
-    DYNAMIC_LAMA_MAX_SINGLE_CROP_PIXELS,
-    FIXED_LAMA_CONCURRENT_INFERENCE,
-    FIXED_LAMA_TILE_ASPECT,
-    INPAINT_NATIVE_TILE_EDGE_DENSITY_MIN,
-    INPAINT_NATIVE_TILE_ENABLED,
-    INPAINT_NATIVE_TILE_MASK_AREA_MIN,
-    INPAINT_PRELOAD_WARM_SHAPES,  # noqa: F401
-    INPAINT_PRELOAD_WARMUP_ENABLED,  # noqa: F401
-    INPAINT_SIZE,
-    LAMA_MASK_DILATE_MAX,
-    SMART_FILL_CANNY_HIGH,
-    SMART_FILL_CANNY_LOW,
-    USE_DYNAMIC_LAMA,
-    preload_warm_shape_count,  # noqa: F401
-)
+from app.parameters import DYNAMIC_LAMA_MAX_SINGLE_CROP_DIM, DYNAMIC_LAMA_MAX_SINGLE_CROP_PIXELS, FIXED_LAMA_CONCURRENT_INFERENCE, FIXED_LAMA_TILE_ASPECT, INPAINT_NATIVE_TILE_EDGE_DENSITY_MIN, INPAINT_NATIVE_TILE_ENABLED, INPAINT_NATIVE_TILE_MASK_AREA_MIN, INPAINT_SIZE, LAMA_MASK_DILATE_MAX, SMART_FILL_CANNY_HIGH, SMART_FILL_CANNY_LOW, USE_DYNAMIC_LAMA
 from app.runtime_responsiveness import detect_hardware_profile  # noqa: F401
 
 

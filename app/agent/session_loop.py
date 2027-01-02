@@ -896,9 +896,6 @@ class AgentLoopMixin:
         last = self._last_command or ""
         return "" if "[exit code 0]" in last[-400:] or re.search(r"^PASS\b", last, re.M) else CHECK_NUDGE
 
-    def _out_ceiling(self) -> int:
-        return min(_ses("MAX_OUT_CEILING"), client.output_cap(self.provider, self.model) or _ses("MAX_OUT_CEILING"))
-
     def _handed_off(self, text: str) -> bool:
         if self.depth or self._handoff_nudged or (self._deadline and not self._notice_at):
             return False

@@ -22,11 +22,7 @@ from app.pipelines import (
     resolve_manga_model_path,
     resolve_pipeline_profile,
 )
-from app.pipelines.manhwa import (
-    collect_shared_seam_detections,
-    ingest_webtoon_pages,
-    map_seam_detection_to_page,
-)
+from app.pipelines.manhwa import collect_shared_seam_detections, ingest_webtoon_pages
 from app.detector.boxes import BubbleBox
 from app.detector.bubble_mask import shift_bubble_mask
 from app.detector.kiuyha_detector import KiuyhaTextDetector
@@ -1003,7 +999,7 @@ class ChapterPipeline(PageProcessingMixin, PipelineEditingMixin):
         progress_callback: Callable[[int], None] | None,
         cancel_check=None,
     ) -> None:
-        from app.inpaint.api_inpaint import composite_api_region, inpaint_regions_via_api, is_unedited_ai_echo
+        from app.inpaint.api_inpaint import inpaint_regions_via_api
 
         # Pool complex clusters across EVERY pending page in the chapter and prioritize highest complexity.
         global_entries: list[dict] = []

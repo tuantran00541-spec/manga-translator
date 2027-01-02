@@ -11,13 +11,13 @@ from app.ai_mode.clean_rescue import recover_uncleaned_translated_regions
 from app.ai_mode.job_compat import _j
 from app.ai_mode.job_finish import AIModeFinishMixin
 from app.ai_mode.job_utils import append_capped, detail
-from app.ai_mode.render_checkpoint_mixin import RenderCheckpointMixin, _has_unrecorded_skipped
+from app.ai_mode.render_checkpoint_mixin import RenderCheckpointMixin
 from app.manifest_utils import (
     get_manifest_lock,
     load_manifest_raw,
     save_manifest_raw,
 )
-from app.render.identity import _signature_context, _signature_context_full
+from app.render.identity import _signature_context_full
 
 MAX_PAGE_RENDER_ATTEMPTS = 4
 

@@ -12,7 +12,7 @@ from PIL import Image, ImageFont
 
 from app.render import zero_font_native as _zfn
 
-from app.render.zero_font_dna import (
+from app.render.zero_font_dna import (  # noqa: F401
     _catmull_rom,
     _default_style,
     _resample_linear,
@@ -28,7 +28,7 @@ from app.render.zero_font_glyphs import (
     supports_zero_font_text,
     zero_font_env_enabled,
 )
-from app.render.zero_font_raster import (
+from app.render.zero_font_raster import (  # noqa: F401
     _ASCENT_RATIO,
     _CAP_H_RATIO,
     _CAP_TOP_RATIO,

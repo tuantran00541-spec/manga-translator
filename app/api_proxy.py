@@ -36,7 +36,7 @@ _ORIGINAL_REQUESTS_POST = requests.post
 _KEY_PARAM_RE = re.compile(r"([?&](?:api_key|key|access_token|token)=)[^&\s\"']+", re.I)
 _BEARER_RE = re.compile(r"(\bBearer\s+)[A-Za-z0-9._~+/=-]{8,}", re.I)
 
-from app.api_proxy_payload import (
+from app.api_proxy_payload import (  # noqa: F401
     CONTEXT_OVERFLOW_RE,
     _append_json_hint,
     _image_parts,

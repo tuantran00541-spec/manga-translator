@@ -328,12 +328,17 @@
     loadMermaid()
       .then((mmd) => mmd.render(id, clean))
       .then((res) => {
-        stage.innerHTML = res.svg || "";
-        const svg = stage.querySelector("svg");
-        if (svg) {
-          svg.removeAttribute("height");
-          svg.style.maxWidth = "100%";
-          svg.style.height = "auto";
+        const parsed = new DOMParser().parseFromString(res.svg || "", "image/svg+xml");
+        const svgEl = parsed.documentElement && parsed.documentElement.tagName.toLowerCase() === "svg"
+          ? document.importNode(parsed.documentElement, true)
+          : null;
+        if (svgEl) {
+          svgEl.removeAttribute("height");
+          svgEl.style.maxWidth = "100%";
+          svgEl.style.height = "auto";
+          stage.replaceChildren(svgEl);
+        } else {
+          stage.replaceChildren();
         }
       })
       .catch(() => {

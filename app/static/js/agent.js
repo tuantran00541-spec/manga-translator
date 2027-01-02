@@ -711,7 +711,7 @@
     box.hidden = shouldHide;
     box.classList.toggle("is-collapsed", todosCollapsed);
     const toggleBtn = $("agent-todos-toggle");
-    if (toggleBtn) toggleBtn.textContent = todosCollapsed ? "▸" : "▾";
+    if (toggleBtn) toggleBtn.replaceChildren(wsSvg([todosCollapsed ? "m9 6 6 6-6 6" : "m6 9 6 6 6-6"]));
     if (shouldHide) return;
     const head = $("agent-todos-head");
     if (head) head.textContent = `Tiến độ kế hoạch · ${done}/${list.length} hoàn tất`;
@@ -729,7 +729,7 @@
     const box = $("agent-todos");
     if (box) box.classList.toggle("is-collapsed", todosCollapsed);
     const btn = $("agent-todos-toggle");
-    if (btn) btn.textContent = todosCollapsed ? "▸" : "▾";
+    if (btn) btn.replaceChildren(wsSvg([todosCollapsed ? "m9 6 6 6-6 6" : "m6 9 6 6 6-6"]));
   });
   $("agent-todos-close")?.addEventListener("click", () => {
     todosDismissedSig = todosLastSig;
@@ -1827,7 +1827,9 @@
       items.forEach(([val, label]) => {
         const b = el("button", `agent-ws-pop-opt${cur === val ? " is-active" : ""}`);
         b.type = "button";
-        b.append(el("span", "", label), el("span", "agent-ws-pop-chk", cur === val ? "✓" : ""));
+        const chk = el("span", "agent-ws-pop-chk");
+        if (cur === val) chk.append(wsSvg(["M5 13l4 4L19 7"]));
+        b.append(el("span", "", label), chk);
         b.addEventListener("click", (e) => {
           e.stopPropagation();
           onPick(val);
@@ -1892,7 +1894,8 @@
     item.addEventListener("mouseenter", () => showWsHoverCard(item, row));
     item.addEventListener("mouseleave", hideWsHoverCard);
 
-    const age = el("span", "agent-ws-age", isPinned ? "📌" : relAge(row.updated_at));
+    const age = el("span", "agent-ws-age", isPinned ? "" : relAge(row.updated_at));
+    if (isPinned) age.append(wsSvg(["M12 17v5", "M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"]));
     const hoverActs = el("div", "agent-ws-row-acts");
     const delBtn = button("", "agent-ws-row-btn is-danger", async (e) => {
       e.stopPropagation();
@@ -1911,7 +1914,9 @@
       $("agent-ws-toast")?.remove();
       const toast = el("div", "agent-ws-toast");
       toast.id = "agent-ws-toast";
-      toast.append(el("span", "agent-ws-toast-ico", "✓"));
+      const toastIco = el("span", "agent-ws-toast-ico");
+      toastIco.append(wsSvg(["M5 13l4 4L19 7"]));
+      toast.append(toastIco);
       if (isNowArchived) {
         toast.append(el("span", "", "Đã lưu trữ phiên. Bạn có thể "));
         const undoBtn = button("hoàn tác", "agent-ws-toast-link", () => {

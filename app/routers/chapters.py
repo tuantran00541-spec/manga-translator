@@ -4,7 +4,6 @@ import shutil
 
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from fastapi.concurrency import run_in_threadpool
-from filelock import FileLock, Timeout
 
 from app.config import OUTPUT_DIR, PROCESSED_DIR, RAW_DIR
 from app.dependencies import pipeline
@@ -14,16 +13,7 @@ from app.manifest_utils import bump_page_revision, get_manifest_lock, get_page_l
 from app.page_processing_jobs import ChapterProcessingBusy, ChapterProcessingJobManager
 from app.parameters import PIPELINE_DEFAULT_WORKERS
 from app.pipelines import normalize_comic_format
-from app.pipeline import StaleProcessingStateError
-from app.schemas import (
-    ChapterRequest,
-    ProcessPagesRequest,
-    RegionModel,
-    SaveExcludedRegionsRequest,
-    SavePreserveRegionsRequest,
-    SkipPagesRequest,
-    WorkflowCheckpointRequest,
-)
+from app.schemas import ChapterRequest, ProcessPagesRequest, RegionModel, SavePreserveRegionsRequest, SkipPagesRequest, WorkflowCheckpointRequest
 from app.security import (
     MAX_RENDER_TRANSLATIONS,
     MAX_UPLOAD_FILES,

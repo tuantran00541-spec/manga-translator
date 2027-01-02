@@ -1,11 +1,8 @@
 """Pass 1 editorial/clean policy helpers: watermark, art-title, skip/preserve, and proposal inpaint."""
 from __future__ import annotations
 
-import hashlib
-import json
 import math
 import re
-from pathlib import Path
 
 import cv2
 import numpy as np
@@ -24,13 +21,6 @@ def chapter_request_limit(slice_count: int, planned_batches: int) -> int:
     """Scale shared chapter request cap for long chapters with 90 as the floor."""
     scaled = int(planned_batches) + max(45, int(math.ceil(max(0, int(slice_count)) * 0.85)))
     return min(MAX_CHAPTER_REQUEST_LIMIT, max(CHAPTER_REQUEST_LIMIT, scaled))
-
-
-
-def _is_scanlator_watermark(text: str) -> bool:
-    from app.region_policy import is_non_story_credit_text
-
-    return is_non_story_credit_text(text)
 
 
 
@@ -487,43 +477,4 @@ def glossary_names_from_cast(cast_chars, learned_terms=None) -> list[dict[str, s
     return names
 
 
-
-def _review_page_digest(page: dict) -> str:
-    """Identity of chapter-local review inputs for one page.
-
-    Covers everything _verify_repaint reads: clean/source revisions,
-    stitch core, preserve regions, box geometry/flags, and the
-    original/clean file revisions. Any change busts the checkpoint
-    entry and the page is re-reviewed.
-    """
-    import hashlib
-
-    def _file_rev(value) -> list:
-        try:
-            st = Path(str(value)).stat()
-            return [int(st.st_size), int(st.st_mtime_ns)]
-        except (OSError, TypeError, ValueError):
-            return []
-
-    boxes = []
-    for box in page.get("boxes") or []:
-        if not isinstance(box, dict) or box.get("removed"):
-            continue
-        boxes.append([
-            str(box.get("id") or ""),
-            box.get("x1"), box.get("y1"), box.get("x2"), box.get("y2"),
-            bool(box.get("safe_to_inpaint")),
-            str(box.get("deferred_reason") or ""),
-            bool(box.get("overlap_context_only")),
-        ])
-    payload = json.dumps({
-        "clean_revision": int(page.get("clean_revision") or 0),
-        "source_revision": int(page.get("source_revision") or 0),
-        "stitch_core": page.get("stitch_core"),
-        "preserve_regions": page.get("preserve_regions") or [],
-        "boxes": boxes,
-        "original_rev": _file_rev(page.get("original")),
-        "clean_rev": _file_rev(page.get("clean")),
-    }, ensure_ascii=False, sort_keys=True, default=str)
-    return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16]
 

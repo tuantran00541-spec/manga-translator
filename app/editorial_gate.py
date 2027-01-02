@@ -1,7 +1,7 @@
 """Editorial preflight gate (re-exports dispositions and coverage helpers)."""
 from __future__ import annotations
 
-from app.editorial_coverage import (
+from app.editorial_coverage import (  # noqa: F401
     _join_accounted_for,
     _overlap_drop_accounted_for,
     _seam_mirror_accounted_for,
@@ -9,7 +9,7 @@ from app.editorial_coverage import (
     _zero_box_issue_unresolved,
     record_chapter_coverage,
 )
-from app.editorial_dispositions import (
+from app.editorial_dispositions import (  # noqa: F401
     CLEANUP_DISPOSITIONS,
     EDITORIAL_DISPOSITIONS,
     EDITORIAL_DROP_DISPOSITIONS,

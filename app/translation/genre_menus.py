@@ -130,12 +130,3 @@ def menu_block(genre: str, *, tick: bool = False) -> str:
     return GENRE_MENUS.get(genre) or GENRE_MENUS["generic-webtoon"]
 
 
-def genre_menu_lines(
-    setting: str | None = None,
-    series_genre: str | None = None,
-    comic_format: str | None = None,
-    *,
-    tick: bool = False,
-) -> list[str]:
-    genre = select_genre(setting, series_genre, comic_format)
-    return [menu_block(genre, tick=tick)]

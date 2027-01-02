@@ -15,7 +15,7 @@ from app.manifest_utils import (
     load_manifest_raw,
     save_manifest_raw,
 )
-from app.render.identity import _signature_context, _signature_context_full
+from app.render.identity import _signature_context_full
 
 
 def _has_unrecorded_skipped(manifest: dict, page_index: int) -> bool:

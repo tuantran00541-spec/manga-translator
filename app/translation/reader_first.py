@@ -9,7 +9,6 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextvars import copy_context
 import copy
 import os
-import re
 import threading
 import time
 from typing import Any, Callable
@@ -19,29 +18,7 @@ import numpy as np
 from app.logging_config import logger
 from app.translation.genre_menus import parse_genre
 from app.translation.lane_routing import TEXT, VISION
-from app.translation.pass1_read import (
-    NO_CACHE_KEEP_TURNS,
-    PAGES_PER_SHEET,
-    PASS1_COMPACT_CHARS,
-    PASS1_MANGA_MAX_SIDE,
-    PASS1_MANHWA_MAX_WIDTH,
-    PASS1_MAX_PIXELS_PER_TURN,
-    RESCUE_STRIP_MAX_H,
-    SESSION_EPOCH_SEED_TURNS,
-    SESSION_EPOCH_TURNS,
-    SESSION_MAX_ARCHIVED_TURNS,
-    SESSION_PAGES_PER_TURN,
-    Pass1Mixin,
-    _build_pass1_transcript_packet,
-    _cast_registry_line,
-    _compose_sheet,
-    _draw_annotated_tile,
-    _encode_pass1_image_url,
-    _encode_png_b64,
-    _normalize_kind,
-    _pack_pass1_turn_groups,
-    _pass1_history_window,
-)
+from app.translation.pass1_read import NO_CACHE_KEEP_TURNS, PAGES_PER_SHEET, PASS1_COMPACT_CHARS, PASS1_MANGA_MAX_SIDE, PASS1_MANHWA_MAX_WIDTH, PASS1_MAX_PIXELS_PER_TURN, SESSION_EPOCH_SEED_TURNS, SESSION_EPOCH_TURNS, SESSION_MAX_ARCHIVED_TURNS, SESSION_PAGES_PER_TURN, Pass1Mixin, _build_pass1_transcript_packet, _cast_registry_line, _compose_sheet, _draw_annotated_tile, _encode_pass1_image_url, _normalize_kind, _pack_pass1_turn_groups, _pass1_history_window
 from app.translation.pass2_translate import (
     PASS2_CHUNK_SIZE,
     Pass2Mixin,
@@ -54,11 +31,7 @@ from app.translation.prompt_cache import (
     extract_cache_counts,
     prompt_cache_report_from_stage_usages,
 )
-from app.translation.session_cache import (
-    LLMTransport,
-    _StageCacheMonitor,
-    checkpoint_discard_reason,
-)
+from app.translation.session_cache import LLMTransport, _StageCacheMonitor
 from app.translation.translation_cache import (
     chunk_context_key,
     context_digest as _semantic_context_digest,

@@ -5,8 +5,6 @@ import asyncio
 from collections import OrderedDict
 import math
 import os
-import re
-import time
 
 
 class _BoundedImageDict(OrderedDict):
@@ -28,9 +26,9 @@ class _BoundedImageDict(OrderedDict):
         while len(self) > self._max_items:
             self.popitem(last=False)
 
-from fastapi import HTTPException
 
-from app.ai_mode.job_utils import append_capped, detail
+from app.ai_mode.job_utils import detail
+from app.logging_config import logger
 from app.bubble_evidence import has_bubble_evidence, has_source_ink
 from app.translation.prompt_cache import merge_prompt_cache_with_ledger
 from app.translation.request_ledger import CHAPTER_REQUEST_LIMIT, request_lane
@@ -38,19 +36,7 @@ from app.translation.request_ledger import CHAPTER_REQUEST_LIMIT, request_lane
 MAX_CHAPTER_REQUEST_LIMIT = 240
 
 
-from app.ai_mode.pass1_policy import (
-    _collect_pass1_skip_and_preserve,
-    _fast_paste_preserve_page,
-    _hallucination_or_watermark_reason,
-    _inpaint_proposal_regions,
-    _is_scanlator_watermark,
-    _looks_like_art_text,
-    _promote_skipped_bubble_ocr,
-    _region_overlaps_any,
-    _review_page_digest,
-    chapter_request_limit,
-    glossary_names_from_cast,
-)
+from app.ai_mode.pass1_policy import _collect_pass1_skip_and_preserve, _fast_paste_preserve_page, _hallucination_or_watermark_reason, _inpaint_proposal_regions, _looks_like_art_text, _promote_skipped_bubble_ocr, _region_overlaps_any, chapter_request_limit, glossary_names_from_cast
 
 
 class ChapterFlowMixin:

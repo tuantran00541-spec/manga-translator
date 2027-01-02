@@ -12,7 +12,7 @@ from app.manifest_utils import (
     load_manifest_raw,
     save_manifest_raw,
 )
-from app.render.identity import _signature_context, _signature_context_full
+from app.render.identity import _signature_context_full
 
 
 def missing_rendered_output_pages(chapter_id: str) -> tuple[int, list[int]]:

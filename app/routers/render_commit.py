@@ -33,7 +33,7 @@ from app.text_objects import clear_resolved_untranslated
 
 router = APIRouter(prefix="/api", tags=["render"])
 
-from app.routers.render_snapshot import (
+from app.routers.render_snapshot import (  # noqa: F401
     _render_snapshot,
     _request_style_maps,
     _resolve_snapshot_fonts,

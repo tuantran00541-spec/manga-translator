@@ -1,7 +1,6 @@
 """Pass 2 (Chapter-Level Translation) — Chaos 3-slot history, resilient halving, leak repair & diacritics."""
 from __future__ import annotations
 
-import copy
 import hashlib
 import json
 import os
@@ -9,7 +8,7 @@ from typing import Any
 
 from app.logging_config import logger
 from app.translation.genre_menus import GENRE_DESCRIPTIONS, parse_genre
-from app.translation.prompts import UNTRUSTED_DATA_RULE, compact_translation_menu, shared_rulebook
+from app.translation.prompts import UNTRUSTED_DATA_RULE, compact_translation_menu
 from app.translation.session_cache import _StageCacheMonitor
 from app.translation.token_budget import ContextOverflow
 from app.translation.translation_cache import translation_cache_key
@@ -35,10 +34,6 @@ class Pass2Mixin:
     def _build_pass2_system_prompt(self, *, session: bool = False) -> str:
         del session
         return f"You are an expert {self.target_lang_name} comic/manga translator."
-
-
-    def _pass2_prompt_skeleton(self) -> str:
-        return self._build_pass2_system_prompt() + "\n"
 
 
     @staticmethod

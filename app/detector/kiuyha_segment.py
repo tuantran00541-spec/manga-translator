@@ -22,19 +22,13 @@ from app.detector.ink_mask import (
     fills_rectangle,
     flat_background_ink,
 )
-from app.detector.segmenter import (
-    MASKLESS_MAX_LETTER_FILL,
-    MASKLESS_MIN_COVERAGE,
-    _clamp_to_core,
-    _enhanced_letter_mask,
-    _is_fragment_letters_mask,
-    _is_severe_sfx_fragment,
-    _is_white_bubble_display,
-    _opponent_letter_mask,
-    _rotated_letter_mask,
-    _white_bubble_display_mask,
+from app.detector.segmenter import MASKLESS_MAX_LETTER_FILL, _clamp_to_core, _enhanced_letter_mask, _is_fragment_letters_mask, _is_severe_sfx_fragment, _is_white_bubble_display, _opponent_letter_mask, _rotated_letter_mask, _white_bubble_display_mask
+from app.detector.kiuyha_constants import (
+    ENHANCED_CTD_AUX_MIN_SCORE,
+    ENHANCED_CTD_MIN_SCORE,
+    OVERVIEW_MIN_LONG,
+    OVERVIEW_MIN_SHORT,
 )
-from app.detector.kiuyha_constants import *
 
 
 class KiuyhaSegmentMixin:

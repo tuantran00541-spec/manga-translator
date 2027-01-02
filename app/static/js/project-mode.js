@@ -4,10 +4,6 @@
   const form = document.getElementById("project-create-form");
   if (!listEl || !form) return;
 
-  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({
-    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
-  }[c]));
-
   async function api(path, options = {}) {
     const res = await fetch(path, {
       headers: { "Content-Type": "application/json" },
@@ -20,40 +16,75 @@
 
   const STATE_LABELS = { todo: "Chờ chạy", running: "Đang chạy", done: "Hoàn tất", error: "Lỗi" };
 
-  function chapterRow(project, chapter) {
-    return `<li class="project-chapter">
-      <span class="project-chapter-title" data-no-i18n>${esc(chapter.title || chapter.url)}</span>
-      <span class="status-pill" data-state="${esc(chapter.state)}">${esc(STATE_LABELS[chapter.state] || chapter.state)}</span>
-      ${chapter.error ? `<span class="project-error">${esc(chapter.error)}</span>` : ""}
-      ${chapter.warning ? `<span class="project-warning">${esc(chapter.warning)}</span>` : ""}
-      ${chapter.chapter_id ? `<button class="ui-btn ui-btn-compact project-memory-update" type="button" data-chapter-id="${esc(chapter.chapter_id)}">Cập nhật bộ nhớ chương</button>` : ""}
-    </li>`;
+  function mk(tag, attrs = {}, ...children) {
+    const node = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs || {})) {
+      if (v === null || v === undefined || v === false) continue;
+      if (k === "class") node.className = v;
+      else if (v === true) node.setAttribute(k, "");
+      else node.setAttribute(k, String(v));
+    }
+    for (const ch of children.flat()) {
+      if (ch === null || ch === undefined || ch === false) continue;
+      node.append(typeof ch === "string" ? document.createTextNode(ch) : ch);
+    }
+    return node;
+  }
+
+  function chapterRow(_project, chapter) {
+    const items = [
+      mk("span", { class: "project-chapter-title", "data-no-i18n": true }, String(chapter.title || chapter.url || "")),
+      mk("span", { class: "status-pill", "data-state": chapter.state || "" }, String(STATE_LABELS[chapter.state] || chapter.state || "")),
+    ];
+    if (chapter.error) items.push(mk("span", { class: "project-error" }, String(chapter.error)));
+    if (chapter.warning) items.push(mk("span", { class: "project-warning" }, String(chapter.warning)));
+    if (chapter.chapter_id) {
+      items.push(mk("button", { class: "ui-btn ui-btn-compact project-memory-update", type: "button", "data-chapter-id": chapter.chapter_id }, "Cập nhật bộ nhớ chương"));
+    }
+    return mk("li", { class: "project-chapter" }, items);
   }
 
   function projectCard(project) {
-    const chapters = (project.chapters || []).map((c) => chapterRow(project, c)).join("");
-    return `<article class="project-card" data-project-id="${esc(project.id)}">
-      <header><strong data-no-i18n>${esc(project.name)}</strong>
-      <span class="project-meta" data-no-i18n>${esc(project.comic_format)} · ${esc(project.provider)}/${esc(project.model)} · ${esc(project.target_lang)}</span></header>
-      ${project.story_notes ? `<p class="project-notes" data-no-i18n>${esc(project.story_notes)}</p>` : ""}
-      <ul class="project-chapters">${chapters || '<li class="project-muted">Chưa có chương nào.</li>'}</ul>
-      <form class="project-add-chapter">
-        <input name="url" type="url" placeholder="Dán URL chương…" aria-label="URL chương">
-        <button class="ui-btn ui-btn-compact" type="submit">Thêm chương</button>
-        <button class="ui-btn ui-btn-compact ui-btn-primary project-run" type="button">Chạy nối tiếp</button>
-        <button class="ui-btn ui-btn-compact ui-btn-ghost project-stop" type="button">Dừng chạy</button>
-        <button class="ui-btn ui-btn-compact ui-btn-danger project-delete" type="button">Xoá project</button>
-      </form>
-      <details class="project-memory-editor">
-        <summary>Bộ nhớ bộ truyện (tính theo project)</summary>
-        <textarea class="project-memory-text" aria-label="Bộ nhớ bộ truyện" rows="4" maxlength="20000" placeholder="Mỗi dòng một mục: Tên gốc = Tên dịch · term: Thuật ngữ = Bản dịch · A -> B: tôi / cậu"></textarea>
-        <button class="ui-btn ui-btn-compact project-memory-save" type="button">Lưu bộ nhớ</button>
-      </details>
-      <details class="project-memory-chapter">
-        <summary>Bộ nhớ chương (memory_chapter.md)</summary>
-        <pre class="project-memory-chapter-text" data-no-i18n></pre>
-      </details>
-    </article>`;
+    const header = mk(
+      "header",
+      {},
+      mk("strong", { "data-no-i18n": true }, String(project.name || "")),
+      mk("span", { class: "project-meta", "data-no-i18n": true }, `${project.comic_format || ""} · ${project.provider || ""}/${project.model || ""} · ${project.target_lang || ""}`)
+    );
+    const chapterItems = (project.chapters || []).map((c) => chapterRow(project, c));
+    const ul = mk("ul", { class: "project-chapters" }, chapterItems.length ? chapterItems : [mk("li", { class: "project-muted" }, "Chưa có chương nào.")]);
+    const addForm = mk(
+      "form",
+      { class: "project-add-chapter" },
+      mk("input", { name: "url", type: "url", placeholder: "Dán URL chương…", "aria-label": "URL chương" }),
+      mk("button", { class: "ui-btn ui-btn-compact", type: "submit" }, "Thêm chương"),
+      mk("button", { class: "ui-btn ui-btn-compact ui-btn-primary project-run", type: "button" }, "Chạy nối tiếp"),
+      mk("button", { class: "ui-btn ui-btn-compact ui-btn-ghost project-stop", type: "button" }, "Dừng chạy"),
+      mk("button", { class: "ui-btn ui-btn-compact ui-btn-danger project-delete", type: "button" }, "Xoá project")
+    );
+    const memSeries = mk(
+      "details",
+      { class: "project-memory-editor" },
+      mk("summary", {}, "Bộ nhớ bộ truyện (tính theo project)"),
+      mk("textarea", { class: "project-memory-text", "aria-label": "Bộ nhớ bộ truyện", rows: 4, maxlength: 20000, placeholder: "Mỗi dòng một mục: Tên gốc = Tên dịch · term: Thuật ngữ = Bản dịch · A -> B: tôi / cậu" }),
+      mk("button", { class: "ui-btn ui-btn-compact project-memory-save", type: "button" }, "Lưu bộ nhớ")
+    );
+    const memChapter = mk(
+      "details",
+      { class: "project-memory-chapter" },
+      mk("summary", {}, "Bộ nhớ chương (memory_chapter.md)"),
+      mk("pre", { class: "project-memory-chapter-text", "data-no-i18n": true })
+    );
+    return mk(
+      "article",
+      { class: "project-card", "data-project-id": project.id || "" },
+      header,
+      project.story_notes ? mk("p", { class: "project-notes", "data-no-i18n": true }, String(project.story_notes)) : null,
+      ul,
+      addForm,
+      memSeries,
+      memChapter
+    );
   }
 
   const createDrawer = document.getElementById("project-create-drawer");
@@ -80,9 +111,11 @@
   async function load() {
     try {
       const { projects } = await api("/api/project_mode/projects");
-      listEl.innerHTML = projects.length
-        ? projects.map(projectCard).join("")
-        : '<p class="project-muted">Chưa có project nào. Bấm "+ Tạo project" để bắt đầu.</p>';
+      if (projects.length) {
+        listEl.replaceChildren(...projects.map(projectCard));
+      } else {
+        listEl.replaceChildren(mk("p", { class: "project-muted" }, 'Chưa có project nào. Bấm "+ Tạo project" để bắt đầu.'));
+      }
       if (projects.length === 0) setCreateOpen(true);
       statusEl.textContent = "";
     } catch (err) {
