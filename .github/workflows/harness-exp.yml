@@ -46,7 +46,7 @@ jobs:
         chapter: [wudang, kowloon, ch124, sm]
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - name: Install deps
@@ -93,7 +93,7 @@ jobs:
     timeout-minutes: 300
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - name: Install deps (torch CPU for Hayai export + app-eval deps)
@@ -153,7 +153,7 @@ jobs:
         with:
           ref: ${{ env.APP_REF }}
           path: appcopy-pin
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - name: Install deps
