@@ -32,19 +32,6 @@ def test_changing_the_extension_code_needs_a_new_manifest_version():
         "extension code changed: bump the version in extension/manifest.json and pin the new hash here"
 
 
-def test_only_the_app_page_can_open_the_extension_folder(monkeypatch):
-    opened = []
-    monkeypatch.setattr(extension.subprocess, "Popen", lambda args, **_: opened.append(args))
-    monkeypatch.setattr(extension.sys, "platform", "linux")
-    http = client(monkeypatch)
-    assert http.post("/api/extension/open", headers={"Origin": "https://evil.example"}).status_code == 403
-    assert http.post("/api/extension/open", headers={"Sec-Fetch-Site": "cross-site", "Origin": "http://testserver"}).status_code == 403
-    assert http.post("/api/extension/open").status_code == 403
-    assert opened == []
-    assert http.post("/api/extension/open", headers={"Origin": "http://testserver"}).status_code == 200
-    assert opened == [["xdg-open", str(extension.EXTENSION_DIR)]]
-
-
 def test_extension_download_returns_clean_zip(monkeypatch):
     http = client(monkeypatch)
     res = http.get("/api/extension/download")

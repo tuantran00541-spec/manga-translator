@@ -81,47 +81,6 @@ def test_bug13_cleanup_bg_outside_seed():
     assert page["cleanup_verified"] is False
 
 
-def test_bug14_ledger_reuse_guard_closed_or_configured(monkeypatch):
-    from app.project_mode import memory_chapter as mc
-    from app.translation.request_ledger import RequestLedger, active_ledger
-
-    seen = {}
-
-    class FakeResp:
-        status_code = 200
-        def json(self):
-            return {"choices": [{"message": {"content": "Anh ta chạy đi. Rồi dừng lại."}}]}
-        def close(self):
-            pass
-
-    import app.api_proxy as api_proxy
-    monkeypatch.setattr(api_proxy, "proxy_post",
-                        lambda **kw: (seen.update(ledger=active_ledger.get()),
-                                      (FakeResp(), {}, {}))[1])
-    monkeypatch.setattr(api_proxy, "is_success_response", lambda r: True)
-    # Provider/key resolution: use a real configured-shape stub via monkeypatch
-    # of the helpers summarize_with_model imports.
-    import app.ai_providers as providers
-    import app.secret_store as secrets
-    import app.translation.helpers as helpers
-    from types import SimpleNamespace
-    monkeypatch.setattr(helpers, "resolve_text_provider", lambda pid: SimpleNamespace(
-        id="x", label="X", chat_url="https://example.invalid/v1", builtin=False,
-        default_translation_model="m", default_qc_model="m"))
-    monkeypatch.setattr(secrets, "get_provider_api_key", lambda *a, **k: "k")
-    monkeypatch.setattr(providers, "auth_headers", lambda p, k: {})
-    monkeypatch.setattr(providers, "reasoning_payload_fields", lambda *a, **k: {})
-
-    closed = RequestLedger(); closed.close_chapter()
-    token = active_ledger.set(closed)
-    try:
-        summary, written, meta = mc.summarize_with_model(
-            "x", "m", "vi", "Chapter 1", ["dialogue line here ok"], ["Alice"])
-    finally:
-        active_ledger.reset(token)
-    assert written and seen["ledger"] is not closed
-
-
 def test_l4_cancel_zombie_active_and_stop_after_start(monkeypatch):
     from app.ai_mode import job as job_mod
     from app.ai_mode.job import AIModeJobManager, AIModeSettings

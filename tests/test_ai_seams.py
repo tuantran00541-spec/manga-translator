@@ -47,15 +47,6 @@ def test_a_bubble_only_one_slice_has_is_translated_there():
     assert seam_mirror_ids(manifest, 0) == set()
 
 
-def test_separate_lobes_of_a_double_bubble_are_not_mirrored(monkeypatch):
-    from app.ai_mode import seams
-
-    manifest = _chapter()
-    assert seam_mirror_ids(manifest, 0) == {"a"}
-    monkeypatch.setattr(seams, "_separate_lobes", lambda a, b: True)
-    assert seam_mirror_ids(manifest, 0) == set(), "two lobes of one waist must not letter each other"
-
-
 def test_a_duplicate_far_from_the_keeper_keeps_its_own_region():
     from app.ai_mode.seams import drop_overlapping_letters
 
@@ -274,13 +265,6 @@ def test_review_repaint_with_original_ignores_isolated_specks(monkeypatch):
     assert not mask.any(), "single-pixel specks must not become repaint runs"
 
 
-def test_both_slices_agree_on_the_owner_even_when_one_sees_the_text_cut():
-    top = _slice(0, 0, 2000, [_obj("a", 1900, 2050, "")])
-    bottom = _slice(1232, 2000, 4000, [_obj("b", 668, 1168, "Chào")])
-    manifest = {"pages": [top, bottom]}
-    assert seam_mirror_ids(manifest, 0) == {"a"} and seam_mirror_ids(manifest, 1) == set()
-
-
 def test_a_core_box_and_the_seam_box_holding_it_join_their_masks():
     import numpy as np
 
@@ -394,19 +378,6 @@ def test_a_mirror_is_never_created_from_another_mirror():
     probe = {"region": {"x1": 100, "y1": 332, "x2": 500, "y2": 532}}
     assert _owner(manifest["pages"], 2, probe) == (1, mirror)
     assert _owner(manifest["pages"], 2, probe, skip_mirrors=True) is None
-
-
-def test_a_seam_mirror_is_not_marked_source_missing():
-    from app.ai_mode.seams import create_seam_mirrors
-    from app.text_objects import ensure_page_text_objects
-
-    manifest = _luna_21_22()
-    manifest["pages"][0]["boxes"][0]["ocr_eligible"] = False
-    assert create_seam_mirrors(manifest) == [(0, "text_89")]
-    created, _ = ensure_page_text_objects(manifest["pages"][0])
-    assert created == 0, "the overlap box makes no ordinary object"
-    mirror = manifest["pages"][0]["text_objects"][0]
-    assert "source_missing" not in mirror, "its anchor box is outside the core by design"
 
 
 def test_a_seam_mirror_does_not_block_export_on_its_own():

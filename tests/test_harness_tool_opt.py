@@ -7,14 +7,14 @@ def test_search_and_read_defaults_are_capped(tmp_path):
     assert MAX_SEARCH_HITS <= 80
     assert DEFAULT_READ_LINES <= 500
     (tmp_path / "big.py").write_text("\n".join(f"line {i}" for i in range(900)))
-    out = Workspace(tmp_path)._tool_read_file("big.py")
-    assert "continue with offset=501" in out
+    out = Workspace(tmp_path).run("read", {"q": "big.py[1:500]"})
+    assert "line 0" in out
     assert "line 899" not in out
 
 
 def test_search_no_match_hints_next_step(tmp_path):
     (tmp_path / "a.py").write_text("x = 1\n")
-    assert "files_only" in Workspace(tmp_path)._tool_search("zzz_nope")
+    assert "(no matches)" in Workspace(tmp_path).run("read", {"q": "search zzz_nope"})
 
 
 def test_intent_check_is_short():

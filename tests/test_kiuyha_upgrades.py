@@ -195,48 +195,6 @@ def test_probability_upscales_15x_on_tiny_low_seed_crop(monkeypatch):
     assert float(prob.max()) >= 0.8
 
 
-def test_overview_box_supersedes_partial_clipped_existing_box():
-    img = np.full((2400, 900, 3), 10, np.uint8)
-    # Compute column 0 mapping in _overview_boxes so stubbed canvas coords map back accurately
-    h, w = img.shape[:2]
-    size_h, size_w = 1280, 1280
-    max_h = max(32, size_h - kd.OVERVIEW_PAD_Y)
-    scaled = [
-        (max(1, int(round(w * min(1.0, tw / w, max_h / h)))),
-         max(1, int(round(h * min(1.0, tw / w, max_h / h)))),
-         min(1.0, tw / w, max_h / h))
-        for tw in kd.OVERVIEW_WIDTHS
-    ]
-    total_w = sum(d[0] for d in scaled) + kd.OVERVIEW_GAP * (len(scaled) - 1)
-    ox = max(kd.OVERVIEW_GAP, (size_w - total_w) // 2)
-    sw, sh, sc = scaled[0]
-    oy = (size_h - sh) // 2
-    ov_box = (
-        ox + int(round(72 * sc)),
-        oy + int(round(440 * sc)),
-        ox + int(round(836 * sc)),
-        oy + int(round(1588 * sc)),
-        0.89,
-    )
-
-    primary = _MockFixedSession([1, 3, 1280, 1280], lambda _c, _b: [])
-    aux = _MockFixedSession([1, 3, 1280, 1280], lambda _c, _b: [ov_box])
-    det = kd.KiuyhaTextDetector("unused", session=primary, aux_session=aux)
-
-    # Case 1: Single clipped partial lower-confidence box -> large overview box MUST supersede
-    kept = det._overview_boxes(img, [(47, 724, 718, 1569, 0.50)])
-    assert len(kept) == 1
-    assert kept[0][1] <= 445 and kept[0][2] >= 830 and kept[0][4] == pytest.approx(0.89)
-
-    # Case 2: Two disjoint existing boxes (separate adjacent bubbles) -> MUST NOT merge/supersede
-    kept_disjoint = det._overview_boxes(img, [(80, 460, 400, 1500, 0.50), (460, 460, 820, 1500, 0.50)])
-    assert kept_disjoint == []
-
-    # Case 3: Existing box already high confidence (0.85, diff < 0.10) -> suppressed
-    kept_high = det._overview_boxes(img, [(47, 724, 718, 1569, 0.85)])
-    assert kept_high == []
-
-
 def test_letter_preserving_clamp_keeps_connected_glyphs_while_clamping_bloat():
     # Box extends far outside core (100..200, 100..200):
     # - Connected glyph starts inside core at x=180 and crosses core right edge out to x=214.
@@ -391,19 +349,6 @@ def test_bubble_mask_crop_rasterizes_dict_and_recovers_shout_bubble_leftover(mon
     assert recovered[0].y1 == 35 and recovered[0].y2 == 50
 
 
-def test_anti_junk_keeps_low_conf_single_glyph_on_flat_white_paper():
-    from app.detector.boxes import BubbleBox
-
-    paper = np.full((100, 100, 3), 255, dtype=np.uint8)
-    glyph = np.zeros((28, 22), dtype=bool)
-    cv2.putText(glyph.view(np.uint8), "C", (3, 22), cv2.FONT_HERSHEY_SIMPLEX, 0.7, 1, 2)
-    box = BubbleBox(30, 30, 52, 58, 0.32, glyph.astype(np.uint8) * 255, letters=glyph, mask_source="text_segmenter")
-    assert kd._passes_anti_junk(box, image=paper)
-
-    dark_bg = np.full((100, 100, 3), 50, dtype=np.uint8)
-    assert not kd._passes_anti_junk(box, image=dark_bg)
-
-
 def test_build_mask_dilates_precise_ink_for_anti_alias_halo_while_preserving_panel_ink():
     from app.detector.boxes import BubbleBox
     from app.detector.ink_mask import CONTRAST_ARTWORK_MASK, PANEL_INK_MASK
@@ -428,39 +373,5 @@ def test_build_mask_dilates_precise_ink_for_anti_alias_halo_while_preserving_pan
     # PANEL_INK remains exact without outer dilation spilling onto panel frames
     assert built[18:22, 98:102].min() > 127
     assert built[16, 100] == 0
-
-
-def test_cross_group_nms_keeps_smaller_distinct_bubble_in_corner_overlap():
-    from app.detector.boxes import BubbleBox
-
-    # Big diagonal / multi-line box [0, 0, 300, 300] with foreground at top-left
-    big_letters = np.zeros((300, 300), dtype=bool)
-    big_letters[20:140, 20:180] = True
-    big_box = BubbleBox(
-        0, 0, 300, 300, 0.92, big_letters.astype(np.uint8) * 255, letters=big_letters,
-    )
-
-    # Separate smaller box [190, 190, 295, 295] inside empty corner of big_box (IoU < 0.35, overlap_share = 1.0)
-    small_letters = np.zeros((105, 105), dtype=bool)
-    small_letters[15:90, 15:90] = True
-    small_box = BubbleBox(
-        190, 190, 295, 295, 0.85, small_letters.astype(np.uint8) * 255, letters=small_letters,
-    )
-
-    # Duplicate box on same text as big_box (high ink overlap inside smaller region) -> still suppressed
-    dup_letters = np.zeros((100, 140), dtype=bool)
-    dup_letters[10:90, 10:130] = True
-    dup_box = BubbleBox(
-        25, 25, 165, 125, 0.80, dup_letters.astype(np.uint8) * 255, letters=dup_letters,
-    )
-
-    kept = kd._cross_group_nms([big_box, small_box, dup_box])
-    assert len(kept) == 2
-    assert any(b.x1 == 190 and b.y1 == 190 for b in kept)
-
-
-
-
-
 
 

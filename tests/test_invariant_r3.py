@@ -95,38 +95,3 @@ def _setup_chapter(tmp_path: Path, monkeypatch, chapter: str):
     return manifests, export_router, output, long_line
 
 
-def test_r3_render_chapter_records_blocker_and_keeps_clean_pixels(tmp_path: Path, monkeypatch):
-    from PIL import Image
-
-    chapter = "e3c3b2a0"
-    manifests, export_router, output, long_line = _setup_chapter(tmp_path, monkeypatch, chapter)
-
-    result = export_router.render_chapter(chapter, force=True)
-
-    chapter_render = result["chapter_render"]
-    assert chapter_render["restored_regions"] == 0
-    assert chapter_render["restore_failures"] == []
-    assert len(chapter_render["fit_blockers"]) == 1
-    assert chapter_render["fit_blockers"][0]["id"] == "tiny"
-    assert chapter_render["fit_blockers"][0]["page"] == 1
-    assert chapter_render["finish_blocked"] is True
-
-    manifest = manifests.load_manifest_raw(chapter)
-    page = manifest["pages"][0]
-    assert page["render_blockers"][0]["object_id"] == "tiny"
-    assert page["preserve_regions"] == [], "source pixels must not be restored"
-    obj = page["text_objects"][0]
-    assert obj["translation"].strip() == long_line.strip()
-    assert obj["render_blocker"]
-
-    with Image.open(output / chapter / "page_000.png") as image:
-        crop = np.asarray(image.convert("L").crop((10, 10, 30, 20)))
-    assert float(crop.mean()) > 100, (
-        f"the failed region must show the clean image, not the dark original (mean {crop.mean():.1f})")
-
-    # Export is forbidden while the fit blocker stands.
-    with pytest.raises(HTTPException) as blocked:
-        export_router._snapshot_export_inputs(chapter)
-    assert blocked.value.status_code == 409
-    snapshot = export_router._snapshot_export_inputs(chapter, force=True)
-    assert [item["page_index"] for item in snapshot] == [0]

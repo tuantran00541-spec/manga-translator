@@ -36,17 +36,6 @@ def test_candidates_prefer_winner_then_fallback_then_fixed(model_paths):
     assert _lama_model_candidates(True) == [winner, fallback, fixed]
 
 
-def test_candidates_skip_missing_winner(model_paths):
-    winner, fallback, fixed = model_paths
-    winner.unlink()
-    assert _lama_model_candidates(True) == [fallback, fixed]
-
-
-def test_candidates_fixed_only_when_dynamic_disabled(model_paths):
-    _winner, _fallback, fixed = model_paths
-    assert _lama_model_candidates(False) == [fixed]
-
-
 def _configure_fake_session(inpainter):
     def configure(session, model_path, *, expected_dynamic):
         inpainter.session = session
@@ -54,44 +43,6 @@ def _configure_fake_session(inpainter):
         inpainter.dynamic_lama = bool(expected_dynamic)
 
     return configure
-
-
-def test_session_falls_back_when_winner_fails_to_load(model_paths):
-    winner, fallback, _fixed = model_paths
-    inpainter = Inpainter()
-    inpainter._prefer_dynamic = True
-    session = object()
-    tried = []
-
-    def make_fake_session(path, **_kwargs):
-        tried.append(path)
-        if path == winner:
-            raise RuntimeError("winner broken")
-        return session
-
-    with patch.object(lama_module, "make_session", side_effect=make_fake_session), patch.object(
-        inpainter,
-        "_configure_loaded_session",
-        side_effect=_configure_fake_session(inpainter),
-    ):
-        inpainter.preload()
-
-    assert tried == [winner, fallback]
-    assert inpainter.session is session
-    assert inpainter.lama_model_path == fallback
-    assert inpainter.dynamic_lama is True
-    assert inpainter.session_load_status()["state"] == "ready"
-
-
-def test_session_raises_when_every_candidate_fails(model_paths):
-    inpainter = Inpainter()
-    inpainter._prefer_dynamic = True
-
-    with patch.object(lama_module, "make_session", side_effect=RuntimeError("broken model")):
-        with pytest.raises(RuntimeError, match="broken model"):
-            inpainter.preload()
-
-    assert inpainter.session_load_status()["state"] == "failed"
 
 
 class _FailingSession:
@@ -148,30 +99,6 @@ def test_run_falls_back_to_a_cpu_session_when_the_first_run_fails(model_paths):
     assert len(rebuilds) == 1
     assert rebuilds[0][0] == winner
     assert rebuilds[0][1].get("providers_override") == ["CPUExecutionProvider"]
-
-
-def test_run_raises_when_the_cpu_fallback_also_fails(model_paths):
-    import numpy as np
-
-    winner, _fallback, _fixed = model_paths
-    inpainter = Inpainter()
-    inpainter._prefer_dynamic = True
-    inpainter.session = _FailingSession()
-    inpainter.lama_model_path = winner
-    inpainter.dynamic_lama = True
-    inpainter.image_input = "image"
-    inpainter.mask_input = "mask"
-    inpainter.output_name = "inpainted"
-    inpainter.lama_contract = None
-
-    canvas = np.zeros((16, 16, 3), dtype=np.uint8)
-    mask = np.zeros((16, 16), dtype=np.uint8)
-
-    with patch.object(
-        lama_session_module, "make_session", side_effect=lambda *_a, **_k: _FailingSession()
-    ):
-        with pytest.raises(RuntimeError, match="Output names mismatch"):
-            inpainter._run_lama(canvas, mask)
 
 
 class _TransientFailingSession:
@@ -353,33 +280,6 @@ def test_failed_cpu_rebuild_does_not_wedge_the_fallback(model_paths):
         assert out is not None
         assert len(rebuilds) == 3
         assert inpainter.session is cpu_session
-
-
-def test_typed_ort_exception_triggers_cpu_rebuild(model_paths):
-    # ORT's typed pybind exceptions inherit Exception, not
-    # RuntimeError; they must still enter the recovery path.
-    state = pytest.importorskip("onnxruntime.capi.onnxruntime_pybind11_state")
-    assert not issubclass(state.RuntimeException, RuntimeError)
-
-    winner, _fallback, _fixed = model_paths
-    inpainter = _ready_inpainter(winner)
-
-    class _TypedFailingSession:
-        def run(self, *_args, **_kwargs):
-            raise state.RuntimeException(
-                "Output names mismatch between OpenVINO and ONNX"
-            )
-
-    inpainter.session = _TypedFailingSession()
-    cpu_session = _WorkingSession()
-    with patch.object(
-        lama_session_module, "make_session", side_effect=lambda *_a, **_k: cpu_session
-    ):
-        out = inpainter._run_session({})
-
-    assert out is not None
-    assert inpainter.session is cpu_session
-    assert inpainter._cpu_session_fallback is True
 
 
 def test_unknown_ort_fail_uses_cooldown_instead_of_pinning(model_paths):

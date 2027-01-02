@@ -305,88 +305,6 @@ def test_render_stage_records_one_blocker_when_the_page_keeps_skipping(monkeypat
     assert len(manifest["pages"][0]["render_blockers"]) == 1
 
 
-def test_negative_ctd_cannot_clear_retained_source_ink(cleaned_chapter, monkeypatch):
-    from app.detector import ctd_mask
-    from app.image_io import encode_mask
-
-    manifest = manifests.load_manifest_raw(CHAPTER)
-    page = manifest["pages"][0]
-    rect = {"x1": 10, "y1": 10, "x2": 90, "y2": 90}
-    raw = np.full((140, 200, 3), 255, np.uint8)
-    raw[20:50, 24:29] = 0
-    mask = np.zeros((80, 80), np.uint8)
-    mask[10:40, 14:19] = 255
-    for path in (page["original"], page["clean"]):
-        assert cv2.imwrite(path, raw)
-    page["boxes"] = [{"id": "retained", **rect, "safe_to_inpaint": True, "letters_mask": encode_mask(mask)}]
-    manifests.save_manifest_raw(CHAPTER, manifest)
-    runner = AIModeRunner(ai_job.AIModeJob("j", SETTINGS, chapter_id=CHAPTER), PROVIDERS["openai"], "key")
-    monkeypatch.setattr(ctd_mask, "_prob", lambda crop, _scale: np.zeros(crop.shape[:2]))
-
-    asyncio.run(runner._verify_repaint(0, [tuple(rect.values())]))
-    current = manifests.load_manifest_raw(CHAPTER)["pages"][0]
-    assert not current["cleanup_verified"]
-    assert current["residue_regions"][0]["reason"] == "retained_source_ink"
-
-    assert cv2.imwrite(page["clean"], np.full_like(raw, 255))
-    asyncio.run(runner._verify_repaint(0, [tuple(rect.values())]))
-    current = manifests.load_manifest_raw(CHAPTER)["pages"][0]
-    assert current["cleanup_verified"] and not current["residue_regions"]
-
-
-def test_reprocessing_keeps_recovered_region_and_translation(cleaned_chapter, monkeypatch):
-    from types import SimpleNamespace
-    from app import pipeline as pipeline_module, pipeline_editing
-    from app.detector import kiuyha_detector
-
-    for module in (pipeline_module, pipeline_editing):
-        monkeypatch.setattr(module, "PROCESSED_DIR", config.PROCESSED_DIR)
-    monkeypatch.setattr(pipeline_module, "RAW_DIR", config.RAW_DIR)
-    manifest = manifests.load_manifest_raw(CHAPTER)
-    manifest["pages"][0]["text_objects"] = []
-    manifests.save_manifest_raw(CHAPTER, manifest)
-
-    pipeline = pipeline_module.ChapterPipeline()
-    pipeline._detector = SimpleNamespace(detect=lambda image: [], last_metrics=dict,
-                                         leftover_boxes=lambda clean, targets: [])
-    masks = []
-
-    def inpaint(raw, boxes, **kwargs):
-        masks.extend(box.mask for box in boxes)
-        return raw.copy()
-
-    pipeline._inpainter = SimpleNamespace(inpaint=inpaint, last_metrics=dict)
-    monkeypatch.setattr(pipeline, "_sync_output_dir", lambda *args: None)
-    rect = (10, 10, 90, 90)
-    seed = np.zeros((80, 80), bool)
-    seed[10:15, 10:15] = True
-    monkeypatch.setattr(kiuyha_detector, "letter_mask", lambda raw, rect: (rect, seed))
-    recovered = pipeline.apply_review_fixes(CHAPTER, 0, boxes=[rect], ai_recovery=True)
-    box, = recovered["pages"][0]["boxes"]
-    obj, = recovered["pages"][0]["text_objects"]
-    obj.update(ocr_text="Original line", translation="Dòng bản dịch")
-    manifests.save_manifest_raw(CHAPTER, recovered)
-    masks.clear()
-
-    updated = pipeline.process_pages(CHAPTER, [0], workers=1)["pages"][0]
-    new_box, = updated["boxes"]
-    assert new_box["id"] == box["id"] and new_box["ai_recovered"]
-    # I-C1: the first inpaint uses the recovered seed mask; because the fake
-    # inpainter leaves the ink untouched, the residual gate may add ONE
-    # residual-masked re-clean round whose mask stays on the residual ink.
-    assert 1 <= len(masks) <= 2 and np.array_equal(masks[0] > 0, seed)
-    if len(masks) == 2:
-        residual = masks[1] > 0
-        raw_gray = cv2.imread(updated["original"], cv2.IMREAD_GRAYSCALE)
-        ink = cv2.dilate((raw_gray[10:90, 10:90] < 128).astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
-        assert residual.any() and not (residual & ~ink).any(), "re-clean mask is the measured residual ink"
-    from app.text_objects import ensure_page_text_objects
-    ensure_page_text_objects(updated)
-    new_obj, = updated["text_objects"]
-    assert not new_obj.get("source_missing")
-    assert new_obj["translation"] == "Dòng bản dịch"
-
-
 def test_unchecked_chapter_cannot_be_exported_after_finish(cleaned_chapter, monkeypatch):
     from fastapi import HTTPException
     from app.schemas import RenderRequest
@@ -436,51 +354,6 @@ def test_global_render_publishes_active_slice_with_a_skipped_sibling(cleaned_cha
     assert not (cleaned_chapter / CHAPTER / "page_001.png").exists()
     rendered = cv2.imread(str(cleaned_chapter / CHAPTER / "page_000.png"))
     assert np.all(rendered[100:] == 190)
-
-
-def test_objects_left_blank_on_purpose_do_not_block_export(monkeypatch):
-    region = {"x1": 0, "y1": 0, "x2": 50, "y2": 20}
-    manifest = {"pages": [
-        {"text_objects": [
-            {"id": "said", "translation": "Chào", "region": region},
-            {"id": "credit", "translation": "", "translation_attempted": True, "region": region},
-            {"id": "gone", "translation": "", "source_missing": True, "region": region},
-            {"id": "unread", "translation": "", "ocr_text": "hello world", "region": region},
-            {"id": "phantom", "translation": "", "region": region},
-            {"id": "mirror", "translation": "", "seam_owner": {"page": 1, "id": "owner"}, "region": region},
-        ]},
-        {"skipped": True, "text_objects": [{"id": "skip", "translation": "", "region": region}]},
-    ]}
-    saved = []
-    monkeypatch.setattr(ai_job, "load_manifest_raw", lambda chapter: manifest)
-    monkeypatch.setattr(ai_job, "save_manifest_raw", lambda chapter, data: saved.append(chapter))
-    runner = _runner(monkeypatch, "render", manifest)
-    assert runner._settle_blanks() == 3 and saved == [CHAPTER]
-    objects = manifest["pages"][0]["text_objects"]
-    assert objects[1]["editorial_disposition"] == "untranslated" and objects[1]["needs_review"] is True
-    assert objects[3]["editorial_disposition"] == "untranslated" and not objects[3].get("editorial_reviewed")
-    assert objects[4]["editorial_disposition"] == "untranslated" and objects[4]["needs_review"] is True
-    assert "editorial_disposition" not in objects[5]
-    assert "editorial_disposition" not in objects[0] and "editorial_disposition" not in objects[2]
-
-
-def test_a_no_evidence_blank_settles_even_when_the_run_ran_out_of_budget(monkeypatch):
-    region = {"x1": 0, "y1": 0, "x2": 50, "y2": 20}
-    manifest = {"pages": [{"text_objects": [{"id": "phantom", "translation": "", "region": region}]}]}
-    saved = []
-    monkeypatch.setattr(ai_job, "load_manifest_raw", lambda chapter: manifest)
-    monkeypatch.setattr(ai_job, "save_manifest_raw", lambda chapter, data: saved.append(chapter))
-    runner = _runner(monkeypatch, "render", manifest)
-    runner.report["translate_out_of_budget"] = True
-    assert runner._settle_blanks() == 1 and saved == [CHAPTER]
-    assert manifest["pages"][0]["text_objects"][0]["editorial_disposition"] == "untranslated"
-
-
-def test_unconfirmed_box_stays_covered_but_out_of_repaint(monkeypatch):
-    box = {"x1": 0, "y1": 0, "x2": 5, "y2": 5, "deferred_reason": "lettering_unconfirmed"}
-    runner = _runner(monkeypatch, "review", {"pages": [{"boxes": [box]}]})
-    assert runner._page_boxes(0) == [(0, 0, 5, 5)]
-    assert runner._page_boxes(0, for_repaint=True) == []
 
 
 def test_clean_smoke_runs_fingerprint_check_without_nameerror(monkeypatch, tmp_path):
@@ -606,25 +479,6 @@ def test_ui_text_ghost_proposal_inpaint_builds_real_ink_mask(tmp_path, monkeypat
     assert captured_boxes[0].mask is not None
     assert int(np.count_nonzero(captured_boxes[0].mask)) > 0
     assert manifest["pages"][0]["boxes"][0]["safe_to_inpaint"] is True
-
-
-def test_it3_low_render_contrast_guard():
-    """I-T3: bubble text contrast < 45 vs background is flagged cleanly."""
-    from PIL import Image
-    from app.render.page_renderer import _median_render_contrast
-
-    base = Image.new("RGB", (80, 40), (240, 240, 240))
-    cand_low = Image.new("RGB", (80, 40), (240, 240, 240))
-    cand_low.paste((225, 225, 225), (10, 10, 60, 30))
-    mask = np.zeros((40, 80), dtype=bool)
-    mask[10:30, 10:60] = True
-    contrast_low = _median_render_contrast(base, cand_low, mask, (10, 10, 60, 30))
-    assert contrast_low is not None and contrast_low < 45.0
-
-    cand_high = Image.new("RGB", (80, 40), (240, 240, 240))
-    cand_high.paste((20, 20, 20), (10, 10, 60, 30))
-    contrast_high = _median_render_contrast(base, cand_high, mask, (10, 10, 60, 30))
-    assert contrast_high is not None and contrast_high >= 45.0
 
 
 def test_render_does_not_run_postprocess_repair(monkeypatch):

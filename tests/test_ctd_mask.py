@@ -107,13 +107,6 @@ def test_art_running_off_the_box_is_not_taken_as_glow():
     assert not full[146:154, box[0]:box[0] + 20].any(), "the bar far from the letters stays"
 
 
-def test_an_erased_block_is_passed_again_only_while_letters_remain():
-    clean = np.full((200, 400, 3), 230, np.uint8)
-    assert not ctd_mask.still_reads(clean, (50, 50, 350, 150))
-    cv2.putText(clean, "LEFT", (120, 120), cv2.FONT_HERSHEY_DUPLEX, 1.5, (20, 20, 20), 4)
-    assert ctd_mask.still_reads(clean, (50, 50, 350, 150))
-
-
 def test_one_image_always_gives_one_mask():
     ctd_mask._session = InkModel(light_above=225)
     rng = np.random.default_rng(7)

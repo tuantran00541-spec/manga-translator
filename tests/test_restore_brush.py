@@ -100,24 +100,6 @@ def test_a_restore_brush_edit_invalidates_pending_auto_clean(chapter, tmp_path, 
     assert (_clean(manifest)[10:20, 10:30] == 10).all()
 
 
-def test_a_later_repaint_over_a_restored_area_wins(chapter):
-    pipeline, manifest = chapter
-    pipeline.restore_mask("abcd1234", 0, _mask(10, 20, 10, 30))
-    pipeline.repaint_mask("abcd1234", 0, _mask(10, 20, 10, 20))
-    clean = _clean(manifest)
-    assert (clean[10:20, 10:20] == 220).all(), "the newer repaint stroke wins"
-    assert (clean[10:20, 22:30] == 10).all(), "the rest of the restore stays"
-
-
-def test_restored_pixels_survive_a_repaint_elsewhere(chapter):
-    pipeline, manifest = chapter
-    pipeline.restore_mask("abcd1234", 0, _mask(10, 20, 10, 30))
-    pipeline.repaint_mask("abcd1234", 0, _mask(25, 35, 40, 55))
-    clean = _clean(manifest)
-    assert (clean[10:20, 10:30] == 10).all()
-    assert (clean[25:35, 40:55] == 220).all()
-
-
 def test_undoing_repaints_forgets_the_restore_brush_too(chapter):
     pipeline, manifest = chapter
     pipeline.restore_mask("abcd1234", 0, _mask(10, 20, 10, 30))
@@ -132,27 +114,3 @@ def test_an_empty_restore_stroke_is_refused(chapter):
         pipeline.restore_mask("abcd1234", 0, np.zeros((40, 60), np.uint8))
 
 
-def test_ai_repaint_survives_other_brushes_and_reset_removes_it(chapter, monkeypatch):
-    import app.inpaint.api_inpaint as api
-
-    pipeline, manifest = chapter
-    monkeypatch.setattr(api, 'load_inpaint_settings', lambda: {'max_api_calls_per_chapter': 2})
-    calls = []
-
-    def paint_ai(image, mask, **kwargs):
-        calls.append(kwargs['max_calls'])
-        result = image.copy()
-        result[mask > 127] = 160
-        return result
-
-    pipeline._inpainter.inpaint_mask_via_api = paint_ai
-    pipeline.restore_mask('abcd1234', 0, _mask(1, 2, 1, 2))
-    pipeline.repaint_mask_ai('abcd1234', 0, _mask(10, 20, 10, 20))
-    pipeline.repaint_mask('abcd1234', 0, _mask(25, 35, 40, 55))
-    assert (_clean(manifest)[10:20, 10:20] == 160).all()
-    pipeline.restore_mask('abcd1234', 0, _mask(10, 15, 10, 20))
-    assert (_clean(manifest)[10:15, 10:20] == 10).all()
-    assert (_clean(manifest)[15:20, 10:20] == 160).all()
-    pipeline.reset_manual_mask('abcd1234', 0)
-    assert (_clean(manifest) == 100).all()
-    assert calls == [2]

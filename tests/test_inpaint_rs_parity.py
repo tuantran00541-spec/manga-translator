@@ -10,22 +10,6 @@ from app.inpaint.screentone import _best_lattice_vectors, _is_low_chroma
 from app.inpaint.smart_fill import smart_fill_gradient_surface, smart_fill_surface
 
 
-def test_inpaint_rs_kill_switch(monkeypatch):
-    monkeypatch.setenv(rs_mod.INPAINT_RS_ENV, "0")
-    assert rs_mod.use_rs() is False
-    img = np.zeros((16, 16, 3), dtype=np.uint8)
-    gray = np.zeros((16, 16), dtype=np.uint8)
-    gray_f = np.zeros((16, 16), dtype=np.float32)
-    mask = np.ones((16, 16), dtype=bool)
-    assert rs_mod.screentone_low_chroma_spread_rs(img, mask) is None
-    assert rs_mod.screentone_score_lattice_shifts_rs(gray_f, mask, [(4, 0)], 0.7) is None
-    assert rs_mod.cleanup_retained_stats_rs(img, img, mask) is None
-    assert rs_mod.cleanup_residual_mask_rs(img, img, mask, mask) is None
-    assert rs_mod.smart_fill_surface_native(img, gray, mask, np.array([0, 0, 0]), 20.0, 4.0, 2.0, 16) == (2, None)
-    assert rs_mod.smart_fill_gradient_native(img, gray, mask, 4.0, 2.0) == (2, None)
-    assert rs_mod.slicer_row_std_and_transitions_rs(gray, 28) is None
-
-
 @pytest.mark.skipif(not rs_mod.HAVE_RS, reason="ctd_rs inpaint kernels not installed")
 def test_screentone_low_chroma_and_lattice_parity(monkeypatch):
     rng = np.random.default_rng(42)

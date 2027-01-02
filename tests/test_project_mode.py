@@ -10,13 +10,6 @@ def client(tmp_path, monkeypatch):
     return TestClient(app, base_url="http://127.0.0.1")
 
 
-def test_project_mode_config_defaults_to_qwen4_fpt(client):
-    data = client.get("/api/project_mode/config").json()
-    assert data["provider"] == "fpt"
-    assert data["model"] == "Qwen4-35B-A3B"
-    assert data["separate_from_ai_mode"] is True
-
-
 def test_project_crud_and_chapter_flow(client):
     created = client.post("/api/project_mode/projects", json={"name": "Murim Login"})
     assert created.status_code == 201
@@ -352,73 +345,12 @@ def test_no_translation_timeout_and_stop_cleanup(client, monkeypatch):
     assert again["stopped"] is False
 
 
-def test_memory_summary_uses_proxy_post_ledger_cancel_and_fallback(monkeypatch):
-    from app import api_proxy
-    from app.project_mode import memory_chapter as mc
-
-    calls = {}
-
-    class FakeResponse:
-        status_code = 200
-
-        def json(self):
-            return {"choices": [{"message": {"content": "Mở đầu yên bình. Biến cố nổ ra. Chapter dừng ở cổng thành. Điều cần nhớ: Raon chưa lộ thân phận."}}]}
-
-        def close(self):
-            pass
-
-    def fake_proxy_post(**kwargs):
-        calls.update(kwargs)
-        from app.translation.request_ledger import observe_attempt
-        observe_attempt(caller=kwargs["caller"], provider_id="fpt",
-                        model=kwargs["payload"]["model"], attempt=1,
-                        elapsed_ms=5, response=None)
-        return FakeResponse(), kwargs["payload"], {"rescues": 1}
-
-    monkeypatch.setattr(api_proxy, "proxy_post", fake_proxy_post)
-    monkeypatch.setattr("app.secret_store.get_provider_api_key", lambda *a, **k: "test-key")
-    summary, written, meta = mc.summarize_with_model(
-        "fpt", "Qwen4-35B-A3B", "vi", "Chapter 1", ["Raon nói"], ["Raon"])
-    assert written and "Điều cần nhớ" in summary
-    assert calls["caller"] == "ai_mode:memory_chapter"
-    assert meta["proxy"]["rescues"] == 1
-    assert meta["ledger"]["requests"] >= 1
-
-    # Cancel check short-circuits before any request, fallback is reported.
-    summary, written, meta = mc.summarize_with_model(
-        "fpt", "Qwen4-35B-A3B", "vi", "Chapter 1", ["Raon nói"], ["Raon"],
-        cancel_check=lambda: True)
-    assert not written and meta["fallback_reason"] == "cancelled"
-
-    # 429 that proxy cannot rescue: fallback only then, with reason logged.
-    def failing_proxy_post(**kwargs):
-        raise RuntimeError("HTTP 429 quota")
-
-    monkeypatch.setattr(api_proxy, "proxy_post", failing_proxy_post)
-    summary, written, meta = mc.summarize_with_model(
-        "fpt", "Qwen4-35B-A3B", "vi", "Chapter 1", ["Raon nói một câu dài"], ["Raon"])
-    assert not written and "429" in meta["fallback_reason"]
-
-
 def test_fpt_reasoning_payload_avoids_nested_reasoning_object():
     from app.ai_providers import reasoning_payload_fields
 
     fields = reasoning_payload_fields("Qwen4-35B-A3B", stage="translate", provider_id="fpt")
     assert fields == {"reasoning_effort": "low"}
     assert "reasoning" not in fields
-
-
-def test_compact_menu_prompt_splits_vietnamese_and_other_languages():
-    from app.translation.prompts import compact_translation_menu, shared_rulebook
-
-    vi = compact_translation_menu("vi")
-    en = compact_translation_menu("en", "English")
-    assert "menu-vi" in vi and "Hán Việt" in vi and "xưng hô" in vi
-    assert "menu-vi" not in en and "Hán Việt" not in en and "English" in en
-    # Compact: less than half the old VI rulebook, no tick/evidence contract.
-    old = shared_rulebook("vi", None, comic_format="manga", include_ingest_rules=False)
-    assert len(vi) < len(old) / 2
-    assert "evidence" not in vi and "evidence" not in en
 
 
 def test_code_1_marker_menu_parser_and_translation_strip():

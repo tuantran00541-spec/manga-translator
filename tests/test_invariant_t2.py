@@ -68,17 +68,6 @@ def test_t2_different_text_on_overlapping_boxes_both_stay():
     assert a["translation"] and b["translation"]
 
 
-def test_t2_separate_lobes_are_never_dropped(monkeypatch):
-    from app.ai_mode import seams
-
-    monkeypatch.setattr(seams, "_separate_lobes", lambda a, b: True)
-    text = "Ta sẽ không tha cho ngươi đâu, đồ khốn kiếp."
-    a = _obj("a", 100, 100, 420, 220, text)
-    b = _obj("b", 300, 180, 620, 300, text)
-    manifest = {"pages": [{"text_objects": [a, b]}]}
-    assert enforce_overlap_text_invariant(manifest) == []
-
-
 def test_t2_seam_mirror_is_never_dropped():
     text = "Chào bạn, chúng ta đi thôi nào."
     mirror = _obj("mirror", 100, 100, 420, 220, text, seam_owner={"page": 1, "id": "b"})

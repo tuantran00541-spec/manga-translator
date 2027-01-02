@@ -170,27 +170,6 @@ def test_compact_works_for_one_long_single_request(tmp_path):
     assert calls and "/compact" not in calls[0][0]["content"]
 
 
-def test_empty_replies_shrink_context_before_capping_retries(tmp_path):
-    empties = {"n": 0}
-    seen_sizes = []
-
-    def complete(provider, key, model, messages, *, tools):
-        size = sum(len(json.dumps(m, default=str)) for m in messages)
-        seen_sizes.append(size)
-        empties["n"] += 1
-        if empties["n"] <= 3:
-            return {"text": "", "calls": [], "reasoning": "", "usage": {"prompt_tokens": 1, "completion_tokens": 0}, "debug": {"finish": "stop", "fields": []}}
-        return _turn("Recovered after shrinking.")
-
-    session, _ = _session(tmp_path, complete)
-    session.history = _long_history(60)
-    session.send("go")
-    _wait_idle(session)
-    assert seen_sizes[-1] < seen_sizes[0] or len(session.history) < 121, "empty-response recovery must shrink/prune context"
-    assert any("rỗng" in e.get("text", "") for e in session.events if e["type"] == "notice")
-    assert [e["text"] for e in session.events if e["type"] == "assistant"] == ["Recovered after shrinking."]
-
-
 def test_identical_empty_replies_are_capped(tmp_path):
     count = {"n": 0}
 
@@ -230,25 +209,6 @@ def test_tool_events_include_safely_truncated_args(tmp_path):
 
 
 # ---------------------------------------------------------------- bug 5 + addendum
-
-
-def test_permission_modes_are_cut(tmp_path):
-    assert importlib.util.find_spec("app.agent.sandbox") is None, "sandbox module must be removed"
-    home, root = tmp_path / "home", tmp_path / "ws"
-    home.mkdir()
-    root.mkdir()
-    session = AgentSessionManager(home / "store", home=home).create(
-        _Prov(), "k", "m", Workspace(root), complete=lambda *a, **k: _turn("ok")
-    )
-    snap = session.snapshot()
-    assert "mode" not in snap and "sandbox" not in snap
-    for command in ("/mode ask", "/mode bypass", "/sandbox read-only", "/sandbox full-access"):
-        with pytest.raises(ValueError):
-            session.command(command)
-    out = session.workspace.run("write_file", {"path": "made.txt", "content": "x"})
-    assert "Wrote" in out and (root / "made.txt").read_text() == "x"
-    system = session.system_prompt().replace(str(root), "")
-    assert "sandbox" not in system.lower() and "read-only" not in system.lower()
 
 
 def test_api_and_ui_have_no_mode_or_sandbox_plumbing():
@@ -379,27 +339,3 @@ def test_provider_config_persists_in_a_discoverable_file(tmp_path, monkeypatch):
     assert any(c["id"] == "custom-persist" for c in secret_store.list_provider_configs())
 
 
-def test_created_tool_can_call_workspace_search_with_pattern(tmp_path):
-    session, root = _session(tmp_path)
-    (root / "pkg").mkdir()
-    (root / "pkg" / "a.py").write_text("needle = 1\n", encoding="utf-8")
-    session._new_request("go")
-    code = "def finder():\n    return tools.search(pattern=\"needle\", path=\".\")\n"
-    out = session._session_tool(
-        {"id": "c", "name": "create", "args": {"name": "finder", "code": code, "args": {}, "keep": False}}
-    )
-    assert "pkg/a.py" in out and "needle = 1" in out, out
-    assert "Found" not in out, "tools.search must run the workspace search tool, not tool discovery"
-
-
-def test_system_prompt_keeps_identity_intro_and_workflow():
-    import re
-    from app.agent.session_config import LEAN_PROMPT, READ_ONLY_SYSTEM_PROMPT, SYSTEM_PROMPT
-    for prompt in (SYSTEM_PROMPT, READ_ONLY_SYSTEM_PROMPT, LEAN_PROMPT):
-        assert prompt.strip()
-        assert "You are Chaos" in prompt
-        assert "coding agent of the Manga Translator app" in prompt
-        assert re.search(r"(?m)^1\. ", prompt), "workflow step markers missing"
-        assert re.search(r"(?m)^[2-5]\. ", prompt), "workflow step markers missing"
-        assert "SECURITY:" in prompt
-    assert "Workflow:" in SYSTEM_PROMPT

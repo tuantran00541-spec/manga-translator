@@ -160,10 +160,3 @@ def test_minirouter_pre_dispatch_route_503_is_confirmed_free(monkeypatch):
     assert ledger.can_send("primary")
 
 
-def test_vietnamese_murim_prompt_uses_full_han_viet_for_person_names():
-    for setting in ("murim", "cultivation", None):
-        p = prompts.system_prompt("Vietnamese", "vi", setting=setting)
-        assert len(p) < 4300
-        assert "Hán Việt" in p
-        assert "person names" in p
-

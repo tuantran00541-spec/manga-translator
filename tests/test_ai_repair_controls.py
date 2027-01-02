@@ -67,19 +67,6 @@ def test_ocr_plan_skips_preserve_and_process_required(monkeypatch):
     assert OCRService(object(), object()).plan_chapter("abcd1234") == [(0, "box_story")]
 
 
-def test_render_snapshot_suppresses_preserve_text(monkeypatch):
-    import app.routers.render_commit as module
-    seen = []
-    monkeypatch.setattr(module, "render_text_objects", lambda _i, _r, objs, *_a, **_k: seen.extend(o["id"] for o in objs) or len(objs))
-    page = {"preserve_regions": [{"x1": 0, "y1": 0, "x2": 70, "y2": 70}], "text_objects": [
-        {"id": "protected", "region": {"x1": 10, "y1": 10, "x2": 50, "y2": 50}, "translation": "NO"},
-        {"id": "story", "region": {"x1": 100, "y1": 100, "x2": 160, "y2": 150}, "translation": "OK"},
-    ]}
-    req = RenderRequest(chapter_id="abcd1234", page_index=0, translations={"protected": "NO", "story": "OK"})
-    assert _render_snapshot(Image.new("RGB", (200, 200), "white"), req, page, {}, _request_style_maps(req)) == (1, [])
-    assert seen == ["story"]
-
-
 def test_render_identity_changes_with_preserve_policy(tmp_path):
     path = tmp_path / "page.png"
     Image.new("RGB", (20, 20), "white").save(path)

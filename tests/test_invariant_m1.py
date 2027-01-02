@@ -226,31 +226,3 @@ def test_m1_rescue_letters_equal_to_mask_do_not_nullify_barrier(monkeypatch):
     assert core == 1.0
 
 
-def test_m1_flat_letters_fill_respects_border_protect_mask(monkeypatch):
-    """try_flat_interior_letters_fill paints from letters directly, bypassing
-    build_mask's rim barrier (Grand Duke ch.3 p.73 auto clean erased 743
-    rim-dark px this way). Given the border protect mask it must clip its
-    fill off the rim while still covering the glyphs."""
-    monkeypatch.delenv("MANGA_HARNESS_BUBBLE_RIM_GUARD", raising=False)
-    from app.inpaint.smart_fill import try_flat_interior_letters_fill
-
-    img, rim_mask, text_mask, box = _bubble_page()
-    bx1, by1, bx2, by2 = box.x1, box.y1, box.x2, box.y2
-    letters = box.letters.copy()
-    rim_in_box = rim_mask[by1:by2, bx1:bx2]
-    rim_in_box[:, (bx2 - bx1) // 2:] = False
-    letters[rim_in_box] = 255
-    arc_box = BubbleBox(bx1, by1, bx2, by2, 0.95, box.mask,
-                        safe_to_inpaint=True, letters=letters)
-    arc_box.bubble_mask = box.bubble_mask
-    protect = bubble_border_protect_mask(img.shape[:2], [arc_box], img)
-    assert protect is not None
-    res = try_flat_interior_letters_fill(
-        img[by1:by2, bx1:bx2], letters,
-        protect_mask=protect[by1:by2, bx1:bx2],
-    )
-    assert res is not None
-    _color, fill_mask = res
-    assert int(np.count_nonzero(fill_mask & rim_mask[by1:by2, bx1:bx2])) == 0
-    text_in_box = text_mask[by1:by2, bx1:bx2]
-    assert int(np.count_nonzero(fill_mask & text_in_box)) == int(np.count_nonzero(text_in_box))

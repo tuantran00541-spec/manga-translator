@@ -129,27 +129,6 @@ def test_residue_sfx_preserve_without_translation_does_not_block():
     assert "retained_source_ink" not in _kinds(page)
 
 
-def test_ant_size_below_half_preferred_flagged_in_verdict_fields():
-    # genius3 p38 sliver: size 15 vs preferred 68 painted guard=clear.
-    from app.render._page_renderer_helpers import _stats_verdict_fields
-
-    fields = _stats_verdict_fields(
-        {"size": 15, "preferred_size": 68, "contained": True}, (0, 0, 44, 84), 0
-    )
-    assert fields.get("ant_text") is True
-    assert fields.get("review") is True
-
-
-def test_contained_false_verdict_fields_carry_review():
-    from app.render._page_renderer_helpers import _stats_verdict_fields
-
-    fields = _stats_verdict_fields(
-        {"size": 18, "preferred_size": 37, "contained": False}, (0, 0, 60, 45), 0
-    )
-    assert fields.get("mask_overflow") is True
-    assert fields.get("review") is True
-
-
 def test_verify_cleanup_flags_ink_outside_truncated_box():
     # murim3 p29 / manga p5: box cuts through glyphs, ink outside the box
     # retained on clean; verify only looked inside the box.

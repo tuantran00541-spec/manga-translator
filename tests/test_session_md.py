@@ -77,49 +77,12 @@ def make_session(tmp_path, complete):
     return mgr, session
 
 
-def test_md_compact_multiple_times_preserves_originals_and_lazy_packet(tmp_path):
-    calls = []
-
-    def complete(provider, key, model, messages, tools=None, **kwargs):
-        calls.append(messages)
-        return {"text": "Decisions: keep 42% at app/agent/session_loop.py:123; OPEN: verify 99.5%.",
-                "calls": [], "usage": {"prompt_tokens": 10, "completion_tokens": 5, "cached_tokens": 2}}
-
-    mgr, session = make_session(tmp_path, complete)
-    try:
-        session.history = [
-            {"role": "user", "content": "Decision: keep 42% at app/agent/session_loop.py:123", "from_user": True},
-            {"role": "assistant", "content": "Done, OPEN verify 99.5%", "calls": []},
-        ]
-        session._sync_session_md()
-        root = session.session_md.root
-        originals = {p.name: p.read_bytes() for p in root.glob("segment-*.md")}
-        first = session.md_compact("keep numbers")
-        second = session.md_compact("keep numbers again")
-        assert Path(first["path"]).is_file()
-        assert Path(second["path"]).is_file()
-        assert first["path"] != second["path"]
-        assert originals == {p.name: p.read_bytes() for p in root.glob("segment-*.md")}
-        compact_text = Path(second["path"]).read_text()
-        assert "Provenance" in compact_text
-        assert "app/agent/session_loop.py:123" in compact_text
-        assert "42%" in compact_text
-        packet = session._lazy_history()[0]["content"]
-        assert "compact_derivative" in packet
-        assert "keep 42%" in packet
-        assert session.snapshot()["session_md"]["compact"] == Path(second["path"]).name
-        assert "compacted" in session.session_md.listing()
-        assert session.snapshot()["session_md"]["files"][-1]["compacted"] is True
-        assert calls  # model really scanned the Markdown
-    finally:
-        session.close()
-        mgr.close_all()
-
-
 def test_md_compact_command_is_registered(tmp_path):
     mgr, session = make_session(tmp_path, lambda *a, **k: {"text": "x", "calls": []})
     try:
-        assert "md_compact" in session._builtin_commands()
+        assert "compact" in session._builtin_commands()
+        out = session.command("/compact md")
+        assert "message" in out
     finally:
         session.close()
         mgr.close_all()

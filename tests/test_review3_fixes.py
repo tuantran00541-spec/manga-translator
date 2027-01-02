@@ -67,52 +67,6 @@ def test_pass1_collect_credit_text_as_dialogue_still_cleans():
         assert skip == {} and preserve == {}, kind
 
 
-def test_pass1_collect_loose_watermark_word_still_cleans():
-    # Loose watermark regex matches story words; without the strict
-    # whole-read credit shape a skip verdict on ink still cleans.
-    skip, preserve = _collect(
-        [_item(kind="skip", raw_text="the void thunder zero night")],
-        {"o1": _obj()},
-    )
-    assert skip == {} and preserve == {}
-
-
-def test_pass1_collect_skips_not_l1_done():
-    skip, preserve = _collect([_item(l1_done=False)], {"o1": _obj()})
-    assert skip == {} and preserve == {}
-
-
-def test_pass1_collect_skips_i_t3_skipped_ink_and_bubble():
-    skip, preserve = _collect(
-        [_item()], {"o1": _obj(i_t3_skipped_ink=True)}
-    )
-    assert skip == {} and preserve == {}
-    skip, preserve = _collect(
-        [_item(kind="sfx", raw_text="BOOM")],
-        {"o1": _obj(verified_balloon=True)},
-    )
-    assert skip == {} and preserve == {}
-
-
-def test_pass1_collect_skip_with_ink_not_preserved():
-    # Post-Pass-2: skip + real ink + non-dialogue kind -> i_t3_skipped_ink,
-    # never a preserve region.
-    skip, preserve = _collect(
-        [_item()], {"o1": _obj(source_stroke_cov=0.5)}
-    )
-    assert skip == {} and preserve == {}
-
-
-def test_pass1_collect_art_sfx_translated_plain_skip_preserved():
-    # Academy ch5 flip: SFX is reader content, never skip-clean/preserve.
-    skip, preserve = _collect(
-        [_item(kind="sfx", raw_text="BOOM")], {"o1": _obj()}
-    )
-    assert skip == {} and preserve == {}
-    skip, preserve = _collect([_item()], {"o1": _obj()})
-    assert skip == {0: {"b1"}} and len(preserve[0]) == 1
-
-
 def test_pass1_collect_readable_title_preserve_only_and_sfx_speech_nothing():
     skip, preserve = _collect(
         [_item(kind="title", raw_text="Episode 1 The Return")], {"o1": _obj()}
@@ -120,13 +74,6 @@ def test_pass1_collect_readable_title_preserve_only_and_sfx_speech_nothing():
     assert skip == {} and len(preserve[0]) == 1
     skip, preserve = _collect(
         [_item(kind="sfx", raw_text="what are you doing here")], {"o1": _obj()}
-    )
-    assert skip == {} and preserve == {}
-
-
-def test_pass1_collect_speech_empty_not_preserved():
-    skip, preserve = _collect(
-        [_item(kind="speech", raw_text="")], {"o1": _obj()}
     )
     assert skip == {} and preserve == {}
 

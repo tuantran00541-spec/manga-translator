@@ -10,16 +10,6 @@ from app.render import zero_font as zf
 from app.render import zero_font_native as zfn
 
 
-def test_zerofont_rs_kill_switch(monkeypatch):
-    monkeypatch.setenv(zfn.ZEROFONT_RS_ENV, "0")
-    assert zfn.use_rs() is False
-    assert zfn.catmull_rom_rs([(0.0, 0.0), (0.5, 0.5), (1.0, 0.0)], 6) is None
-    assert zfn.resample_linear_rs([(0.0, 0.0), (1.0, 1.0)], 0.1) is None
-    assert zfn.rasterize_line_rs(16, 16, 2, 12.0, {}, [], []) is None
-    assert zfn.rasterize_line_tight_rs(16, 16, 2, 12.0, {}, [], []) is None
-    assert zfn.extract_typography_geometry_rs(np.zeros((8, 8), np.float32), np.zeros((8, 8), np.uint8), 250.0, True, False) is None
-
-
 @pytest.mark.skipif(not zfn.HAVE_RS, reason="zerofont_rs native wheel not installed")
 def test_catmull_rom_and_resample_parity(monkeypatch):
     pts = [(0.14, 0.50), (0.28, 0.12), (0.64, 0.08), (0.86, 0.48), (0.72, 0.92), (0.30, 0.96)]

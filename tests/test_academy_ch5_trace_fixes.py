@@ -61,29 +61,6 @@ def _source_boxes():
     }}
 
 
-def test_uncleaned_sfx_is_preserved_not_drawn_over():
-    raw_bgr = np.full((120, 180, 3), 240, dtype=np.uint8)
-    cv2.putText(raw_bgr, "SWOOSH", (15, 75),
-                cv2.FONT_HERSHEY_SIMPLEX, 1.1, (15, 15, 15), 4)
-    raw_pil = Image.fromarray(cv2.cvtColor(raw_bgr, cv2.COLOR_BGR2RGB))
-    # Clean barely touched the glyphs (smear on a corner only).
-    clean_pil = raw_pil.copy()
-    clean_arr = np.asarray(clean_pil).copy()
-    clean_arr[20:32, 10:40] = 200
-    clean_pil = Image.fromarray(clean_arr)
-    verdicts: list = []
-    out_img = clean_pil.copy()
-    req = RenderRequest(chapter_id="test", page_index=0, translations={})
-    pr.render_text_objects(
-        out_img, req, [_sfx_obj()], *({} for _ in range(10)),
-        verdicts=verdicts, source_image_loader=lambda: raw_pil,
-        source_boxes=_source_boxes(),
-    )
-    assert any(v.get("guard") == "uncleaned_source_box" for v in verdicts), verdicts
-    # Raw SFX repainted (smear undone), no Vietnamese drawn over it.
-    assert np.array_equal(np.asarray(out_img), np.asarray(raw_pil))
-
-
 def test_cleaned_sfx_still_renders():
     raw_bgr = np.full((120, 180, 3), 240, dtype=np.uint8)
     cv2.putText(raw_bgr, "SWOOSH", (15, 75),

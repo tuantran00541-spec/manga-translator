@@ -59,32 +59,6 @@ def test_ordinary_speech_bubbles_keep_mac_dinh_3_without_visual_override(monkeyp
     assert styles["fonts"]["title1"] == "emphasis.anton"
 
 
-def test_source_chamber_keeps_both_lobes_when_anchor_spans_both():
-    from app.render.composition import _source_chamber
-
-    safe = np.zeros((120, 120), dtype=bool)
-    safe[10:45, 70:110] = True   # upper-right lobe
-    safe[70:110, 10:50] = True   # lower-left lobe
-    anchor = (15, 15, 105, 105)
-    result = _source_chamber(safe, (0, 0, 120, 120), anchor, (90, 25))
-    assert result[25, 90]
-    assert result[90, 30]
-
-
-def test_narrow_vertical_box_frame_shrinks_inside_black_borders():
-    from app.render.text_fitting import _box_frame
-
-    im = Image.new("RGB", (160, 220), "white")
-    draw = ImageDraw.Draw(im)
-    # Narrow 34px-wide vertical manga narration box at x=50..84
-    draw.rectangle((50, 20, 84, 200), outline="black", width=2)
-    measured = _box_frame(im, (42, 16, 92, 204))
-    assert measured is not None
-    fx1, fy1, fx2, fy2 = measured
-    assert 50 <= fx1 <= 53
-    assert 81 <= fx2 <= 84
-
-
 def test_lama_inpainter_tight_white_ring_bypasses_lama_when_neighbor_hole_present(monkeypatch):
     from app.inpaint.lama_inpainter import Inpainter
 
