@@ -763,33 +763,7 @@ def blend_painted(
 
     dist = cv2.distanceTransform(mask_bool.astype(np.uint8), cv2.DIST_L2, 3)
     if float(dist.max()) >= 3.0 and original_crop.ndim == 3 and original_crop.shape == painted.shape:
-        # 2-Band Low-Frequency Harmonic Seam Diffusion inside mask_bool before perimeter feathering.
-        painted_work = painted
         _, smooth = _clean_context_mask(original_crop, mask_bool, radius_px=6, hole=hole)
-        if int(np.count_nonzero(smooth)) >= 16:
-            orig_f = original_crop.astype(np.float32)
-            paint_f = painted.astype(np.float32)
-            known = ~mask_bool if hole is None else ~(mask_bool | (hole > 127))
-            outer_anchor = (cv2.dilate(mask_bool.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0) & smooth & known
-            inner_anchor = mask_bool & (dist <= 2.5)
-            if int(np.count_nonzero(outer_anchor)) >= 12 and int(np.count_nonzero(inner_anchor)) >= 12:
-                comp_f = orig_f.copy()
-                comp_f[mask_bool] = paint_f[mask_bool]
-                low_orig = cv2.GaussianBlur(orig_f, (0, 0), sigmaX=4.0, borderType=cv2.BORDER_REPLICATE)
-                low_paint = cv2.GaussianBlur(comp_f, (0, 0), sigmaX=4.0, borderType=cv2.BORDER_REPLICATE)
-                seam_field = np.zeros_like(orig_f)
-                seam_wt = np.zeros(original_crop.shape[:2], dtype=np.float32)
-                ring_delta = np.clip(low_orig[outer_anchor] - low_paint[outer_anchor], -14.0, 14.0)
-                seam_field[outer_anchor] = ring_delta
-                seam_wt[outer_anchor] = 1.0
-                s_num = cv2.GaussianBlur(seam_field, (0, 0), sigmaX=6.0, borderType=cv2.BORDER_REPLICATE)
-                s_den = cv2.GaussianBlur(seam_wt, (0, 0), sigmaX=6.0, borderType=cv2.BORDER_REPLICATE)
-                valid_d = s_den > 1e-4
-                diff_offset = np.zeros_like(orig_f)
-                diff_offset[valid_d] = (s_num[valid_d] / s_den[valid_d, None]) * np.exp(-dist[valid_d, None] / 10.0)
-                diff_offset = np.clip(diff_offset, -14.0, 14.0)
-                painted_work = painted.copy()
-                painted_work[mask_bool] = np.clip(np.rint(paint_f[mask_bool] + diff_offset[mask_bool]), 0, 255).astype(np.uint8)
 
         # Soften only the outermost 2.5px rim where original pixel is already background-like,
         # preserving full alpha=1.0 over any stroke/fringe at the perimeter while never altering ~mask.
@@ -802,7 +776,7 @@ def blend_painted(
                 rim &= ~near_other
         if np.any(rim) and int(np.count_nonzero(smooth)) >= 16:
             orig_f = original_crop.astype(np.float32)
-            paint_f = painted_work.astype(np.float32)
+            paint_f = painted.astype(np.float32)
             ctx_vals = orig_f[smooth]
             ctx_mad = float(np.max(1.4826 * np.median(np.abs(ctx_vals - np.median(ctx_vals, axis=0)), axis=0)))
             rim_tol = max(18.0, min(42.0, ctx_mad * 4.5 + 12.0))
@@ -820,7 +794,7 @@ def blend_painted(
                 t = np.clip((dist[ys, xs] - 1.0) / 1.5, 0.0, 1.0)
                 alpha[ys, xs] = 0.35 + 0.65 * (0.5 - 0.5 * np.cos(np.pi * t))
         alpha_3d = alpha[:, :, None]
-        blended = painted_work.astype(np.float32) * alpha_3d + original_crop.astype(np.float32) * (1.0 - alpha_3d)
+        blended = painted.astype(np.float32) * alpha_3d + original_crop.astype(np.float32) * (1.0 - alpha_3d)
         image[cy1:cy2, cx1:cx2] = np.clip(np.rint(blended), 0, 255).astype(np.uint8)
     else:
         mask_3d = mask_bool[:, :, None]

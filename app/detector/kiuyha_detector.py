@@ -64,6 +64,7 @@ def _fast_confidence_nms(
     for cand in ordered:
         ca = max(1, (cand[2] - cand[0]) * (cand[3] - cand[1]))
         suppressed = False
+        wrapped_kept: list[tuple[list, int]] = []
         for k in kept:
             ix = max(0, min(cand[2], k[2]) - max(cand[0], k[0]))
             iy = max(0, min(cand[3], k[3]) - max(cand[1], k[1]))
@@ -72,12 +73,27 @@ def _fast_confidence_nms(
                 continue
             ka = max(1, (k[2] - k[0]) * (k[3] - k[1]))
             iou = inter / float(max(1, ca + ka - inter))
-            if iou >= iou_thresh:
+            if iou >= iou_thresh or (inter / float(ca)) >= contain_thresh:
                 suppressed = True
                 break
-            if (inter / float(ca)) >= contain_thresh or (inter / float(ka)) >= contain_thresh:
+            if (inter / float(ka)) >= contain_thresh:
+                wrapped_kept.append((k, ka))
+        if not suppressed and wrapped_kept:
+            # Always suppress bridge boxes wrapping 2+ distinct kept boxes, or
+            # low-confidence / same-scale wrappers. Only spare a high-confidence
+            # full-bubble box wrapping a single much smaller sub-detection (e.g.
+            # 1-line aux hit inside a 4-line bubble) so the other lines aren't dropped.
+            if len(wrapped_kept) >= 2:
                 suppressed = True
-                break
+            else:
+                k0, ka0 = wrapped_kept[0]
+                is_full_bubble_wrapping_subline = (
+                    cand[4] >= 0.55
+                    and cand[4] >= 0.85 * k0[4]
+                    and ca >= 2.0 * ka0
+                )
+                if not is_full_bubble_wrapping_subline:
+                    suppressed = True
         if not suppressed:
             kept.append(cand)
     return kept
@@ -262,7 +278,10 @@ class KiuyhaTextDetector(KiuyhaLegacyMixin, KiuyhaSegmentMixin):
             self.fixed is not None
             and (
                 pw_env in ("1", "true", "yes", "always")
-                or (pw_env not in ("0", "false", "no", "off") and h > 2600)
+                or (
+                    pw_env not in ("0", "false", "no", "off")
+                    and (h > 2600 or self._aux_session is None)
+                )
             )
         )
         if run_page_windows:
@@ -293,6 +312,14 @@ class KiuyhaTextDetector(KiuyhaLegacyMixin, KiuyhaSegmentMixin):
             if added >= 4 or not (RESCUE_MIN_SCORE <= score < self.conf_threshold):
                 continue
             if bx2 - bx1 < 15 or by2 - by1 < 10:
+                continue
+            area = max(1, (bx2 - bx1) * (by2 - by1))
+            if any(
+                max(0, min(bx2, g[2]) - max(bx1, g[0]))
+                * max(0, min(by2, g[3]) - max(by1, g[1]))
+                >= 0.5 * min(area, max(1, (g[2] - g[0]) * (g[3] - g[1])))
+                for g in groups
+            ):
                 continue
             groups.append([int(bx1), int(by1), int(bx2), int(by2), float(score)])
             added += 1

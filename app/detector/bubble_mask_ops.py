@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import copy
 from collections import OrderedDict
+import threading
 
 import numpy as np
 
@@ -112,19 +113,22 @@ def _valid_mask_bbox(mask: dict) -> bool:
 # with a strong ref to the dict in the value (prevents id reuse); bounded.
 # Cached span lists are only read by _rows_from_spans/_exact_spans.
 _EXACT_SPANS_CACHE: OrderedDict = OrderedDict()
+_EXACT_SPANS_CACHE_LOCK = threading.Lock()
 _EXACT_SPANS_CACHE_MAX = 512
 
 
 def _mask_spans_exact_cached(mask: dict) -> list[tuple[int, int, list[tuple[int, int]]]]:
     key = id(mask)
-    hit = _EXACT_SPANS_CACHE.get(key)
-    if hit is not None and hit[0] is mask:
-        _EXACT_SPANS_CACHE.move_to_end(key)
-        return hit[1]
+    with _EXACT_SPANS_CACHE_LOCK:
+        hit = _EXACT_SPANS_CACHE.get(key)
+        if hit is not None and hit[0] is mask:
+            _EXACT_SPANS_CACHE.move_to_end(key)
+            return hit[1]
     spans = _mask_spans(mask, exact_rows=True)
-    _EXACT_SPANS_CACHE[key] = (mask, spans)
-    if len(_EXACT_SPANS_CACHE) > _EXACT_SPANS_CACHE_MAX:
-        _EXACT_SPANS_CACHE.popitem(last=False)
+    with _EXACT_SPANS_CACHE_LOCK:
+        _EXACT_SPANS_CACHE[key] = (mask, spans)
+        if len(_EXACT_SPANS_CACHE) > _EXACT_SPANS_CACHE_MAX:
+            _EXACT_SPANS_CACHE.popitem(last=False)
     return spans
 
 

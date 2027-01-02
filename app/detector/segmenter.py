@@ -384,17 +384,23 @@ def _passes_anti_junk(box: BubbleBox, image: np.ndarray | None = None) -> bool:
     valid_stats = stats[1:][stats[1:, cv2.CC_STAT_AREA] >= 6]
     ncc = len(valid_stats)
 
-    # 3. Tiny single-component speckle inside empty space (keep non-solid single-glyph bubbles on flat white paper).
+    # 3. Tiny single-component speckle inside empty space (keep real single-glyph bubbles on any uniform paper: white, dark, or colored).
     if max(lbw, lbh) <= 44 and min(lbw, lbh) <= 34 and ncc <= 1 and lpx < 460 and score < 0.62:
-        white_bubble_glyph = False
-        if score >= 0.28 and fill_tight < 0.72 and max(lbw, lbh) >= 14 and lpx >= 24 and image is not None:
+        uniform_bubble_glyph = False
+        if score >= 0.28 and fill_tight < 0.85 and max(lbw, lbh) >= 14 and lpx >= 24 and image is not None:
             crop = image[max(0, box.y1):max(1, box.y2), max(0, box.x1):max(1, box.x2)]
             if crop.size and crop.shape[:2] == arr.shape:
                 gray = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY) if crop.ndim == 3 else crop
                 bg_px = gray[~arr]
-                if bg_px.size >= 16 and float(np.median(bg_px)) >= 225.0 and float(np.std(bg_px)) <= 12.0:
-                    white_bubble_glyph = True
-        if not white_bubble_glyph:
+                fg_px = gray[arr]
+                if (
+                    bg_px.size >= 16
+                    and fg_px.size >= 8
+                    and float(np.std(bg_px)) <= 14.0
+                    and abs(float(np.median(fg_px)) - float(np.median(bg_px))) >= 40.0
+                ):
+                    uniform_bubble_glyph = True
+        if not uniform_bubble_glyph:
             return False
 
     # 4. Large solid filled artwork blob (non-hollow shape like a fist/face misread at low score).
@@ -417,16 +423,22 @@ def _passes_anti_junk(box: BubbleBox, image: np.ndarray | None = None) -> bool:
         med_aspect = float(np.median(np.maximum(ws, hs) / np.maximum(1.0, np.minimum(ws, hs))))
         med_cfill = float(np.median(areas / np.maximum(1.0, ws * hs)))
         if med_aspect <= 1.35 and med_cfill >= 0.65 and fill_tight < 0.28:
-            # Same white-paper ellipsis guard
-            is_white_ellipsis = False
-            if image is not None and float(np.median(hs)) <= 14.0:
+            # Uniform-bubble ellipsis guard (white, dark, or colored; handles high-res dots)
+            is_uniform_ellipsis = False
+            if image is not None and float(np.median(hs)) <= 22.0:
                 crop = image[max(0, box.y1):max(1, box.y2), max(0, box.x1):max(1, box.x2)]
                 if crop.size and crop.shape[:2] == arr.shape:
                     gray = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY) if crop.ndim == 3 else crop
                     bg_px = gray[~arr]
-                    if bg_px.size >= 16 and float(np.median(bg_px)) >= 225.0 and float(np.std(bg_px)) <= 12.0:
-                        is_white_ellipsis = True
-            if not is_white_ellipsis:
+                    fg_px = gray[arr]
+                    if (
+                        bg_px.size >= 16
+                        and fg_px.size >= 8
+                        and float(np.std(bg_px)) <= 14.0
+                        and abs(float(np.median(fg_px)) - float(np.median(bg_px))) >= 40.0
+                    ):
+                        is_uniform_ellipsis = True
+            if not is_uniform_ellipsis:
                 return False
 
     return True

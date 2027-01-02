@@ -395,7 +395,7 @@ class LamaRuntimeMixin:
                 (width, height),
                 interpolation=cv2.INTER_AREA,
             )
-            return (coverage >= 1.0).astype(np.uint8) * 255
+            return (coverage >= 32.0).astype(np.uint8) * 255
         return cv2.resize(source, (width, height), interpolation=cv2.INTER_NEAREST)
 
     _FFT_SMOOTH_DIMS = (64, 80, 96, 112, 128, 144, 160, 192, 224, 240, 256, 288, 320, 384, 432, 480, 512, 576, 640)
@@ -453,6 +453,50 @@ class LamaRuntimeMixin:
                     return min(max_dim, 384)
         return max_dim
 
+    @staticmethod
+    def _pad_crop_and_mask(
+        crop_resized: np.ndarray,
+        mask_resized: np.ndarray,
+        pad_y: int,
+        pad_bottom: int,
+        pad_x: int,
+        pad_right: int,
+    ) -> tuple[np.ndarray, np.ndarray]:
+        new_h, new_w = crop_resized.shape[:2]
+        if min(new_h, new_w) > max(pad_y, pad_bottom, pad_x, pad_right) + 1:
+            canvas = cv2.copyMakeBorder(
+                crop_resized, pad_y, pad_bottom, pad_x, pad_right, cv2.BORDER_REFLECT_101
+            )
+            mask_canvas = cv2.copyMakeBorder(
+                mask_resized, pad_y, pad_bottom, pad_x, pad_right, cv2.BORDER_REFLECT_101
+            )
+            return canvas, mask_canvas
+        # Narrow/elongated fallback: never replicate mask=255 across the entire padding
+        # band (destroys context -> gray wash), and never replicate masked edge text as
+        # known background. Replace masked 1px border pixels on a scratch copy with
+        # unmasked median color before BORDER_REPLICATE, and zero-pad mask_canvas.
+        edge_safe = crop_resized
+        border_m = np.zeros((new_h, new_w), dtype=bool)
+        border_m[0, :] = border_m[-1, :] = border_m[:, 0] = border_m[:, -1] = True
+        masked_border = border_m & (mask_resized > 127)
+        if np.any(masked_border):
+            edge_safe = crop_resized.copy()
+            unmasked = mask_resized <= 127
+            fill_val = (
+                np.median(crop_resized[unmasked], axis=0).astype(np.uint8)
+                if np.any(unmasked)
+                else np.median(crop_resized.reshape(-1, crop_resized.shape[-1]), axis=0).astype(np.uint8)
+            )
+            edge_safe[masked_border] = fill_val
+        canvas = cv2.copyMakeBorder(
+            edge_safe, pad_y, pad_bottom, pad_x, pad_right, cv2.BORDER_REPLICATE
+        )
+        canvas[pad_y:pad_y + new_h, pad_x:pad_x + new_w] = crop_resized
+        mask_canvas = cv2.copyMakeBorder(
+            mask_resized, pad_y, pad_bottom, pad_x, pad_right, cv2.BORDER_CONSTANT, value=0
+        )
+        return canvas, mask_canvas
+
     def _lama_fill_single_dynamic(self, crop: np.ndarray, local_mask: np.ndarray) -> np.ndarray:
         crop_h, crop_w = crop.shape[:2]
         max_side = self._dynamic_lama_max_dim(crop, local_mask)
@@ -479,16 +523,8 @@ class LamaRuntimeMixin:
         pad_bottom = canvas_h - new_h - pad_y
         pad_right = canvas_w - new_w - pad_x
 
-        border_mode = (
-            cv2.BORDER_REFLECT_101
-            if min(new_h, new_w) > max(pad_y, pad_bottom, pad_x, pad_right) + 1
-            else cv2.BORDER_REPLICATE
-        )
-        canvas = cv2.copyMakeBorder(
-            crop_resized, pad_y, pad_bottom, pad_x, pad_right, border_mode
-        )
-        mask_canvas = cv2.copyMakeBorder(
-            mask_resized, pad_y, pad_bottom, pad_x, pad_right, border_mode
+        canvas, mask_canvas = self._pad_crop_and_mask(
+            crop_resized, mask_resized, pad_y, pad_bottom, pad_x, pad_right
         )
 
         painted_full = self._run_lama(canvas, mask_canvas)
@@ -513,18 +549,9 @@ class LamaRuntimeMixin:
         )
         pad_bottom = INPAINT_SIZE - new_h - pad_y
         pad_right = INPAINT_SIZE - new_w - pad_x
-        border_mode = (
-            cv2.BORDER_REFLECT_101
-            if min(new_h, new_w) > max(pad_y, pad_bottom, pad_x, pad_right) + 1
-            else cv2.BORDER_REPLICATE
-        )
-        canvas = cv2.copyMakeBorder(
-            crop_resized, pad_y, pad_bottom, pad_x, pad_right, border_mode
-        )
-
         mask_resized = self._resize_mask_preserve_support(local_mask, new_w, new_h)
-        mask_canvas = cv2.copyMakeBorder(
-            mask_resized, pad_y, pad_bottom, pad_x, pad_right, border_mode
+        canvas, mask_canvas = self._pad_crop_and_mask(
+            crop_resized, mask_resized, pad_y, pad_bottom, pad_x, pad_right
         )
 
         painted_full = self._run_lama(canvas, mask_canvas)
@@ -548,20 +575,27 @@ class LamaRuntimeMixin:
 
         y_starts = self._tile_starts(h, tile, step)
         x_starts = self._tile_starts(w, tile, step)
-        for y0 in y_starts:
+        for yi, y0 in enumerate(y_starts):
             y1 = min(h, y0 + tile)
-            for x0 in x_starts:
+            ov_top = (min(h, y_starts[yi - 1] + tile) - y0) if yi > 0 else 0
+            ov_bot = (y1 - y_starts[yi + 1]) if yi + 1 < len(y_starts) else 0
+            for xi, x0 in enumerate(x_starts):
                 x1 = min(w, x0 + tile)
+                ov_left = (min(w, x_starts[xi - 1] + tile) - x0) if xi > 0 else 0
+                ov_right = (x1 - x_starts[xi + 1]) if xi + 1 < len(x_starts) else 0
                 tile_img = work_img[y0:y1, x0:x1]
                 tile_mask = work_mask[y0:y1, x0:x1]
                 tile_h, tile_w = tile_img.shape[:2]
-                wy = self._tile_weight(tile_h, overlap, y0 > 0, y1 < h)
-                wx = self._tile_weight(tile_w, overlap, x0 > 0, x1 < w)
+                wy = self._tile_weight(tile_h, ov_top, ov_bot)
+                wx = self._tile_weight(tile_w, ov_left, ov_right)
                 weight = wy[:, None] * wx[None, :]
 
                 if not np.any(remaining_own[y0:y1, x0:x1] > 127):
-                    output[y0:y1, x0:x1] += tile_img.astype(np.float32) * weight[:, :, None]
-                    weights[y0:y1, x0:x1] += weight
+                    # Never blend uncleaned work_mask pixels from a skipped tile into
+                    # a neighboring tile's cleaned overlap seam.
+                    safe_weight = np.where(tile_mask > 127, 0.0, weight)
+                    output[y0:y1, x0:x1] += tile_img.astype(np.float32) * safe_weight[:, :, None]
+                    weights[y0:y1, x0:x1] += safe_weight
                     continue
 
                 tile_painted = self._lama_fill_single(tile_img, tile_mask)
@@ -575,8 +609,10 @@ class LamaRuntimeMixin:
                     work_mask[y0:y1, x0:x1][core] = 0
                     remaining_own[y0:y1, x0:x1][core] = 0
 
-        weights = np.maximum(weights, 1e-6)
-        return np.clip(np.rint(output / weights[:, :, None]), 0, 255).astype(np.uint8)
+        valid = weights > 1e-6
+        res = crop.copy()
+        res[valid] = np.clip(np.rint(output[valid] / weights[valid, None]), 0, 255).astype(np.uint8)
+        return res
 
     @staticmethod
     def _tile_starts(length: int, tile: int, step: int) -> list[int]:
@@ -589,23 +625,29 @@ class LamaRuntimeMixin:
         return starts
 
     @staticmethod
-    def _tile_weight(length: int, overlap: int, has_before: bool, has_after: bool) -> np.ndarray:
+    def _tile_weight(length: int, ov_before: int, ov_after: int) -> np.ndarray:
         weight = np.ones(length, dtype=np.float32)
-        if overlap <= 0:
-            return weight
-        ov = min(overlap, length)
-        # Keep a narrow 24px cosine seam centered in the overlap band so adjacent tiles
-        # don't average two different predictions across 64-128px (which causes double-line ghosting).
-        band = min(24, max(4, ov // 2))
-        mid = ov // 2
-        start = max(0, mid - band // 2)
-        end = min(ov, start + band)
-        ramp = np.zeros(ov, dtype=np.float32)
-        ramp[end:] = 1.0
-        if end > start:
-            ramp[start:end] = 0.5 - 0.5 * np.cos(np.pi * np.linspace(0.0, 1.0, end - start, dtype=np.float32))
-        if has_before:
-            weight[:ov] = np.minimum(weight[:ov], ramp)
-        if has_after:
-            weight[-ov:] = np.minimum(weight[-ov:], ramp[::-1])
+
+        def _ramp(ov: int) -> np.ndarray:
+            ov = min(max(0, int(ov)), length)
+            if ov <= 0:
+                return np.empty(0, dtype=np.float32)
+            # Narrow 24px cosine seam centered in the ACTUAL overlap with the neighbor
+            # tile so both tiles cross 0.5 at the exact same pixel (no double-line blur).
+            band = min(24, max(4, ov // 2))
+            mid = ov // 2
+            start = max(0, mid - band // 2)
+            end = min(ov, start + band)
+            ramp = np.zeros(ov, dtype=np.float32)
+            ramp[end:] = 1.0
+            if end > start:
+                ramp[start:end] = 0.5 - 0.5 * np.cos(np.pi * np.linspace(0.0, 1.0, end - start, dtype=np.float32))
+            return ramp
+
+        if ov_before > 0:
+            r_pre = _ramp(ov_before)
+            weight[:len(r_pre)] = np.minimum(weight[:len(r_pre)], r_pre)
+        if ov_after > 0:
+            r_post = _ramp(ov_after)[::-1]
+            weight[length - len(r_post):] = np.minimum(weight[length - len(r_post):], r_post)
         return weight

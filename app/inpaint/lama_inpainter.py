@@ -172,7 +172,8 @@ class Inpainter(LamaSessionRecoveryMixin, LamaRuntimeMixin):
 
         pending = {id(b) for cluster in clusters for b in cluster}
         for cluster in clusters:
-            pending.difference_update(id(b) for b in cluster)
+            cluster_ids = {id(b) for b in cluster}
+            pending.difference_update(cluster_ids)
             x1 = min(b.x1 for b in cluster)
             y1 = min(b.y1 for b in cluster)
             x2 = max(b.x2 for b in cluster)
@@ -268,6 +269,9 @@ class Inpainter(LamaSessionRecoveryMixin, LamaRuntimeMixin):
                         "already_local": False,
                         "fallback_kwargs": fb_kw,
                     })
+                    # Keep deferred uncleaned cluster in `pending` so adjacent clusters
+                    # include it in `hole` and never clone its raw text into their fill.
+                    pending.update(cluster_ids)
                     continue
 
             orig_before = (
@@ -615,8 +619,11 @@ class Inpainter(LamaSessionRecoveryMixin, LamaRuntimeMixin):
                     collar &= hole <= 127
                     far &= hole <= 127
                 collar_med = float(np.median(crop_gray[collar])) if int(np.count_nonzero(collar)) >= 24 else -1.0
+                collar_std = float(crop_gray[collar].std()) if int(np.count_nonzero(collar)) >= 24 else 999.0
                 far_med = float(np.median(crop_gray[far])) if int(np.count_nonzero(far)) >= 24 else -1.0
-                if collar_med >= 180.0 and far_med >= 0.0 and (collar_med - far_med) > 80.0:
+                # Shrink DM10G only for genuinely uniform white bubble interiors (std < 22),
+                # never for thin white outlines/glows around text over dark panels.
+                if collar_med >= 180.0 and collar_std < 22.0 and far_med >= 0.0 and (collar_med - far_med) > 80.0:
                     radius = 2
                 kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (radius * 2 + 1, radius * 2 + 1))
                 model_mask = cv2.dilate(local_mask, kernel, iterations=1)
@@ -639,7 +646,10 @@ class Inpainter(LamaSessionRecoveryMixin, LamaRuntimeMixin):
                     halo_write = cv2.dilate(
                         local_mask, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9)), iterations=1
                     )
-                    write_mask = np.where((protect_mask > 0) & (local_mask <= 127), local_mask, halo_write)
+                    write_mask = np.minimum(
+                        np.where((protect_mask > 0) & (local_mask <= 127), local_mask, halo_write),
+                        model_mask,
+                    )
                 else:
                     probe_r = max(3, radius)
                     collar = (

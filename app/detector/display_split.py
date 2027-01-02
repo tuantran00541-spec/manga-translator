@@ -189,7 +189,10 @@ def filled_silhouette(letters: np.ndarray, min_comp_px: int = 400) -> np.ndarray
     if not big.any():
         return letters
     inverse = (1 - big.astype(np.uint8))
-    flood = np.zeros((inverse.shape[0] + 2, inverse.shape[1] + 2), np.uint8)
-    cv2.floodFill(inverse, flood, (0, 0), 2)
-    holes = inverse == 1
+    # Pad by 1px exterior border so floodFill from (0, 0) can never start inside
+    # a glyph touching the top-left corner and invert the whole background into a mask.
+    padded = np.pad(inverse, 1, mode="constant", constant_values=1)
+    flood = np.zeros((padded.shape[0] + 2, padded.shape[1] + 2), np.uint8)
+    cv2.floodFill(padded, flood, (0, 0), 2)
+    holes = padded[1:-1, 1:-1] == 1
     return letters | holes

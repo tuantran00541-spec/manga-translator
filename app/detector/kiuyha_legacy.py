@@ -712,11 +712,11 @@ class KiuyhaLegacyMixin:
             n_ec, _, estats, _ = cv2.connectedComponentsWithStats(edges_c, connectivity=8)
             glyph_like = sum(
                 1 for idx_e in range(1, n_ec)
-                if 4 <= int(estats[idx_e, cv2.CC_STAT_WIDTH]) <= 72
-                and 6 <= int(estats[idx_e, cv2.CC_STAT_HEIGHT]) <= 72
+                if 4 <= int(estats[idx_e, cv2.CC_STAT_WIDTH]) <= 160
+                and 6 <= int(estats[idx_e, cv2.CC_STAT_HEIGHT]) <= 120
                 and int(estats[idx_e, cv2.CC_STAT_AREA]) >= 12
             )
-            if glyph_like < 6:
+            if glyph_like < 2:
                 continue
             # 1. Upright 1:1 scan on blindfolded UI crop
             for bx1, by1, bx2, by2, score in self._call_raw_boxes(crop, BRAILLE_UI_CONF):
@@ -897,8 +897,7 @@ class KiuyhaLegacyMixin:
                 dark = _dark_pieces(image, rect)
                 bright = _bright_pieces(image, rect)
                 if dark < MASKLESS_MIN_PIECES and bright < MASKLESS_MIN_PIECES:
-                    if dark == 0 and bright == 0:
-                        defer_box(core, score, "insufficient_glyph_components")
+                    defer_box(core, score, "insufficient_glyph_components")
                     continue
             defer_box(core, score, "missing_glyph_mask")
         clean_boxes = [b for b in boxes if _passes_anti_junk(b, image=image)]

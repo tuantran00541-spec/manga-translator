@@ -155,17 +155,23 @@ def probability(img: np.ndarray) -> np.ndarray:
 
 
 def text_size(part: np.ndarray, prob: np.ndarray | None = None) -> int:
+    _, _, stats, _ = cv2.connectedComponentsWithStats(part.astype(np.uint8))
+    heights = stats[1:, cv2.CC_STAT_HEIGHT]
+    heights = heights[heights >= 6]
+    cc_size = int(np.median(heights)) if len(heights) else 0
     if prob is not None and prob.shape == part.shape:
         ink = (prob > CORE).sum(axis=1)
         rows = ink > LINE_GAP * ink.max()
         edges = np.flatnonzero(np.diff(np.concatenate(([0], rows.astype(np.int8), [0]))))
         lines = [end - start for start, end in zip(edges[::2], edges[1::2]) if end - start >= 6]
         if lines:
-            return int(np.median(lines))
-    _, _, stats, _ = cv2.connectedComponentsWithStats(part.astype(np.uint8))
-    heights = stats[1:, cv2.CC_STAT_HEIGHT]
-    heights = heights[heights >= 6]
-    return int(np.median(heights)) if len(heights) else 0
+            proj_size = int(np.median(lines))
+            # On vertical CJK columns, horizontal projection merges an entire
+            # column into one giant band (e.g. 200px). Cap against CC height.
+            if cc_size > 0 and proj_size > int(2.5 * cc_size):
+                return cc_size
+            return proj_size
+    return cc_size
 
 
 def _centres(bg: np.ndarray, count: int = 4) -> np.ndarray:

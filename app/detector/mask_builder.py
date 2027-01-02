@@ -107,13 +107,21 @@ def _repair_mask_from_ink(
             continue
         sub = gray[ly1:ly2, lx1:lx2]
         thresh, _ = cv2.threshold(sub, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+        # Decide ink polarity using the confirmed mask inside sub so neither dark
+        # panel art outside a white bubble (wide_sub) nor a dense black box on
+        # white paper can flip invert backwards.
+        sub_pos = sub > thresh
+        mask_in_sub = mask[ly1:ly2, lx1:lx2] > 127
+        if np.any(mask_in_sub) and np.any(~mask_in_sub):
+            invert = float(np.mean(sub_pos[mask_in_sub])) < float(np.mean(sub_pos[~mask_in_sub]))
+        else:
+            invert = np.count_nonzero(sub_pos) > sub_pos.size / 2
         pad_x = max(32, int(0.25 * (rx2 - rx1)))
         pad_y = max(32, int(0.25 * (ry2 - ry1)))
         wx1, wy1 = max(0, rx1 - pad_x), max(0, ry1 - pad_y)
         wx2, wy2 = min(width, rx2 + pad_x), min(height, ry2 + pad_y)
         wide_sub = gray[wy1:wy2, wx1:wx2]
         wide_pos = wide_sub > thresh
-        invert = np.count_nonzero(wide_pos) > wide_pos.size / 2
         wide_ink = (~wide_pos) if invert else wide_pos
         ink[wy1:wy2, wx1:wx2] = np.maximum(ink[wy1:wy2, wx1:wx2], wide_ink.astype(np.uint8) * 255)
     if not np.any(ink):
@@ -312,13 +320,30 @@ def build_cluster_mask(
                     else:
                         seed = src > 127
                     if np.any(seed) and np.any(fg):
-                        # Component-level inclusion: a glyph component
-                        # touched by the seed halo is taken whole (pixel
-                        # halos miss stroke parts between sparse samples).
+                        # Component-level inclusion: take glyph components touched
+                        # by the seed halo, but cap component size and edge contact
+                        # so touching a bubble rim/panel border/hair line doesn't
+                        # swallow the entire connected art stroke.
                         halo = cv2.dilate(seed.astype(np.uint8), np.ones((9, 9), np.uint8)) > 0
-                        _n, labels = cv2.connectedComponents(fg.astype(np.uint8), connectivity=8)
+                        _n, labels, cstats, _ = cv2.connectedComponentsWithStats(fg.astype(np.uint8), connectivity=8)
                         touched = np.unique(labels[halo & fg])
-                        extra = np.isin(labels, touched[touched > 0])
+                        seed_area = max(1, int(np.count_nonzero(seed)))
+                        win_h, win_w = fg.shape
+                        max_cc_area = max(400, 4 * seed_area)
+                        extra = np.zeros_like(fg)
+                        for cid in touched:
+                            if cid <= 0:
+                                continue
+                            cx, cy, cw, ch, carea = (int(v) for v in cstats[int(cid)])
+                            edge_hits = (
+                                int(cx <= 0) + int(cy <= 0)
+                                + int(cx + cw >= win_w) + int(cy + ch >= win_h)
+                            )
+                            comp_m = labels == cid
+                            if carea <= max_cc_area and edge_hits < 2:
+                                extra |= comp_m
+                            else:
+                                extra |= comp_m & halo
                         if np.any(extra):
                             src = np.maximum(src, (extra.astype(np.uint8) * 255))
             if box.letters is not None:

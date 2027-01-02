@@ -1026,7 +1026,7 @@ class PageProcessingMixin:
                 "authorized": len(effective_boxes),
                 "review_only": len(unverified_regions),
                 "deferred": len(deferred_regions),
-                "screened_art": len(art),
+                "screened_art": 0,
             },
             "auto_inpaint": auto_inpaint_metrics,
             "manual_inpaint": {},

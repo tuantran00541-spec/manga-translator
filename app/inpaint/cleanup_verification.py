@@ -73,7 +73,8 @@ def retained_source_ink_stats(
     before = raw[y1:y2, x1:x2]
     after = clean[y1:y2, x1:x2]
     raw_gray = cv2.cvtColor(before, cv2.COLOR_BGR2GRAY)
-    if float(raw_gray.std()) < min_std:
+    ch_std = float(np.max(np.std(before.reshape(-1, before.shape[2]), axis=0)))
+    if float(raw_gray.std()) < min_std and ch_std < min_std:
         return None
 
     from app.render.source_size import _foreground_ink
@@ -88,11 +89,19 @@ def retained_source_ink_stats(
             if int(np.count_nonzero(safe_sub)) >= 64:
                 interior_crop = safe_sub
     if interior_crop is not None:
-        # Judge ink against the bubble's own fill tone, not inverted outer Otsu.
+        # Judge ink against the bubble's own fill tone in BOTH luma and color
+        # channels so isoluminant colored text isn't invisible to verification.
         raw_bg = float(np.median(raw_gray[interior_crop]))
-        fg = interior_crop & (np.abs(raw_gray.astype(np.int16) - raw_bg) >= 24)
+        raw_bg_bgr = np.median(before[interior_crop], axis=0).astype(np.int16)
+        gray_dev = np.abs(raw_gray.astype(np.int16) - raw_bg) >= 24
+        color_dev = np.max(np.abs(before.astype(np.int16) - raw_bg_bgr), axis=2) >= 32
+        fg = interior_crop & (gray_dev | color_dev)
     else:
         fg = _foreground_ink(raw_gray) > 0
+        if not np.any(fg) and ch_std >= min_std:
+            # Isoluminant colored text on similarly bright colored background
+            bg_bgr = np.median(before.reshape(-1, before.shape[2]), axis=0).astype(np.int16)
+            fg = np.max(np.abs(before.astype(np.int16) - bg_bgr), axis=2) >= 36
     if preserve_regions:
         from app.preserve_ink import clear_preserve_from_mask
 

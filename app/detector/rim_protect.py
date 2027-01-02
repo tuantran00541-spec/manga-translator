@@ -304,7 +304,7 @@ def _border_ink_components_cropped(gray: np.ndarray, region: np.ndarray, letters
         comp = labels[y:y + h, x:x + w] == i
         touches_band = bool(np.any(comp & border_band[y:y + h, x:x + w]))
         ring_like = (
-            w >= 16 and h >= 16 and area / float(w * h) <= 0.4
+            max(w, h) >= 36 and min(w, h) >= 16 and area / float(w * h) <= 0.4
             and sum((bool(np.any(comp[:3, :])), bool(np.any(comp[-3:, :])),
                      bool(np.any(comp[:, :3])), bool(np.any(comp[:, -3:])))) >= 3
         )
@@ -335,7 +335,7 @@ def _border_ink_components_cropped(gray: np.ndarray, region: np.ndarray, letters
             np.ones((_BAND.protect_dilate_k, _BAND.protect_dilate_k), dtype=np.uint8),
         ) > 0
         if letters is not None:
-            letter_core = cv2.dilate(letters.astype(np.uint8), np.ones((3, 3), dtype=np.uint8)) > 0
+            letter_core = cv2.dilate(letters.astype(np.uint8), np.ones((5, 5), dtype=np.uint8)) > 0
             protected &= ~letter_core
     return protected
 

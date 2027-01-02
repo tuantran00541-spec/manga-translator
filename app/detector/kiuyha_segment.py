@@ -241,7 +241,7 @@ class KiuyhaSegmentMixin:
                 or (not is_medium_aux and score >= ENHANCED_CTD_MIN_SCORE)
                 or (is_medium_aux and score >= ENHANCED_CTD_AUX_MIN_SCORE)
             )
-            if MASKLESS_MIN_COVERAGE <= coverage < 0.03 and not dense and enh_allowed:
+            if coverage < 0.03 and not dense and enh_allowed:
                 core_crop = image[core[1]:core[3], core[0]:core[2]]
                 if core_crop.size and float(np.median(cv2.cvtColor(core_crop, cv2.COLOR_BGR2GRAY))) < 105.0:
                     enhanced = _enhanced_letter_mask(image, core)
@@ -318,57 +318,39 @@ class KiuyhaSegmentMixin:
                 if mask is not None and mask.size else 0.0
             )
             fragment_mask = _is_fragment_letters_mask(letters, (x1, y1, x2, y2), core)
+            import sys as _sys
+            _kd = _sys.modules.get("app.detector.kiuyha_detector")
             # Item 25: _ctd_segment_core already ran opponent/enhanced on sparse masks;
             # only invoke enhanced once here if rect-filled (which _ctd_segment_core skipped).
             if mask is not None and mask.size and fills_rectangle(mask):
-                import sys as _sys
-                _kd = _sys.modules.get("app.detector.kiuyha_detector")
                 _enh_fn = getattr(_kd, "_enhanced_letter_mask", _enhanced_letter_mask)
-                for cand in (_enh_fn(image, core),):
-                    if (
-                        cand is None
-                        or cand[1] is None or not cand[1].size
-                        or cand[2] is None or not np.any(cand[2])
-                        or fills_rectangle(cand[1])
-                    ):
-                        continue
-                    crect, cmask, cletters = cand
-                    cand_cov = float(np.count_nonzero(cmask)) / max(1, cmask.size)
-                    if (
-                        mask is not None and mask.size
-                        and not fills_rectangle(mask)
-                        and crect == (x1, y1, x2, y2)
-                    ):
-                        union_mask = ((mask > 0) | (cmask > 0)).astype(np.uint8) * 255
-                        union_letters = (
-                            ((letters > 0) if letters is not None else False) | (cletters > 0)
-                        )
-                        if not fills_rectangle(union_mask):
-                            mask, letters = union_mask, union_letters
-                            coverage = float(np.count_nonzero(mask)) / max(1, mask.size)
-                            chosen_mask_source = "text_segmenter"
-                            continue
-                    if cand_cov > coverage or (mask is not None and mask.size and fills_rectangle(mask)):
-                        (x1, y1, x2, y2), mask, letters = crect, cmask, cletters
-                        coverage = cand_cov
-                        chosen_mask_source = "text_segmenter"
+                cand = _enh_fn(image, core)
+                if (
+                    cand is not None
+                    and cand[1] is not None and cand[1].size
+                    and cand[2] is not None and np.any(cand[2])
+                    and not fills_rectangle(cand[1])
+                ):
+                    (x1, y1, x2, y2), mask, letters = cand
+                    coverage = float(np.count_nonzero(mask)) / max(1, mask.size)
+                    chosen_mask_source = "text_segmenter"
                 fragment_mask = _is_fragment_letters_mask(letters, (x1, y1, x2, y2), core)
-                if coverage < 0.02 or fragment_mask or (mask is not None and mask.size and fills_rectangle(mask)):
-                    crop = image[core[1]:core[3], core[0]:core[2]]
-                    _flat_ink_fn = getattr(_kd, "flat_background_ink", flat_background_ink)
-                    ink = _flat_ink_fn(crop)
-                    local = expand_local_ink(ink) if ink is not None else None
-                    if (
-                        local is not None and not fills_rectangle(local)
-                        and ink is not None and np.any(ink)
-                        and (
-                            float(np.count_nonzero(local)) / max(1, local.size) > coverage
-                            or (mask is not None and mask.size and fills_rectangle(mask))
-                        )
-                    ):
-                        (x1, y1, x2, y2), mask, letters = core, local, ink
-                        coverage = float(np.count_nonzero(mask)) / max(1, mask.size)
-                        chosen_mask_source = LOCAL_INK_MASK
+            if coverage < 0.02 or fragment_mask or (mask is not None and mask.size and fills_rectangle(mask)):
+                crop = image[core[1]:core[3], core[0]:core[2]]
+                _flat_ink_fn = getattr(_kd, "flat_background_ink", flat_background_ink)
+                ink = _flat_ink_fn(crop)
+                local = expand_local_ink(ink) if ink is not None else None
+                if (
+                    local is not None and not fills_rectangle(local)
+                    and ink is not None and np.any(ink)
+                    and (
+                        float(np.count_nonzero(local)) / max(1, local.size) > coverage
+                        or (mask is not None and mask.size and fills_rectangle(mask))
+                    )
+                ):
+                    (x1, y1, x2, y2), mask, letters = core, local, ink
+                    coverage = float(np.count_nonzero(mask)) / max(1, mask.size)
+                    chosen_mask_source = LOCAL_INK_MASK
             if (
                 mask is not None and mask.size
                 and letters is not None and letters.any()

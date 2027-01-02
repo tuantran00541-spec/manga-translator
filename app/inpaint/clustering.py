@@ -118,6 +118,42 @@ def split_cluster_lines(cluster: list[BubbleBox], avg_h: float) -> list[list[Bub
         if not placed:
             lines.append([b])
 
+    # Vertical manga fallback: when tall side-by-side columns all overlap in Y
+    # and collapse into 1 horizontal line, split them into X-columns instead.
+    if len(lines) == 1 and len(cluster) >= 2:
+        by_x = sorted(cluster, key=lambda b: (b.x1, b.y1))
+        cols: list[list[BubbleBox]] = []
+        for b in by_x:
+            placed = False
+            for col in cols:
+                col_x1 = min(x.x1 for x in col)
+                col_x2 = max(x.x2 for x in col)
+                x_ov = min(b.x2, col_x2) - max(b.x1, col_x1)
+                min_w = min(b.x2 - b.x1, col_x2 - col_x1)
+                if min_w > 0 and x_ov / min_w > INPAINT_CLUSTER_LINE_OVERLAP_MIN:
+                    col.append(b)
+                    placed = True
+                    break
+            if not placed:
+                cols.append([b])
+        if len(cols) >= 2:
+            avg_w = sum(b.x2 - b.x1 for b in cluster) / len(cluster)
+            sub_cols: list[list[BubbleBox]] = []
+            cur_col: list[BubbleBox] = []
+            for col in cols:
+                if not cur_col:
+                    cur_col = list(col)
+                else:
+                    group_w = max(b.x2 for b in cur_col + col) - min(b.x1 for b in cur_col + col)
+                    if group_w > INPAINT_CLUSTER_GROUP_HEIGHT_FACTOR * avg_w:
+                        sub_cols.append(cur_col)
+                        cur_col = list(col)
+                    else:
+                        cur_col.extend(col)
+            if cur_col:
+                sub_cols.append(cur_col)
+            return sub_cols
+
     lines.sort(key=lambda line: min(b.y1 for b in line))
     sub_clusters = []
     current_group = []
