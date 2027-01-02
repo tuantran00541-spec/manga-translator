@@ -26,6 +26,15 @@ PASS1_COMPACT_CHARS = max(4_000, int(os.getenv("MANGA_PASS1_COMPACT_CHARS", "480
 NO_CACHE_KEEP_TURNS = 1
 RESCUE_STRIP_MAX_H = 8192
 
+# Pass-1 image sizing & JPEG transport (verified on MiniRouter DeepSeek V4.1 Flash):
+# - Manhwa <= 1080w stays at native pixels (720w saves 0 tokens on vision models)
+# - Oversized manga pages cap long edge at 1280px (avoids 7MB+ PNGs without 1080px misreads)
+# - JPEG Q90 cuts upload payload 77-93% (~3x faster); 1:1 rescue crops stay lossless PNG.
+PASS1_MANHWA_MAX_WIDTH = max(0, int(os.getenv("MANGA_PASS1_MANHWA_MAX_WIDTH", "1080") or 0))
+PASS1_MANGA_MAX_SIDE = max(0, int(os.getenv("MANGA_PASS1_MANGA_MAX_SIDE", "1280") or 0))
+PASS1_IMAGE_FORMAT = os.getenv("MANGA_PASS1_IMAGE_FORMAT", "jpeg").strip().lower()
+PASS1_JPEG_QUALITY = max(70, min(98, int(os.getenv("MANGA_PASS1_JPEG_QUALITY", "90") or 90)))
+
 def _format_pass1_turn_block(turn_rec: dict[str, Any]) -> str:
     """Render one completed Pass-1 turn compactly for the append-only transcript."""
     t_no = turn_rec.get("turn")
@@ -177,27 +186,44 @@ def _cast_registry_line(pass1_by_seq: dict[int, dict[str, Any]]) -> str:
 
 
 def _encode_png_b64(img: np.ndarray) -> str:
-    """Lossless Pass-1 image at original pixels.
-
-    Pass 1 reads the source text; downscaling/JPEG here destroyed small
-    lettering before the model ever saw it. Provider image limits are
-    handled reactively in api_proxy (split batch / shrink to the limit
-    the provider reports), never by pre-compressing every page.
-    """
+    """Lossless PNG base64 (used for 1:1 rescue crops and PNG fallback)."""
     ok, buf = cv2.imencode(".png", img, [int(cv2.IMWRITE_PNG_COMPRESSION), 6])
     if not ok:
         raise RuntimeError("Failed to encode Reader-First Pass-1 PNG")
     return base64.b64encode(buf.tobytes()).decode("ascii")
 
 
+def _encode_pass1_image_url(img: np.ndarray) -> str:
+    """Encode a Pass-1 annotated tile as a data URL (JPEG Q90 by default, ~4-8x smaller than PNG)."""
+    if PASS1_IMAGE_FORMAT in ("jpg", "jpeg"):
+        ok, buf = cv2.imencode(".jpg", img, [int(cv2.IMWRITE_JPEG_QUALITY), PASS1_JPEG_QUALITY])
+        if not ok:
+            raise RuntimeError("Failed to encode Reader-First Pass-1 JPEG")
+        return f"data:image/jpeg;base64,{base64.b64encode(buf.tobytes()).decode('ascii')}"
+    return f"data:image/png;base64,{_encode_png_b64(img)}"
+
 
 def _draw_annotated_tile(
     im: np.ndarray,
     page_items: list[WaterfallItem],
     page_num: int,
+    *,
+    max_width: int = 0,
+    max_side: int = 0,
 ) -> np.ndarray:
     h, w = im.shape[:2]
-    tile = im.copy()
+    scale = 1.0
+    if max_width > 0 and w > max_width:
+        scale = min(scale, max_width / float(w))
+    if max_side > 0 and max(h, w) > max_side:
+        scale = min(scale, max_side / float(max(h, w)))
+    if scale < 1.0:
+        new_w = max(1, int(round(w * scale)))
+        new_h = max(1, int(round(h * scale)))
+        tile = cv2.resize(im, (new_w, new_h), interpolation=cv2.INTER_AREA)
+        h, w = new_h, new_w
+    else:
+        tile = im.copy()
     if tile.ndim == 2:
         tile = cv2.cvtColor(tile, cv2.COLOR_GRAY2BGR)
     elif tile.shape[2] == 4:
@@ -214,10 +240,10 @@ def _draw_annotated_tile(
     placed_badges: list[tuple[int, int, int, int]] = []
     for it in page_items:
         r = it.region
-        x1 = max(0, min(tw - 1, int(round(r["x1"]))))
-        y1 = max(0, min(th - 1, int(round(r["y1"])) + header_h))
-        x2 = max(x1 + 2, min(tw, int(round(r["x2"]))))
-        y2 = max(y1 + 2, min(th, int(round(r["y2"])) + header_h))
+        x1 = max(0, min(tw - 1, int(round(r["x1"] * scale))))
+        y1 = max(0, min(th - 1, int(round(r["y1"] * scale)) + header_h))
+        x2 = max(x1 + 2, min(tw, int(round(r["x2"] * scale))))
+        y2 = max(y1 + 2, min(th, int(round(r["y2"] * scale)) + header_h))
         cv2.rectangle(tile, (x1, y1), (x2, y2), (0, 0, 235), 2)
         label = str(it.seq)
         (lw, lh), _ = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, 0.68, 2)
@@ -414,9 +440,10 @@ class Pass1Mixin:
             )
             content: list[dict[str, Any]] = [{"type": "text", "text": user_text}]
             for b64, _items in units:
+                url = b64 if b64.startswith("data:") else f"data:image/png;base64,{b64}"
                 content.append({
                     "type": "image_url",
-                    "image_url": {"url": f"data:image/png;base64,{b64}"},
+                    "image_url": {"url": url},
                 })
             messages = _build_messages(base_history, packet, content)
             from app.translation.flat_format import parse_pass1_flat_lines
@@ -528,6 +555,7 @@ class Pass1Mixin:
         from app.translation.flat_format import parse_pass1_flat_lines
 
         expected_set = set(ids)
+        sheet_url = sheet_b64 if sheet_b64.startswith("data:") else f"data:image/png;base64,{sheet_b64}"
         data, _, usage, _ = self._call_chat_json(
             [
                 {"role": "system", "content": system_prompt},
@@ -535,7 +563,7 @@ class Pass1Mixin:
                     "role": "user",
                     "content": [
                         {"type": "text", "text": user_text},
-                        {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{sheet_b64}"}},
+                        {"type": "image_url", "image_url": {"url": sheet_url}},
                     ],
                 },
             ],

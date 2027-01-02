@@ -23,6 +23,8 @@ from app.translation.pass1_read import (
     NO_CACHE_KEEP_TURNS,
     PAGES_PER_SHEET,
     PASS1_COMPACT_CHARS,
+    PASS1_MANGA_MAX_SIDE,
+    PASS1_MANHWA_MAX_WIDTH,
     PASS1_MAX_PIXELS_PER_TURN,
     RESCUE_STRIP_MAX_H,
     SESSION_EPOCH_SEED_TURNS,
@@ -34,6 +36,7 @@ from app.translation.pass1_read import (
     _cast_registry_line,
     _compose_sheet,
     _draw_annotated_tile,
+    _encode_pass1_image_url,
     _encode_png_b64,
     _normalize_kind,
     _pack_pass1_turn_groups,
@@ -325,8 +328,15 @@ class ReaderFirstClient(Pass1Mixin, Pass2Mixin, LLMTransport):
                         if im is None:
                             continue
                         p_items = pages_map[pi]
-                        tile = _draw_annotated_tile(im, p_items, pi + 1)
-                        page_units.append((_encode_png_b64(tile), p_items))
+                        is_manga = self.reading_order == "rtl_ttb"
+                        tile = _draw_annotated_tile(
+                            im,
+                            p_items,
+                            pi + 1,
+                            max_width=0 if is_manga else PASS1_MANHWA_MAX_WIDTH,
+                            max_side=PASS1_MANGA_MAX_SIDE if is_manga else 0,
+                        )
+                        page_units.append((_encode_pass1_image_url(tile), p_items))
                     loaded_imgs.clear()
                     if not page_units:
                         return None
@@ -515,11 +525,17 @@ class ReaderFirstClient(Pass1Mixin, Pass2Mixin, LLMTransport):
                         if im is None:
                             continue
                         p_items = pages_map[pi]
-                        tiles.append(_draw_annotated_tile(im, p_items, pi + 1))
+                        tiles.append(_draw_annotated_tile(
+                            im,
+                            p_items,
+                            pi + 1,
+                            max_width=0 if rtl else PASS1_MANHWA_MAX_WIDTH,
+                            max_side=PASS1_MANGA_MAX_SIDE if rtl else 0,
+                        ))
                         batch_items.extend(p_items)
                     if tiles and batch_items:
                         sheet_img = _compose_sheet(tiles, rtl=rtl, z_layout=(self.sheet_layout == "z"))
-                        sheet_batches.append((_encode_png_b64(sheet_img), batch_items))
+                        sheet_batches.append((_encode_pass1_image_url(sheet_img), batch_items))
 
                 if sheet_batches:
                     max_w = min(3, self.workers, len(sheet_batches))
