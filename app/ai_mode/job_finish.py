@@ -15,6 +15,46 @@ from app.manifest_utils import (
 from app.render.identity import _signature_context, _signature_context_full
 
 
+def missing_rendered_output_pages(chapter_id: str) -> tuple[int, list[int]]:
+    """Return ``(expected_active_count, missing_1_indexed_pages)`` on disk.
+
+    Returns ``(0, [])`` when the chapter has no manifest on disk (e.g. mocked
+    unit-test runners) or has no active pages. Otherwise verifies that every
+    non-skipped page in ``manifest.json`` has a real non-empty ``page_XXX.png``
+    under ``OUTPUT_DIR/<chapter_id>/``.
+    """
+    cid = str(chapter_id or "").strip()
+    if not cid:
+        return 0, []
+    proc_dir = _j("PROCESSED_DIR", PROCESSED_DIR)
+    manifest_path = proc_dir / cid / "manifest.json"
+    if not manifest_path.is_file():
+        return 0, []
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except Exception:
+        try:
+            manifest = _j("load_manifest_raw", load_manifest_raw)(cid)
+        except Exception:
+            return 0, []
+    pages = manifest.get("pages") or []
+    out_dir = _j("OUTPUT_DIR", OUTPUT_DIR) / cid
+    expected = 0
+    missing: list[int] = []
+    for idx, page in enumerate(pages):
+        if not isinstance(page, dict) or page.get("skipped"):
+            continue
+        expected += 1
+        out_file = out_dir / f"page_{idx:03d}.png"
+        try:
+            ok = out_file.is_file() and out_file.stat().st_size > 0
+        except OSError:
+            ok = False
+        if not ok:
+            missing.append(idx + 1)
+    return expected, missing
+
+
 def _prune_completed_chapter_intermediates(chapter_id: str, manifest: dict) -> int:
     """After a chapter finishes rendering every active page, remove intermediate
     sliced raw PNGs and processed clean/mask files while preserving default raw
@@ -77,26 +117,28 @@ class AIModeFinishMixin:
 
         # I-J1: finish is forbidden while any page is stale
         # (clean_revision > render_revision / rendered=false / stale signature)
-        # or carries a fit blocker. Stale pages get one re-render round —
-        # skipping pages not yet cleaned or global-seam groups already blocked.
-        _seam_blocked = False
+        # or carries a fit blocker. Stale pages get one re-render round (plus a
+        # single-page clean recovery if a slice was left unprocessed after restart).
+        # Never abort remaining stale pages when one individual page fails.
         _rerendered_pages: list[int] = []
 
         def _rerender_stale(page_index: int) -> None:
-            nonlocal _seam_blocked
-            if _seam_blocked:
-                return
             manifest = _j("load_manifest_raw", load_manifest_raw)(chapter_id)
             page = manifest["pages"][page_index]
-            if page.get("process_required") or not page.get("clean"):
-                return
-            try:
-                render_page(_render_request_from_page(chapter_id, page_index, page))
-                _rerendered_pages.append(page_index)
-            except Exception as exc:
-                if "Global seam render" in str(exc) or "before processing" in str(exc):
-                    _seam_blocked = True
-                raise
+            clean_name = page.get("clean")
+            clean_missing = not clean_name or not (_j("PROCESSED_DIR", PROCESSED_DIR) / chapter_id / str(clean_name)).is_file()
+            if page.get("process_required") or clean_missing:
+                try:
+                    from app.dependencies import get_pipeline
+                    get_pipeline().process_pages(chapter_id, [page_index], workers=1)
+                    manifest = _j("load_manifest_raw", load_manifest_raw)(chapter_id)
+                    page = manifest["pages"][page_index]
+                except Exception:
+                    return
+                if page.get("process_required") or not page.get("clean"):
+                    return
+            render_page(_render_request_from_page(chapter_id, page_index, page))
+            _rerendered_pages.append(page_index)
 
         def _rendered_current_in(cur_manifest: dict):
             _b, _f, _gkeys = _signature_context_full(cur_manifest)

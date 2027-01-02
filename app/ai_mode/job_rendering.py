@@ -120,11 +120,39 @@ class AIModeRenderingMixin(RenderCheckpointMixin, AIModeFinishMixin):
                                                size_bands=_b, precomputed_fonts_rev=_f,
                                                precomputed_group_key=_gkeys.get(m))
                            for m in members):
+                        # Recover any slice left unprocessed after a transient clean
+                        # failure or VM restart before attempting to render the group.
+                        from app.config import PROCESSED_DIR as _PROC_DIR
+                        pages_live = manifest.get("pages") or []
+                        uncleaned_members = [
+                            m for m in members
+                            if 0 <= m < len(pages_live)
+                            and (
+                                pages_live[m].get("process_required")
+                                or not pages_live[m].get("clean")
+                                or not (_j("PROCESSED_DIR", _PROC_DIR) / chapter_id / str(pages_live[m]["clean"])).is_file()
+                            )
+                        ]
+                        if uncleaned_members:
+                            try:
+                                from app.dependencies import get_pipeline
+                                await asyncio.to_thread(
+                                    get_pipeline().process_pages,
+                                    chapter_id,
+                                    uncleaned_members,
+                                    workers=1,
+                                )
+                                manifest = self._manifest()
+                                pages_live = manifest.get("pages") or []
+                            except Exception as clean_exc:
+                                logger.warning(
+                                    "Pre-render clean recovery failed for chapter {} slices {}: {}",
+                                    chapter_id, uncleaned_members, clean_exc,
+                                )
                         # Pre-render rescue must cover slices in a global_seam
                         # group that actually lack text_objects or have
                         # uncleaned/deferred/residue translated boxes; skip
                         # already-clean slices to avoid 113x manifest I/O.
-                        pages_live = manifest.get("pages") or []
                         for m in members:
                             if m != rep_index:
                                 pg_m = pages_live[m] if 0 <= m < len(pages_live) else {}
@@ -158,6 +186,18 @@ class AIModeRenderingMixin(RenderCheckpointMixin, AIModeFinishMixin):
                         await self._render_one(rep_index)
                         did_render = True
                         rendered_groups.update(members)
+                        # If a multi-member seam group fell back to single-page render
+                        # for rep_index, make sure every other member also gets rendered.
+                        if len(members) > 1:
+                            post_manifest = self._manifest()
+                            _pb, _pf, _pgkeys = _signature_context_full(post_manifest)
+                            for m in members:
+                                if m != rep_index and _page_needs_render(
+                                    chapter_id, m, post_manifest,
+                                    size_bands=_pb, precomputed_fonts_rev=_pf,
+                                    precomputed_group_key=_pgkeys.get(m),
+                                ):
+                                    await self._render_one(m)
             except (asyncio.CancelledError,):
                 raise
             except Exception as exc:

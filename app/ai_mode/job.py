@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import inspect
+import json
 import os
 import copy
 import threading
@@ -908,7 +909,41 @@ class AIModeJobManager:
                     job.request_ledger.snapshot(), job.settings.budget_usd)
             )
             has_blockers = report_has_blockers(report)
-            job.status = "completed_with_blockers" if has_blockers else "completed"
+            # Hard deliverable invariant: a chapter with active pages MUST NEVER
+            # be reported as completed/completed_with_blockers when any rendered
+            # output PNG is missing from OUTPUT_DIR/<chapter_id>/ (prevents
+            # 0-output "done" chapters after VM restarts or isolated render crashes).
+            from app.ai_mode.job_finish import missing_rendered_output_pages
+            expected_out, missing_out = (
+                await asyncio.to_thread(missing_rendered_output_pages, job.chapter_id)
+                if job.chapter_id and isinstance(runner, AIModeRunner)
+                else (0, [])
+            )
+            if expected_out > 0:
+                report["expected_output_page_count"] = expected_out
+                report["output_page_count"] = expected_out - len(missing_out)
+                report["missing_output_pages"] = missing_out
+                report["missing_output_count"] = len(missing_out)
+            if expected_out > 0 and missing_out:
+                preview = ", ".join(str(p) for p in missing_out[:10])
+                if len(missing_out) > 10:
+                    preview += f" (+{len(missing_out) - 10} lát)"
+                job.status = "failed"
+                job.error = (
+                    f"Thiếu {len(missing_out)}/{expected_out} trang ảnh output "
+                    f"(lát: {preview}) — từ chối đánh dấu hoàn tất."
+                )
+                try:
+                    report_path = OUTPUT_DIR / job.chapter_id / "ai_mode_report.json"
+                    report_path.parent.mkdir(parents=True, exist_ok=True)
+                    report_path.write_text(
+                        json.dumps(report, ensure_ascii=False, indent=1),
+                        encoding="utf-8",
+                    )
+                except Exception:
+                    pass
+            else:
+                job.status = "completed_with_blockers" if has_blockers else "completed"
             if job.chapter_id and job.status == "completed":
                 if not report.get("translate_errors"):
                     await asyncio.to_thread(expire_waterfall_state, job.chapter_id)

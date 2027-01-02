@@ -499,32 +499,46 @@ def render_page(req: RenderRequest) -> dict:
             raster = render_global_once(group_key(group,size_bands),group,open_slice,draw_global,
                                         metadata_sink=global_metadata)
         except (KeyError,TypeError,ValueError,OSError) as exc:
-            raise HTTPException(409,f"Global seam render unavailable: {exc}") from exc
-        rendered_count, skipped_objects, layout_conflicts, layout_issue_types = _global_page_result(raster, req.page_index)
-        try:
-            for _attempt in range(2):
-                try:
-                    committed, render_revision = _commit_global_render(
-                        req, raster, global_metadata, group, snapshot_signature, page["_global_snapshot_key"])
-                    break
-                except RuntimeError as exc:
-                    if "Manifest lock timeout" in str(exc) and _attempt == 0:
-                        continue
-                    raise
-        except (OSError, ValueError, RuntimeError) as exc:
-            logger.opt(exception=True).error("Global render group commit failed: {}", exc)
-            raise HTTPException(500, "Cannot save global seam render generation") from exc
-        if not committed:
-            raise HTTPException(409, "Dữ liệu nhóm ảnh đã thay đổi trong lúc kết xuất. Vui lòng kết xuất lại.")
-        result = {
-            "output": f"/api/image/{req.chapter_id}/{req.page_index}/rendered",
-            "committed": True, "render_revision": render_revision,
-            "skipped_objects": skipped_objects, "layout_conflicts": layout_conflicts,
-            "layout_issue_types": layout_issue_types,
-        }
-        if layout_conflicts:
-            result["warning"] = f"Còn {len(layout_conflicts)} vùng chữ cần xem lại bố cục hoặc ảnh gốc."
-        return result
+            logger.warning(
+                "Chapter {} page {} global seam render unavailable ({}); falling back to single-page render",
+                req.chapter_id,
+                req.page_index,
+                exc,
+            )
+            raster = None
+        if raster is not None:
+            rendered_count, skipped_objects, layout_conflicts, layout_issue_types = _global_page_result(raster, req.page_index)
+            try:
+                for _attempt in range(2):
+                    try:
+                        committed, render_revision = _commit_global_render(
+                            req, raster, global_metadata, group, snapshot_signature, page["_global_snapshot_key"])
+                        break
+                    except RuntimeError as exc:
+                        if "Manifest lock timeout" in str(exc) and _attempt == 0:
+                            continue
+                        raise
+            except (OSError, ValueError, RuntimeError) as exc:
+                logger.opt(exception=True).error("Global render group commit failed: {}", exc)
+                raise HTTPException(500, "Cannot save global seam render generation") from exc
+            if not committed:
+                raise HTTPException(409, "Dữ liệu nhóm ảnh đã thay đổi trong lúc kết xuất. Vui lòng kết xuất lại.")
+            result = {
+                "output": f"/api/image/{req.chapter_id}/{req.page_index}/rendered",
+                "committed": True, "render_revision": render_revision,
+                "skipped_objects": skipped_objects, "layout_conflicts": layout_conflicts,
+                "layout_issue_types": layout_issue_types,
+            }
+            if layout_conflicts:
+                result["warning"] = f"Còn {len(layout_conflicts)} vùng chữ cần xem lại bố cục hoặc ảnh gốc."
+            return result
+        # Fallback to single-page render when global seam raster cannot be built
+        # (e.g. a neighbor slice failed clean or choppy slices exceeded raster budget).
+        styles.pop("global_render", None)
+        rendered_count, skipped_objects = _render_snapshot(
+            image, req, page, drafts, styles, size_bands=size_bands,
+            layout_conflicts=layout_conflicts, layout_issue_types=layout_issue_types,
+            profile=profile)
     else:
         rendered_count, skipped_objects = _render_snapshot(
             image, req, page, drafts, styles, size_bands=size_bands,

@@ -9,6 +9,8 @@ from app.logging_config import logger
 
 RENDER_FIT_FAILURE_GUARDS = frozenset({
     "invalid_geometry",
+    "balloon_overset",
+    "below_readable_floor",
 })
 
 

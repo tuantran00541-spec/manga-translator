@@ -19,6 +19,8 @@ from app.schemas import RenderRequest
 
 _LAYOUT_REASONS = {
     "invalid_geometry": "Vùng chữ không hợp lệ.",
+    "balloon_overset": "Bản dịch vẫn tràn khỏi khung chữ sau khi co nhỏ.",
+    "below_readable_floor": "Cỡ chữ bị co xuống dưới ngưỡng dễ đọc (<12px).",
 }
 
 

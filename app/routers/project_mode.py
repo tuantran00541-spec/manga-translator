@@ -331,7 +331,21 @@ async def _run_project_sequential(project_id: str) -> None:
             final = await ai_mode_jobs.wait_for_job(job_id)
             status = str(final.get("status") or "")
             done_chapter_id = final.get("chapter_id") or chapter.get("source_chapter_id") or ""
-            if status in _DONE_STATUSES:
+            missing_output_err = ""
+            if status in _DONE_STATUSES and done_chapter_id:
+                from app.ai_mode.job_finish import missing_rendered_output_pages
+                expected_out, missing_out = await asyncio.to_thread(
+                    missing_rendered_output_pages, done_chapter_id
+                )
+                if expected_out > 0 and missing_out:
+                    preview = ", ".join(str(p) for p in missing_out[:10])
+                    if len(missing_out) > 10:
+                        preview += f" (+{len(missing_out) - 10} lát)"
+                    missing_output_err = (
+                        f"Thiếu {len(missing_out)}/{expected_out} trang ảnh output "
+                        f"(lát: {preview}) — từ chối đánh dấu hoàn tất."
+                    )
+            if status in _DONE_STATUSES and not missing_output_err:
                 warning = ""
                 if status == "completed_with_blockers":
                     blockers = _blockers_text(final)
@@ -377,7 +391,7 @@ async def _run_project_sequential(project_id: str) -> None:
                 store.update_chapter(
                     project_id, chapter["id"],
                     {"state": "error", "chapter_id": done_chapter_id,
-                     "error": str(final.get("error") or status or "job failed")[:500]},
+                     "error": str(missing_output_err or final.get("error") or status or "job failed")[:500]},
                 )
         except asyncio.CancelledError:
             store.update_chapter(

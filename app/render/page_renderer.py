@@ -331,8 +331,11 @@ def _fit_text_in_box(
     img_w: int,
     stroke_w: int,
     is_bold: bool,
-) -> tuple[int, list[str], int]:
-    """Binary-search the largest font size that fits text cleanly inside box_w x box_h."""
+) -> tuple[int, list[str], int, bool]:
+    """Binary-search the largest font size that fits text cleanly inside box_w x box_h.
+
+    Returns ``(font_size, lines, line_height, overflowed)``.
+    """
     explicit_size = None
     if isinstance(requested_size, (int, float)) and math.isfinite(requested_size) and requested_size > 0:
         explicit_size = int(round(requested_size))
@@ -358,8 +361,8 @@ def _fit_text_in_box(
         return lines, max_w, total_h, lh
 
     if explicit_size is not None:
-        lines, _mw, _th, lh = _measure(explicit_size)
-        return explicit_size, lines, lh
+        lines, max_w, total_h, lh = _measure(explicit_size)
+        return explicit_size, lines, lh, bool(max_w > box_w or total_h > box_h)
 
     # Anchor maximum size to source_cap_px so font size stays consistent across
     # the chapter and never inflates short bubbles into black borders.
@@ -373,27 +376,27 @@ def _fit_text_in_box(
 
     lo, hi = min_px, max_px
     best_size = min_px
-    best_lines, _, _, best_lh = _measure(min_px)
+    best_lines, best_max_w, best_total_h, best_lh = _measure(min_px)
 
     while lo <= hi:
         mid = (lo + hi) // 2
         lines, max_w, total_h, lh = _measure(mid)
         if max_w <= box_w and total_h <= box_h:
-            best_size, best_lines, best_lh = mid, lines, lh
+            best_size, best_lines, best_max_w, best_total_h, best_lh = mid, lines, max_w, total_h, lh
             lo = mid + 1
         else:
             hi = mid - 1
 
     # If even min_px overflows a tiny box, shrink down to 8px so text still fits.
-    lines_chk, max_w_chk, total_h_chk, lh_chk = _measure(best_size)
-    if (max_w_chk > box_w or total_h_chk > box_h) and best_size > 8:
+    if (best_max_w > box_w or best_total_h > box_h) and best_size > 8:
         for sz in range(best_size - 1, 7, -1):
             lines, max_w, total_h, lh = _measure(sz)
-            best_size, best_lines, best_lh = sz, lines, lh
+            best_size, best_lines, best_max_w, best_total_h, best_lh = sz, lines, max_w, total_h, lh
             if max_w <= box_w and total_h <= box_h:
                 break
 
-    return best_size, best_lines, best_lh
+    overflowed = bool(best_max_w > box_w or best_total_h > box_h)
+    return best_size, best_lines, best_lh, overflowed
 
 
 def render_text_objects(
@@ -515,7 +518,7 @@ def render_text_objects(
             cap_px = None
 
         font_path_str = str(font_path)
-        size, lines, lh = _fit_text_in_box(
+        size, lines, lh, overflowed = _fit_text_in_box(
             draw,
             clean_text,
             box_w,
@@ -526,6 +529,10 @@ def render_text_objects(
             img_w=img_w,
             stroke_w=stroke_w,
             is_bold=is_bold,
+        )
+        explicit_req = (
+            (isinstance(req_size, (int, float)) and math.isfinite(req_size) and req_size > 0)
+            or (isinstance(req_size, str) and req_size.strip().isdigit() and int(req_size.strip()) > 0)
         )
         font = get_font_object(font_path_str, size)
 
@@ -612,12 +619,24 @@ def render_text_objects(
                     )
 
         rendered_count += 1
-        local_verdicts.append({
+        if overflowed:
+            verdict_guard = "balloon_overset"
+            verdict_review = True
+        elif size < 12 and not explicit_req:
+            verdict_guard = "below_readable_floor"
+            verdict_review = True
+        else:
+            verdict_guard = "clear"
+            verdict_review = False
+        verdict_entry: dict = {
             "id": oid,
-            "guard": "clear",
+            "guard": verdict_guard,
             "size": size,
             "lines": len(lines),
             "frame": target_box,
-        })
+        }
+        if verdict_review:
+            verdict_entry["review"] = True
+        local_verdicts.append(verdict_entry)
 
     return rendered_count
