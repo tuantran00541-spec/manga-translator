@@ -32,96 +32,59 @@ from app.translation.pass2_helpers import (  # noqa: F401
 
 class Pass2Mixin:
     def _build_pass2_system_prompt(self, *, session: bool = False) -> str:
-        return (
-            f"You are an expert {self.target_lang_name} comic/manga translator. "
-            "Follow the JSON output schema below exactly."
-        )
+        del session
+        return f"You are an expert {self.target_lang_name} comic/manga translator."
 
 
     def _pass2_prompt_skeleton(self) -> str:
-        return (
-            f"You are an expert {self.target_lang_name} comic/manga translator.\n"
-            "1. Follow the active genre menu strictly for `setting`, register, pronouns (`characters` and `address_matrix` as 'Speaker -> Listener': 'self/other'), and terminology.\n"
-            "2. Translate EVERY item in `script` into natural, concise "
-            f"{self.target_lang_name} matching `spk`, `to`, `kind`, and staying <= `max_chars` without dropping core meaning.\n"
-            "3. Keep `ui`/`system` impersonal (never first-person). For ambiguous/neutral speaker or listener labels (without explicit female evidence), use gender-neutral address matching the active genre — never assume 'cô'/'chị'/'nàng'.\n"
-            "4. Translate EVERY id given and never return an empty value or placeholder.\n"
-            "5. When an item includes an `ocr` field, cross-check `src` against `ocr` (especially numbers, proper nouns, and unclear words) and translate the most accurate reading.\n"
-        )
+        return self._build_pass2_system_prompt() + "\n"
 
 
     @staticmethod
     def _pass2_output_schema(genre: str | None = None) -> str:
         g = str(genre or "").strip().lower()
         if g == "murim":
-            example = (
-                "@setting: murim\n"
-                "@char: Chun = trưởng lão phái\n"
-                "@addr: Chun -> Lin = ta/ngươi\n"
-                "@term: sect = môn phái\n"
-                "#901: Bản dịch dòng 901"
-            )
+            example = "@setting: murim\n@char: Chun = trưởng lão\n@addr: Chun -> Lin = ta/ngươi\n@term: sect = môn phái\n#901: Bản dịch dòng 901"
         elif g == "royal-romance":
-            example = (
-                "@setting: court\n"
-                "@char: Duke = công tước\n"
-                "@addr: Aide -> Duke = thần/ngài\n"
-                "@term: palace = hoàng cung\n"
-                "#901: Bản dịch dòng 901"
-            )
+            example = "@setting: court\n@char: Duke = công tước\n@addr: Aide -> Duke = thần/ngài\n@term: palace = hoàng cung\n#901: Bản dịch dòng 901"
         else:
-            example = (
-                "@setting: modern\n"
-                "@char: Min = nhân vật chính\n"
-                "@addr: Min -> Jun = tôi/cậu\n"
-                "@term: guild = bang hội\n"
-                "#901: Bản dịch dòng 901"
-            )
+            example = "@setting: modern\n@char: Min = nhân vật chính\n@addr: Min -> Jun = tôi/cậu\n@term: guild = bang hội\n#901: Bản dịch dòng 901"
         return (
             "Return ONLY flat lines (no JSON, no markdown, no extra prose):\n"
-            "@setting: <one key from {murim, cultivation, court, western, modern, game, scifi, military, horror, family}>\n"
-            "@char: <Name> = <brief role>   (optional, only newly learned)\n"
-            "@addr: <Speaker> -> <Listener> = <self>/<other>   (optional, only newly learned)\n"
-            "@term: <source term> = <target term>   (optional, only newly learned)\n"
-            "#<id>: <translation>   (one line for EVERY script id; use \\n for explicit line breaks)\n"
-            f"Example:\n{example}\n\n"
+            "@setting: <murim|cultivation|court|western|modern|game|scifi|military|horror|family>\n"
+            "@char: <Name> = <brief role>   (optional, newly learned)\n"
+            "@addr: <Speaker> -> <Listener> = <self>/<other>   (optional, newly learned)\n"
+            "@term: <source> = <target>   (optional, newly learned)\n"
+            "#<id>: <translation>   (one line for EVERY id; use \\n for line breaks)\n"
+            f"Example:\n{example}"
         )
 
 
-    def _pass2_static_prompt(self) -> str:
-        return self._pass2_prompt_skeleton() + self._pass2_output_schema()
+    def _pass2_static_prompt(self, genre: str | None = None, setting: str | None = None, comic_format: str | None = None) -> str:
+        rulebook = compact_translation_menu(
+            self.target_lang,
+            self.target_lang_name,
+            genre=genre,
+            setting=setting,
+            comic_format=comic_format,
+            include_genre=True,
+        )
+        return (
+            self._build_pass2_system_prompt()
+            + "\n"
+            + rulebook
+            + "\n"
+            + self._pass2_output_schema(genre=genre)
+        )
 
 
     def _pass2_prompt_version(self, genre: str | None = None, comic_format: str | None = None) -> str:
-        """Prompt identity for semantic-cache keys.
-
-        Hashes the shared rulebook (the static bulk of the Pass 2 prompt)
-        so a rulebook edit busts cached translations automatically; bump
-        the ``rf-pass2-v4`` prefix when the inline instruction skeleton in
-        ``_translate_script_chunk`` changes. Genre and comic_format select
-        different rulebook menus, so they are part of the identity: a
-        cached line produced under one menu must never replay under
-        another. (Setting is covered by the context digest.)
-        """
-        # Bug3: hash what the model actually receives — skeleton + schema +
-        # compact menu carrying the genre menu — plus the shared rulebook.
-        # Prefix bumped v3 -> v4: genre menu now reaches Pass 2, so every
-        # pre-fix cached translation must miss.
+        """Prompt identity for semantic-cache keys (hashes exact live Pass 2 static prompt)."""
         if not getattr(self, "target_lang_name", None):
             self.target_lang_name = str(getattr(self, "target_lang", "") or "")
-        material = "\n".join([
-            self._pass2_prompt_skeleton(),
-            self._pass2_output_schema(),
-            compact_translation_menu(
-                self.target_lang, getattr(self, "target_lang_name", None),
-                genre=genre, comic_format=comic_format, include_genre=True),
-            shared_rulebook(
-                self.target_lang, None, genre=genre, comic_format=comic_format,
-                include_ingest_rules=False,
-            ),
-        ])
+        material = self._pass2_static_prompt(genre=genre, comic_format=comic_format)
         digest = hashlib.sha256(material.encode("utf-8")).hexdigest()[:12]
-        return f"rf-pass2-v5:{digest}"
+        return f"rf-pass2-v6:{digest}"
 
 
     def _pass2_line_key(self, line: dict[str, Any], ctx_digest: str, model_id: str,
@@ -361,37 +324,25 @@ class Pass2Mixin:
 
         prefix_chars = 0
         if stateless:
-            rulebook = compact_translation_menu(
-                self.target_lang, self.target_lang_name,
-                genre=genre, setting=existing_setting, comic_format=comic_format, include_genre=True)
             user_prompt = (
-                self._pass2_prompt_skeleton()
-                + f"{rulebook}\n"
-                + self._pass2_output_schema(genre=genre)
-                + f"context = {json.dumps(context_block, ensure_ascii=False)}\n"
+                self._pass2_static_prompt(genre=genre, setting=existing_setting, comic_format=comic_format)
+                + f"\ncontext = {json.dumps(context_block, ensure_ascii=False)}\n"
                 + (f"chapter_updates = {json.dumps(updates_block, ensure_ascii=False)}\n" if updates_block else "")
                 + f"script = {json.dumps(chunk, ensure_ascii=False)}"
             )
             messages = [{"role": "user", "content": user_prompt}]
         else:
-            # Chaos 3-slot Pass 2:
-            # Slot 0 (system): pure cross-chapter static rulebook + schema
-            #   (byte-identical across chapters of the same genre/lang, so
-            #   Project Mode hits cache on chunk 1 of ch2..chN too).
-            # Slot 1 (user, chunk 2+): chapter base context + append-only
-            #   <translated_history> packet (byte-identical prefix across chunks).
-            # Slot 2 (user, volatile tail): incremental updates + current script.
+            # Chaos prefix-stable Pass 2:
+            # Slot 0 (system): pure cross-chapter static rulebook + flat schema
+            #   (byte-identical across chapters of the same genre/lang).
+            # Slot 1 (user, immutable chapter base): context_line alone so Chunk 1
+            #   already populates KV cache for Chunk 2..N and rescue calls.
+            # Slot 2 (user, optional, chunk 2+): append-only <translated_history>.
+            # Slot 3 (user, volatile tail): incremental updates + current script.
             frozen_sys = str(p2_state.get("frozen_system") or "")
             if not frozen_sys:
-                rulebook = compact_translation_menu(
-                    self.target_lang, self.target_lang_name,
-                    genre=genre, setting=existing_setting, comic_format=comic_format, include_genre=True)
-                frozen_sys = (
-                    self._build_pass2_system_prompt(session=False)
-                    + "\n\n"
-                    + self._pass2_prompt_skeleton()
-                    + f"{rulebook}\n"
-                    + self._pass2_output_schema(genre=genre)
+                frozen_sys = self._pass2_static_prompt(
+                    genre=genre, setting=existing_setting, comic_format=comic_format
                 )
                 p2_state["frozen_system"] = frozen_sys
             context_line = f"context = {json.dumps(context_block, ensure_ascii=False)}"
@@ -408,10 +359,10 @@ class Pass2Mixin:
                 if p2_monitor.is_no_cache:
                     trimmed = entries[-_p2_keep:]
                     locked_ctx = updates_block or None
-                    history_packet = context_line + "\n" + _build_pass2_history_packet(trimmed, locked_context=locked_ctx)
+                    history_packet = _build_pass2_history_packet(trimmed, locked_context=locked_ctx)
                 else:
                     locked_ctx = p2_state.get("epoch_locked_ctx")
-                    candidate = context_line + "\n" + _build_pass2_history_packet(entries, locked_context=locked_ctx)
+                    candidate = _build_pass2_history_packet(entries, locked_context=locked_ctx)
                     if (
                         len(entries) >= _p2_epoch
                         or len(candidate) > _p2_chars
@@ -421,7 +372,7 @@ class Pass2Mixin:
                         p2_state["entries"] = entries
                         p2_state["epoch_locked_ctx"] = locked_ctx
                         p2_state["compactions"] = int(p2_state.get("compactions") or 0) + 1
-                        history_packet = context_line + "\n" + _build_pass2_history_packet(entries, locked_context=locked_ctx)
+                        history_packet = _build_pass2_history_packet(entries, locked_context=locked_ctx)
                     else:
                         history_packet = candidate
 
@@ -430,22 +381,18 @@ class Pass2Mixin:
             script_block = format_pass2_script_lines(chunk)
             if history_packet:
                 upd_line = (
-                    f"Locked chapter_updates (follow strictly): {json.dumps(incremental_updates, ensure_ascii=False)}\n"
+                    f"chapter_updates = {json.dumps(incremental_updates, ensure_ascii=False)}\n"
                     if incremental_updates
                     else ""
                 )
-                user_prompt = (
-                    "Continue translating the next chunk in the same flat line format, keeping "
-                    "established setting, characters, address_matrix, and glossary consistent.\n"
-                    + upd_line
-                    + f"script:\n{script_block}"
-                )
+                user_prompt = upd_line + f"script:\n{script_block}"
                 messages = [
                     {"role": "system", "content": frozen_sys},
+                    {"role": "user", "content": context_line},
                     {"role": "user", "content": history_packet},
                     {"role": "user", "content": user_prompt},
                 ]
-                prefix_chars = len(frozen_sys) + len(history_packet)
+                prefix_chars = len(frozen_sys) + len(context_line) + len(history_packet)
             else:
                 if p2_state.get("overflow_reset") and updates_block:
                     p2_state["epoch_locked_ctx"] = copy.deepcopy(updates_block)
@@ -454,12 +401,13 @@ class Pass2Mixin:
                     if updates_block
                     else ""
                 )
-                user_prompt = context_line + "\n" + upd_line + f"script:\n{script_block}"
+                user_prompt = upd_line + f"script:\n{script_block}"
                 messages = [
                     {"role": "system", "content": frozen_sys},
+                    {"role": "user", "content": context_line},
                     {"role": "user", "content": user_prompt},
                 ]
-                prefix_chars = len(frozen_sys)
+                prefix_chars = len(frozen_sys) + len(context_line)
 
         from app.translation.flat_format import parse_pass2_flat_lines
 
@@ -562,23 +510,23 @@ class Pass2Mixin:
             repair_messages = [
                 *sys_msgs,
                 {"role": "user", "content": (
-                    f"Fix these incomplete or source-language-leaking translations (target: {self.target_lang_name}):\n"
+                    f"Fix these incomplete or source-language-leaking lines (target: {self.target_lang_name}):\n"
                     f"{bad_items_text}\n"
-                    "Reply ONLY with top-level JSON {\"translations\": [{\"id\": <id>, "
-                    "\"text\": \"<complete translation>\"}]} for ONLY those ids. "
-                    "Translate EVERY word of the source, keep glossary terms "
-                    "exactly, no source-language words left."
+                    "Reply ONLY with flat lines `#<id>: <complete translation>` for ONLY those ids. "
+                    "Translate EVERY word of the source, keep glossary terms exact, zero source-language words left."
                 )},
             ]
             accepted: dict[int, str] = {}
             try:
-                data3, _raw3, usage3, _ = self._call_chat_json(
+                _data3, raw3, usage3, _ = self._call_chat_json(
                     repair_messages,
                     reasoning_effort=self._reasoning_effort_for_stage("l4_translate"),
                     max_tokens=65536, reasoning_max_tokens=None,
                     stage_tag="l4_translate",
+                    expect_json=False,
                 )
-                repaired = _parse_translations(data3) if isinstance(data3, dict) else {}
+                parsed3 = parse_pass2_flat_lines(raw3, expected_ids=set(_bad_ids))
+                repaired = _parse_translations(parsed3) if isinstance(parsed3, dict) else {}
                 accepted = {
                     seq: text for seq, text in repaired.items()
                     if seq in _bad_ids and not _translation_needs_repair(
