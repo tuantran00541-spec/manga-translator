@@ -618,12 +618,18 @@ class Inpainter(LamaSessionRecoveryMixin, LamaRuntimeMixin):
                 if hole is not None:
                     collar &= hole <= 127
                     far &= hole <= 127
-                collar_med = float(np.median(crop_gray[collar])) if int(np.count_nonzero(collar)) >= 24 else -1.0
-                collar_std = float(crop_gray[collar].std()) if int(np.count_nonzero(collar)) >= 24 else 999.0
+                collar_vals = crop_gray[collar] if int(np.count_nonzero(collar)) >= 24 else None
+                collar_med = float(np.median(collar_vals)) if collar_vals is not None else -1.0
+                collar_p75 = (
+                    float(np.percentile(np.abs(collar_vals.astype(np.float32) - collar_med), 75))
+                    if collar_vals is not None
+                    else 999.0
+                )
                 far_med = float(np.median(crop_gray[far])) if int(np.count_nonzero(far)) >= 24 else -1.0
-                # Shrink DM10G only for genuinely uniform white bubble interiors (std < 22),
-                # never for thin white outlines/glows around text over dark panels.
-                if collar_med >= 180.0 and collar_std < 22.0 and far_med >= 0.0 and (collar_med - far_med) > 80.0:
+                # Shrink DM10G for genuinely flat bright bubble interiors (>=75% of the 9px
+                # collar within 14 levels of median), immune to 15-20% outer-edge sky/art
+                # pixels while still rejecting thin white outlines/glows on dark panels.
+                if collar_med >= 180.0 and collar_p75 <= 14.0 and far_med >= 0.0 and (collar_med - far_med) > 80.0:
                     radius = 2
                 kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (radius * 2 + 1, radius * 2 + 1))
                 model_mask = cv2.dilate(local_mask, kernel, iterations=1)
