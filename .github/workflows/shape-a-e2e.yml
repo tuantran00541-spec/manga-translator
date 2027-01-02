@@ -103,7 +103,7 @@ jobs:
 
       - name: Upload results (JSONs, RSS logs, worst pages)
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: shape-a-e2e-results
           path: |
@@ -113,7 +113,7 @@ jobs:
 
       - name: Upload all cleans (for local D2 scoring)
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: shape-a-e2e-cleans
           path: tools/shape-a-e2e/out/cleans/

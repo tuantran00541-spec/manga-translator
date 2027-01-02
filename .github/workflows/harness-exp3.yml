@@ -86,7 +86,7 @@ jobs:
             --lama-winner-onnx /tmp/dl/lama-winner-a125-opset18.onnx \
             --chapter "${{ matrix.chapter }}" \
             --out "cell-out/h4-${{ matrix.chapter }}" $MAX_ARG 2>&1 | tee cell-out/run.log
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: harness3-h4-${{ matrix.chapter }}
@@ -121,7 +121,7 @@ jobs:
           print(out[:8000])
           PY
           cat HARNESS3_H4_SUMMARY.md >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: harness3-h4-summary
           path: HARNESS3_H4_SUMMARY.md

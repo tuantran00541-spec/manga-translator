@@ -116,7 +116,7 @@ jobs:
             --config "${{ matrix.config }}" \
             --chapter "${{ matrix.chapter }}" \
             --out "cell-out/${{ matrix.config }}-${{ matrix.chapter }}"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: ctd-a1-e2e-${{ matrix.config }}-${{ matrix.chapter }}
@@ -142,7 +142,7 @@ jobs:
         run: |
           python tools/ctd-a1-e2e/merge_cells.py cells merged-out | tee merged-out.log
           cat merged-out/SUMMARY.md >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: ctd-a1-e2e-merged

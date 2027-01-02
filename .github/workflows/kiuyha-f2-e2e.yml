@@ -208,7 +208,7 @@ jobs:
             --out "cell-out/${{ matrix.arm }}-${{ matrix.chapter }}" \
             $LIMIT_ARG 2>&1 | tee cell-out/run.log
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: kiuyha-f2-e2e-${{ matrix.arm }}-${{ matrix.chapter }}
@@ -266,7 +266,7 @@ jobs:
             --slices slices \
             --out diag-out $ARMS_ARG 2>&1 | tee diag-out.log
           cat diag-out/DIAG.md >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: kiuyha-f2-e2e-diag
@@ -293,7 +293,7 @@ jobs:
         run: |
           python3 tools/kiuyha-f2-e2e/merge_cells.py cells merged-out | tee merged-out.log
           cat merged-out/SUMMARY.md >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: kiuyha-f2-e2e-merged

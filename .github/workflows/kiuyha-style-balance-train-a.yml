@@ -160,7 +160,7 @@ jobs:
           md5sum ${{ matrix.arm }}-best.onnx ${{ matrix.arm }}-last.onnx | tee -a md5.txt
           ls -la *.onnx
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: stylebal-train-${{ matrix.arm }}-${{ github.run_id }}
@@ -196,7 +196,7 @@ jobs:
               --arm "${{ matrix.arm }}-${TAG} (${{ inputs.iou_loss }}, imgsz${{ inputs.imgsz }})" 2>&1 | tee -a eval-${{ matrix.arm }}.log
           done
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: stylebal-${{ matrix.arm }}-${{ github.run_id }}

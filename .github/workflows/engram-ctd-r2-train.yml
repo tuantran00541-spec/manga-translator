@@ -74,7 +74,7 @@ jobs:
           cat work/out-ctd-r2/ctd_r2_summary.md >> "$GITHUB_STEP_SUMMARY"
       - name: Upload CTD round2 results
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: engram-ctd-r2
           path: work/out-ctd-r2

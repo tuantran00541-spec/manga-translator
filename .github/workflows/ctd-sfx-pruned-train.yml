@@ -186,7 +186,7 @@ jobs:
       # Train artifact goes up BEFORE the gate: a gate failure can never
       # lose checkpoints (user rule 2026-12-13).
       - name: Upload train artifacts (before gate)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         if: always()
         with:
           name: ctd-sfx-pruned-${{ inputs.name }}-s${{ inputs.seed }}
@@ -231,7 +231,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload gate artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         if: always()
         with:
           name: ctd-sfx-pruned-gate-${{ inputs.name }}-s${{ inputs.seed }}-${{ github.run_id }}

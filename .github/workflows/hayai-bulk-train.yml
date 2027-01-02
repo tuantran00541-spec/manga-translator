@@ -375,7 +375,7 @@ jobs:
       # Train artifact goes up BEFORE eval: an eval failure can never lose
       # checkpoints (user rule 2026-12-13).
       - name: Upload train checkpoints + train log (before eval)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         if: always() && inputs.mode == 'train'
         with:
           name: hayai-bulk-train-${{ github.run_id }}
@@ -470,7 +470,7 @@ jobs:
             --mode "${{ inputs.mode }}" $EXTRA
 
       - name: Upload eval artifact (gates table + per-gate CSVs + ONNX)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         if: always()
         with:
           name: hayai-bulk-eval-${{ github.run_id }}

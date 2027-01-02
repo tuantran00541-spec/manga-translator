@@ -150,7 +150,7 @@ jobs:
           "
           du -sh work/labels
       - name: Upload labels artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ctd-distill-labels-${{ inputs.name }}
           path: work/labels
@@ -214,7 +214,7 @@ jobs:
             --rescue-w "$INPUT_RESCUE_W"
           ls -lh "work/train_s${INPUT_SEED}"
       - name: Upload train artifact (BEFORE eval)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ctd-distill-train-${{ inputs.name }}-s${{ inputs.seed }}
           path: work/train_s${{ inputs.seed }}
@@ -240,7 +240,7 @@ jobs:
           cat "work/eval_s${INPUT_SEED}/gates.csv" 2>/dev/null | head -40
       - name: Upload eval artifact
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ctd-distill-eval-${{ inputs.name }}-s${{ inputs.seed }}
           path: |
@@ -313,7 +313,7 @@ jobs:
             --thr "$THR" \
             --out-dir "work/abl/$ARM"
       - name: Upload arm artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ctd-distill-abl-${{ inputs.name }}-${{ matrix.arm }}
           path: work/abl/${{ matrix.arm }}
@@ -344,7 +344,7 @@ jobs:
             --out work/ablation_after_distill.md
           cat work/ablation_after_distill.md
       - name: Upload analysis
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ctd-distill-ablation-${{ inputs.name }}
           path: work/ablation_after_distill.md

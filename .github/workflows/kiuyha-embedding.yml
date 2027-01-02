@@ -100,7 +100,7 @@ jobs:
             --epochs "$EP" 2>&1 | tee emb-out/train.log
           cp emb-out/nextleg-exposed.onnx emb-out/model/
           ls -la emb-out/model/
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: kiuyha-embedding-model
@@ -195,7 +195,7 @@ jobs:
             --emb-meta "emb-art/model/emb_meta.json" \
             --out "cell-out/${{ matrix.arm }}-${{ matrix.chapter }}" \
             $LIMIT_ARG 2>&1 | tee cell-out/run.log
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: kiuyha-embedding-${{ matrix.arm }}-${{ matrix.chapter }}
@@ -247,7 +247,7 @@ jobs:
             --emb-meta "emb-art/model/emb_meta.json" \
             --arms "${{ inputs.arms }}" \
             --out audit-out 2>&1 | tee audit-out.log
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: kiuyha-embedding-audit
@@ -301,7 +301,7 @@ jobs:
             --emb-meta dl/kiuyha-embedding-model/model/emb_meta.json \
             --out merged-out 2>&1 | tee merged-out.log
           cat merged-out/SUMMARY.md >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: kiuyha-embedding-merged

@@ -44,7 +44,7 @@ jobs:
         run: curl -sSfL -o yolo26n.pt https://huggingface.co/Kiuyha/Manga-Bubble-YOLO/resolve/main/weights/yolo26n.pt
       - name: Build the set
         run: python .github/kiuyha/build.py yolo26n.pt kiuyha-data .github/kiuyha/plan.json
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: kiuyha-data
           path: |
@@ -99,7 +99,7 @@ jobs:
           [ -n "$best" ] || best=$(find "$PWD/runs" / -path '*/tune/weights/last.pt' 2>/dev/null | head -1)
           cp "$best" kiuyha-tuned.pt && cp "$(dirname "$(dirname "$best")")/results.csv" . 2>/dev/null || true
           ls -la kiuyha-tuned.pt
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: kiuyha-tuned-${{ matrix.arm }}
@@ -111,7 +111,7 @@ jobs:
         run: |
           yolo export model=kiuyha-tuned.pt format=onnx imgsz=1280 opset=17
           ls -la kiuyha-tuned.onnx
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: kiuyha-tuned-${{ matrix.arm }}-onnx
           path: kiuyha-tuned.onnx
