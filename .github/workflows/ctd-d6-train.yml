@@ -234,7 +234,7 @@ jobs:
 
       # Train artifact goes up BEFORE eval (user rule 2026-12-13).
       - name: Upload train artifacts (before eval)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         if: always() && (inputs.mode == 'smoke' || inputs.mode == 'train')
         with:
           name: ctd-d6-train-${{ inputs.arm }}-${{ inputs.name }}-s${{ inputs.seed }}
@@ -287,7 +287,7 @@ jobs:
           cat eval_p0/summary.md >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload P0 eval artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         if: always()
         with:
           name: ctd-d6-eval-${{ inputs.mode }}-${{ inputs.name }}-${{ inputs.arm }}-s${{ inputs.seed }}
@@ -331,7 +331,7 @@ jobs:
           cat mine_out/mine_summary.json >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload mine artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         if: always()
         with:
           name: ctd-d6-mine-${{ inputs.mode }}-${{ inputs.name }}-${{ inputs.arm }}-s${{ inputs.seed }}

@@ -380,7 +380,7 @@ jobs:
           find "eval-scratch-s${{ matrix.seed }}" -name body_metrics.json | sort
           test -n "$(find "eval-scratch-s${{ matrix.seed }}" -name body_metrics.json | head -1)"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: scratch-train-scratch-s${{ matrix.seed }}-stage${{ inputs.stage }}-${{ github.run_id }}
@@ -515,7 +515,7 @@ jobs:
             --out "cell-out/${{ matrix.arm_label }}-${{ matrix.chapter }}" \
             --conf 0.25 2>&1 | tee cell-out/run.log
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: scratch-e2e-${{ matrix.arm_label }}-${{ matrix.chapter }}
@@ -676,7 +676,7 @@ jobs:
           sys.exit(1 if problems else 0)
           EOF
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: scratch-summary-${{ github.run_id }}

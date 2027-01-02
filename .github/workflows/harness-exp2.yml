@@ -83,7 +83,7 @@ jobs:
             --appcopy "$GITHUB_WORKSPACE/tools/ctd-a1-e2e/appcopy" \
             --chapter "${{ matrix.chapter }}" \
             --out "cell-out/h1-${{ matrix.chapter }}" $LIMIT_ARG
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: harness2-h1-${{ matrix.chapter }}
@@ -130,7 +130,7 @@ jobs:
             --hayai-onnx /tmp/ft2.onnx \
             --lama-winner-onnx /tmp/dl/lama-winner-a125-opset18.onnx \
             --out cell-out/h2 $MAX_ARG
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: harness2-h2-cascade2
@@ -208,7 +208,7 @@ jobs:
             --lama-onnx /tmp/dl/lama-stack-a125-b2.onnx \
             --out "cell-out/h3-${{ matrix.chapter }}" \
             $LIMIT_ARG 2>&1 | tee cell-out/run.log
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: harness2-h3-${{ matrix.chapter }}
@@ -257,7 +257,7 @@ jobs:
           print(out[:8000])
           PY
           cat HARNESS2_SUMMARY.md >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: harness2-summary
           path: HARNESS2_SUMMARY.md

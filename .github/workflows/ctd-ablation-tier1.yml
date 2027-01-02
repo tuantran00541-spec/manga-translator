@@ -99,7 +99,7 @@ jobs:
         run: |
           python tools/ctd-ablation/compare_arms.py tier1-out tier1-out/comparison.md
           cat tier1-out/comparison.md >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: ctd-ablation-tier1
@@ -141,7 +141,7 @@ jobs:
             --pkg "$PKG_DIR" \
             --appcopy "$GITHUB_WORKSPACE/tools/ctd-ablation/appcopy-pin" \
             --skip-raw
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: ctd-ablation-reach3

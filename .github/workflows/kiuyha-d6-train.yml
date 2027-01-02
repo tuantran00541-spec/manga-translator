@@ -349,7 +349,7 @@ jobs:
               --tag "control-nextleg" 2>&1 | tee -a p0-$ARM.log
           fi
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: kiuyha-d6-${{ matrix.arm }}-s${{ matrix.seed }}-${{ github.run_id }}
@@ -391,7 +391,7 @@ jobs:
             --out-md KIUYHA-D6-ANALYSIS.md --out-json kiuyha-d6-verdict.json
           cat KIUYHA-D6-ANALYSIS.md >> "$GITHUB_STEP_SUMMARY"
           for m in $(find cells -name manifest.json); do echo "== $m"; cat "$m"; done >> manifests.txt
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: kiuyha-d6-summary-${{ github.run_id }}
           path: |

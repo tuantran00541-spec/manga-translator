@@ -126,7 +126,7 @@ jobs:
           cat engram-out/engram_summary.json >> "$GITHUB_STEP_SUMMARY" || true
 
       - name: Upload results
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         if: always()
         with:
           name: lama-engram-${{ inputs.variant }}-${{ github.run_id }}

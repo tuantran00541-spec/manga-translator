@@ -119,7 +119,7 @@ jobs:
           python3 -u gh-pkg/rig/run_ablation.py wudang "$SLICES" "${{ inputs.variants }}"
       - name: Upload results
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: lama-ablation-${{ inputs.model }}-shard-${{ matrix.shard }}
           path: gh-pkg/out-${{ inputs.model }}/

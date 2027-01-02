@@ -112,7 +112,7 @@ jobs:
           cat emb-out/emb_summary.json >> "$GITHUB_STEP_SUMMARY" || true
 
       - name: Upload results
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         if: always()
         with:
           name: lama-emb-${{ matrix.variant }}-${{ github.run_id }}
@@ -224,7 +224,7 @@ jobs:
 
       - name: Upload results
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: lama-emb-gate-${{ github.run_id }}
           path: gate-out/
@@ -283,7 +283,7 @@ jobs:
 
       - name: Upload analysis
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: lama-emb-analysis-${{ github.run_id }}
           path: analysis/

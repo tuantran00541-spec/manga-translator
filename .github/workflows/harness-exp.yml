@@ -81,7 +81,7 @@ jobs:
             --appcopy "$GITHUB_WORKSPACE/tools/ctd-a1-e2e/appcopy" \
             --chapter "${{ matrix.chapter }}" \
             --out "cell-out/e1-${{ matrix.chapter }}" $LIMIT_ARG
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: harness-e1-${{ matrix.chapter }}
@@ -127,7 +127,7 @@ jobs:
             --hayai-onnx /tmp/ft2.onnx \
             --lama-onnx /tmp/dl/lama-stack-a125-b2.onnx \
             --out cell-out/e2 $MAX_ARG
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: harness-e2-cascade
@@ -217,7 +217,7 @@ jobs:
             --lama-onnx /tmp/dl/lama-stack-a125-b2.onnx \
             --out "cell-out/e3-${{ matrix.arm }}-${{ matrix.chapter }}" \
             --no-images $TTA_ARG $LIMIT_ARG 2>&1 | tee cell-out/run.log
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: harness-e3-${{ matrix.arm }}-${{ matrix.chapter }}
@@ -276,7 +276,7 @@ jobs:
           print(out)
           PY
           cat HARNESS_SUMMARY.md >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: harness-summary
           path: HARNESS_SUMMARY.md

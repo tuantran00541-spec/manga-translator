@@ -32,7 +32,7 @@ jobs:
       - name: Download chapters
         run: python scripts/project_download_chapters.py project-chapters ${{ inputs.urls }}
       - name: Upload chapter images
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: project-chapters
           path: project-chapters

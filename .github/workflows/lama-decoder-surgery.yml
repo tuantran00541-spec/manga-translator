@@ -157,7 +157,7 @@ jobs:
           cat out_surgery/export_parity.json
       - name: Upload SkipDecoder artifact
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: lama-surgery-s${{ matrix.seed }}-${{ github.run_id }}
           path: out_surgery/
@@ -223,7 +223,7 @@ jobs:
           echo "## LaMa SkipDecoder vs winner+DM10G (P0 gate)" >> "$GITHUB_STEP_SUMMARY"
           cat out/skipdec-eval/SUMMARY.md >> "$GITHUB_STEP_SUMMARY"
       - name: Upload eval results
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         if: always()
         with:
           name: lama-skipdec-eval-${{ inputs.mode }}-${{ github.run_id }}

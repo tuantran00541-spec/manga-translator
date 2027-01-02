@@ -117,7 +117,7 @@ jobs:
             --arm "${{ matrix.arm }}" \
             --out-dir appstage-out \
             --units "${{ inputs.units }}"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: appstage-${{ matrix.arm }}
@@ -155,7 +155,7 @@ jobs:
           python tools/ctd-ablation/analyze_appstage.py artifacts/appstage-* \
             | tee analysis.md
           cat analysis.md >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: ctd-ablation-tier2-analysis
