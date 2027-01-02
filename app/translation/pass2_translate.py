@@ -450,16 +450,19 @@ class Pass2Mixin:
                 "Do not echo the script."
             )}]
             try:
-                _data2, raw2, usage2, _ = self._call_chat_json(
+                data2, raw2, usage2, _ = self._call_chat_json(
                     retry_messages,
                     reasoning_effort=self._reasoning_effort_for_stage("l4_translate"),
                     max_tokens=65536, reasoning_max_tokens=None,
                     stage_tag="l4_translate",
-                    expect_json=False,
+                    json_mode=False,
+                    parse_fn=lambda txt, truncated=False: parse_pass2_flat_lines(
+                        txt, expected_ids=chunk_expected_ids, truncated=truncated
+                    ),
                 )
                 if usage2:
                     _usages.append(usage2)
-                parsed2 = parse_pass2_flat_lines(raw2, expected_ids=chunk_expected_ids)
+                parsed2 = data2 if isinstance(data2, dict) and _parse_translations(data2) else parse_pass2_flat_lines(raw2, expected_ids=chunk_expected_ids)
                 if isinstance(parsed2, dict) and _parse_translations(parsed2):
                     data, raw_text, out_dict = parsed2, raw2, parsed2
             except Exception:
@@ -518,14 +521,17 @@ class Pass2Mixin:
             ]
             accepted: dict[int, str] = {}
             try:
-                _data3, raw3, usage3, _ = self._call_chat_json(
+                data3, raw3, usage3, _ = self._call_chat_json(
                     repair_messages,
                     reasoning_effort=self._reasoning_effort_for_stage("l4_translate"),
                     max_tokens=65536, reasoning_max_tokens=None,
                     stage_tag="l4_translate",
-                    expect_json=False,
+                    json_mode=False,
+                    parse_fn=lambda txt, truncated=False: parse_pass2_flat_lines(
+                        txt, expected_ids=set(_bad_ids), truncated=truncated
+                    ),
                 )
-                parsed3 = parse_pass2_flat_lines(raw3, expected_ids=set(_bad_ids))
+                parsed3 = data3 if isinstance(data3, dict) and _parse_translations(data3) else parse_pass2_flat_lines(raw3, expected_ids=set(_bad_ids))
                 repaired = _parse_translations(parsed3) if isinstance(parsed3, dict) else {}
                 accepted = {
                     seq: text for seq, text in repaired.items()
