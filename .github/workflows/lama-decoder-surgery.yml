@@ -94,7 +94,7 @@ jobs:
           echo "de31ffa5ba26916b8ea35319f6c12151ff9654d4261bccf0583a69bb095315f9  lama-manga-dynamic.onnx" | sha256sum -c -
       - name: Download resume artifact s0 step300
         if: inputs.resume && matrix.seed == 0
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: lama-surgery-s0-51812988092
           run-id: 51812988092
@@ -102,7 +102,7 @@ jobs:
           path: resume-artifact
       - name: Download resume artifact s1 step300
         if: inputs.resume && matrix.seed == 1
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: lama-surgery-s1-51812993328
           run-id: 51812993328
@@ -179,7 +179,7 @@ jobs:
           python -m pip install "numpy==1.26.4" "Pillow==11.1.0" "onnxruntime==1.19.2" "opencv-python-headless==4.9.0.80"
           python -m pip install "loguru==0.7.2" "requests==2.32.3" "keyring==25.6.0" "psutil==6.1.1" "pydantic==2.9.2"
       - name: Download seed artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           pattern: lama-surgery-s*-${{ github.run_id }}
           path: seeds

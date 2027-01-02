@@ -79,7 +79,7 @@ jobs:
           echo "de31ffa5ba26916b8ea35319f6c12151ff9654d4261bccf0583a69bb095315f9  lama-manga-dynamic.onnx" | sha256sum -c -
 
       - name: Download winner + ft1000 checkpoints
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: lama-github-train-49088403486
           run-id: 49088403486
@@ -87,7 +87,7 @@ jobs:
           path: winner-artifact
 
       - name: Download ft1000 base
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: lama-github-train-48758271239
           run-id: 48758271239
