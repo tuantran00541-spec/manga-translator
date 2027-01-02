@@ -494,15 +494,20 @@ export function mount(workspace) {
     }
   };
 
+  const hasRenderedPages = () => (window.currentManifest?.pages || []).some((p) => p && !p.skipped && p.rendered);
+  const intermediatesPruned = () => Boolean(window.currentManifest?.intermediates_pruned);
+
   const syncDisplayToggles = () => {
+    const showingRenderedProof = state.variant === "rendered";
     shell.classList.toggle("review-overlays-hidden", !state.showOverlays);
-    shell.classList.toggle("review-live-preview-off", !state.livePreview);
+    shell.classList.toggle("review-live-preview-off", showingRenderedProof || !state.livePreview);
     overlayBtn.classList.toggle("active", state.showOverlays);
     overlayBtn.setAttribute("aria-pressed", String(state.showOverlays));
-    previewBtn.classList.toggle("active", state.livePreview);
-    previewBtn.setAttribute("aria-pressed", String(state.livePreview));
-    peekBtn.disabled = state.variant === "original";
-    if (state.variant === "original" && state.peekOriginal) setPeekOriginal(false);
+    const proofActive = showingRenderedProof || state.livePreview;
+    previewBtn.classList.toggle("active", proofActive);
+    previewBtn.setAttribute("aria-pressed", String(proofActive));
+    peekBtn.disabled = state.variant === "original" || intermediatesPruned();
+    if ((state.variant === "original" || intermediatesPruned()) && state.peekOriginal) setPeekOriginal(false);
     shell._syncContextBar?.();
   };
 
@@ -511,15 +516,31 @@ export function mount(workspace) {
   peekBtn.addEventListener("pointerup", endPeek, { signal });
   peekBtn.addEventListener("pointerleave", endPeek, { signal });
   peekBtn.addEventListener("pointercancel", endPeek, { signal });
-  previewBtn.addEventListener("click", () => { state.livePreview = !state.livePreview; syncDisplayToggles(); }, { signal });
+  previewBtn.addEventListener("click", () => {
+    if (hasRenderedPages() && !intermediatesPruned()) {
+      state.variant = state.variant === "rendered" ? "clean" : "rendered";
+      state.livePreview = state.variant !== "rendered";
+      syncVariant();
+      rerender();
+    } else {
+      state.livePreview = !state.livePreview;
+      syncDisplayToggles();
+    }
+  }, { signal });
   overlayBtn.addEventListener("click", () => { state.showOverlays = !state.showOverlays; syncDisplayToggles(); }, { signal });
 
   const syncVariant = () => {
-    state.variant = "clean";
-    submit.disabled = false;
-    clearMask.disabled = false;
-    size.disabled = false;
-    workspace.classList.remove("review-readonly-document");
+    if (!["clean", "rendered", "original"].includes(state.variant)) {
+      state.variant = (intermediatesPruned() || hasRenderedPages()) ? "rendered" : "clean";
+    }
+    if (intermediatesPruned() && state.variant === "clean" && hasRenderedPages()) {
+      state.variant = "rendered";
+    }
+    const readOnly = state.variant !== "clean";
+    submit.disabled = readOnly;
+    clearMask.disabled = readOnly;
+    size.disabled = readOnly;
+    workspace.classList.toggle("review-readonly-document", readOnly);
     syncTool(shell);
     syncDisplayToggles();
     layers.refresh();
@@ -824,10 +845,12 @@ export function mount(workspace) {
   }, { signal });
 
   
+  let wantRendered = intermediatesPruned();
   if (window.openLetteredChapter && window.openLetteredChapter === window.currentChapterId) {
     window.openLetteredChapter = null;
+    wantRendered = true;
   }
-  state.variant = "clean";
+  state.variant = (wantRendered && hasRenderedPages()) ? "rendered" : "clean";
   syncVariant(); setTool(shell, state.tool); rerender();
 }
 

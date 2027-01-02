@@ -215,19 +215,26 @@ def page_finish_blockers(
     # region renders nothing (raw pixels restored) and is invisible to
     # every completeness guard. Surface it as a blocker instead of a
     # silent blank (night dig 2A P8; BB1 p146 witness).
-    from app.region_policy import geometry_in_preserve_regions, is_active_speech_object
+    from app.region_policy import geometry_in_preserve_regions, is_active_speech_object, object_non_story_credit_text
 
     from app.bubble_evidence import has_bubble_evidence as _has_bubble
 
     for obj in page.get("text_objects") or []:
         if not isinstance(obj, dict) or not obj.get("id"):
             continue
-        # Preserved credit fragments are the intended preserve outcome,
-        # not swallowed speech (Academy ch1 p96 staff credits).
-        if (str(obj.get("vision_kind") or "").strip().lower() == "fragment"
+        vk_lower = str(obj.get("vision_kind") or "").strip().lower()
+        disp_lower = str(obj.get("editorial_disposition") or "").strip().lower()
+        # Item 46: preserved SFX, titles, credits, and non-bubble fragments are the
+        # intended preserve outcome — never surface them as preserve_conflict.
+        if (
+            disp_lower == "preserve"
+            or object_non_story_credit_text(obj)
+            or (vk_lower in ("sfx", "title", "skip") and not str(obj.get("translation") or "").strip())
+            or (vk_lower == "fragment"
                 and not _has_bubble(obj)
                 and not obj.get("i_t3_skipped_bubble")
-                and not str(obj.get("translation") or "").strip()):
+                and not str(obj.get("translation") or "").strip())
+        ):
             continue
         if is_active_speech_object(obj) and geometry_in_preserve_regions(page, obj.get("region")):
             blockers.append({
@@ -257,13 +264,16 @@ def page_finish_blockers(
             continue
         bubble_evidence = has_bubble_evidence(obj)
         disposition = str(obj.get("editorial_disposition") or "").strip().lower()
+        cur_vk = str(obj.get("vision_kind") or "").strip().lower()
+        # Item 45: confirmed preserved SFX/title artwork is exempt even inside bubble geometry.
+        if disposition == "preserve" and obj.get("editorial_reviewed") and cur_vk in ("sfx", "title"):
+            continue
         auto_exempt = bool(obj.get("hallucination_blocked")) or disposition in {
             "duplicate", "non_story", "noise", "preserve",
         }
         if auto_exempt and (not bubble_evidence or obj.get("human_reviewed")):
             continue
         is_bubble = bubble_evidence
-        cur_vk = str(obj.get("vision_kind") or "").strip().lower()
         # Fragment stays dialogue-visible: a misclassified fragment with
         # source ink must block (I-T3+). Only preserved fragment lettering
         # (staff credits inside a preserve region, pixels visible) and
@@ -342,11 +352,9 @@ def page_finish_blockers(
                 "reason": "translation failed target-language validation (re-derived)",
             })
 
-    # Worst-12 trace: retained source ink under an object that HAS a
-    # translation renders as garble (new glyphs painted over leftover
-    # source glyphs). Blank SFX residue also blocks (SFX is reader
-    # content since the Academy ch5 flip) unless a human reviewed the
-    # preserve; other blank objects' residue stays artwork.
+    # Retained source ink under an object that HAS a translation renders as
+    # garble (new glyphs painted over leftover source glyphs). Preserved SFX /
+    # credits kept intentionally without translation are never retained-ink errors.
     from app.text_objects import source_box_ids
 
     objects_by_suffix = {}
@@ -375,7 +383,7 @@ def page_finish_blockers(
             continue
         if not str(obj.get("translation") or "").strip():
             continue
-        if obj.get("human_reviewed"):
+        if obj.get("human_reviewed") or str(obj.get("editorial_disposition") or "").strip().lower() == "preserve":
             continue
         oid = str(obj.get("id") or "")
         blocker = retained_by_object.get(oid)

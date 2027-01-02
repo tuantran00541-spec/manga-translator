@@ -282,14 +282,8 @@ def editorial_preflight(
             disposition = _reviewed_disposition({}, [obj])
             if disposition in EDITORIAL_DROP_DISPOSITIONS:
                 continue
-            if obj.get("translation_language_issue") and not script_review_is_current(obj):
-                from app.translation.vision import _filter_foreign_lines
-                value = str(obj.get("translation") or "").strip()
-                source = str(obj.get("source_read") or obj.get("ocr_text") or "")
-                if value and _filter_foreign_lines(value, source).strip() != value:
-                    _append_blocker(blockers, blocker_keys,
-                                    _blocker("translation_language_unreviewed", page_index, obj=obj,
-                                             reason="translation failed target-language validation"))
+            # Item 40: target-language leak validation lives solely in finish_blockers
+            # (manifest_blockers.py) to prevent duplicate/inconsistent leak gates.
             if obj.get("partially_missing") and not script_review_is_current(obj):
                 _append_blocker(blockers, blocker_keys, _blocker("partial_source_missing", page_index, obj=obj,
                                 reason="one or more source fragments are missing; verify the complete utterance"))
@@ -440,10 +434,14 @@ def editorial_preflight(
             resolved = bool(
                 cleanup_resolved.get(match_id)
                 or cleanup in CLEANUP_DISPOSITIONS
-                # Preserved art (SFX/logo kept on purpose) is not residue;
-                # a non_story watermark's residue is an erasure smear and
-                # stays visible.
+                or match.get("pass1_skip_clean")
+                # Item 47: preserved SFX/logo/credit art kept intentionally is not residue.
                 or _reviewed_disposition(match, refs) == "preserve"
+                or any(
+                    _norm(r.get("editorial_disposition")) == "preserve"
+                    or (_norm(r.get("vision_kind")) in ("sfx", "title") and not str(r.get("translation") or "").strip())
+                    for r in refs if isinstance(r, dict)
+                )
                 or geometry_in_preserve_regions(page, match)
             )
             owner = next(
@@ -480,7 +478,19 @@ def editorial_preflight(
                 item["residue_reasons"] = sorted(
                     {str(r.get("reason") or "") for r in regions if r.get("reason")})
                 _append_blocker(blockers, blocker_keys, item)
+        preserved_objs = [
+            o for o in (page.get("text_objects") or [])
+            if isinstance(o, dict)
+            and (
+                _norm(o.get("editorial_disposition")) == "preserve"
+                or (_norm(o.get("vision_kind")) in ("sfx", "title") and not str(o.get("translation") or "").strip())
+            )
+            and isinstance(o.get("region"), dict)
+        ]
         for region in residue_unboxed:
+            # Item 47: unboxed residue overlapping preserved SFX/credit art is not a blocker.
+            if any(overlap_share(region, po["region"]) >= 0.25 for po in preserved_objs):
+                continue
             high_risk_regions.append(
                 {
                     "page_index": page_index,

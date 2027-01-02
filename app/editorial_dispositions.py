@@ -154,9 +154,11 @@ def _cleanup_disposition(box: dict, refs: list[dict]) -> str | None:
 
 
 def _object_is_story_like(obj: dict, candidate_ids: set[str]) -> bool:
+    if _norm(obj.get("editorial_disposition")) == "preserve" and obj.get("editorial_reviewed"):
+        return False
+    if _norm(obj.get("vision_kind")) in ("sfx", "title") and not str(obj.get("translation") or "").strip():
+        return False
     if obj.get("verified_balloon") or _norm(obj.get("container")) in ("bubble", "spiky"):
-        return True
-    if _norm(obj.get("vision_kind")) == "sfx" and not object_non_story_credit_text(obj):
         return True
     semantic = _norm(obj.get("semantic_type"))
     if semantic in STORY_SEMANTIC_TYPES:

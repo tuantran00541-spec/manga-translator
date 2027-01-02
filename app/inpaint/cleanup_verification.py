@@ -124,14 +124,25 @@ def verify_cleanup(page: dict, raw: np.ndarray, clean: np.ndarray, preserve_regi
         page.update(residue_checked=False, cleanup_verified=False, needs_review=True)
         return checked
     height, width = raw.shape[:2]
+    # Item 47: exclude boxes belonging to preserved SFX/credit/artwork objects so
+    # intentionally untouched ink is never recorded as retained-ink residue.
+    preserved_box_ids: set[str] = set()
+    for obj in page.get("text_objects") or []:
+        if not isinstance(obj, dict):
+            continue
+        disp = str(obj.get("editorial_disposition") or "").strip().lower()
+        vk = str(obj.get("vision_kind") or "").strip().lower()
+        if disp == "preserve" or (vk in ("sfx", "title") and not str(obj.get("translation") or "").strip()):
+            for sid in obj.get("source_boxes") or []:
+                if sid:
+                    preserved_box_ids.add(str(sid))
+            if obj.get("id"):
+                preserved_box_ids.add(str(obj["id"]))
     for box in page.get("boxes") or []:
-        # No safe_to_inpaint gate: leftover source text in a deferred /
-        # unsafe box was invisible to every net and shipped as leftover EN
-        # (2026-12-28 manga audit). Removed, overlap-context and preserved
-        # boxes stay excluded; reclean downstream only acts on residue
-        # overlapping translated objects, so preserved SFX/art is flagged
-        # at most, never repainted by this check.
         if (box.get("removed") or box.get("overlap_context_only")
+                or box.get("pass1_skip_clean")
+                or str(box.get("id") or "") in preserved_box_ids
+                or str(box.get("editorial_disposition") or "").strip().lower() == "preserve"
                 or geometry_in_preserve_regions({"preserve_regions": preserve_regions}, box)):
             continue
         x1, y1, x2, y2 = (int(box[k]) for k in ("x1", "y1", "x2", "y2"))

@@ -996,9 +996,36 @@ class PageProcessingMixin:
         if deferred_regions:
             detection_issues.append("deferred_regions")
         if not detector_records:
+            # Item 43: require evidence of a text-like glyph cluster (not raw art
+            # contrast gray.std()) before flagging content_heavy_zero_box, eliminating
+            # false positives on pure artwork panels.
             gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
             if float(gray.std()) > DETECTION_CONTENT_STD_MIN:
-                detection_issues.append("content_heavy_zero_box")
+                edges_z = cv2.Canny(gray, 100, 220)
+                n_cc_z, _, stats_z, _ = cv2.connectedComponentsWithStats(edges_z, connectivity=8)
+                glyph_centers: list[tuple[int, int]] = []
+                for ci in range(1, n_cc_z):
+                    cw_z = int(stats_z[ci, cv2.CC_STAT_WIDTH])
+                    ch_z = int(stats_z[ci, cv2.CC_STAT_HEIGHT])
+                    ca_z = int(stats_z[ci, cv2.CC_STAT_AREA])
+                    if 4 <= cw_z <= 48 and 8 <= ch_z <= 56 and ca_z >= 14:
+                        cx_z = int(stats_z[ci, cv2.CC_STAT_LEFT]) + cw_z // 2
+                        cy_z = int(stats_z[ci, cv2.CC_STAT_TOP]) + ch_z // 2
+                        glyph_centers.append((cx_z, cy_z))
+                # Check if at least 12 glyph-like components sit in a tight 240x160 band.
+                has_text_cluster = False
+                if len(glyph_centers) >= 12:
+                    glyph_centers.sort(key=lambda pt: pt[1])
+                    for gi in range(len(glyph_centers) - 11):
+                        y_lo = glyph_centers[gi][1]
+                        band = [pt[0] for pt in glyph_centers[gi : gi + 24] if pt[1] - y_lo <= 140]
+                        if len(band) >= 12:
+                            band.sort()
+                            if any(band[bi + 11] - band[bi] <= 260 for bi in range(len(band) - 11)):
+                                has_text_cluster = True
+                                break
+                if has_text_cluster:
+                    detection_issues.append("content_heavy_zero_box")
         detection_state = "needs_review" if detection_issues else "verified"
         inpainter = self.inpainter
         inpaint_model_path = getattr(inpainter, "lama_model_path", None)

@@ -11,7 +11,7 @@ export function orderedSlices() {
     .map(({ canonicalIndex }) => ({ canonicalIndex }));
 }
 
-export function imageUrl(page, mode = state.variant) {
+export function imageUrl(page, mode = state.variant, canonicalIndex = null) {
   if (!page) return null;
   let url;
   let rev;
@@ -19,7 +19,11 @@ export function imageUrl(page, mode = state.variant) {
     url = page.original || page.clean;
     rev = Number(page.source_revision || 0);
   } else if (mode === "rendered") {
-    url = page._reviewRenderedUrl || (typeof page.rendered === "string" ? page.rendered : null) || page.clean || page.original;
+    const chapId = window.currentChapterId;
+    const realRenderedUrl = (page.rendered && chapId && Number.isInteger(canonicalIndex))
+      ? `/api/image/${encodeURIComponent(chapId)}/${canonicalIndex}/rendered`
+      : null;
+    url = realRenderedUrl || page._reviewRenderedUrl || (typeof page.rendered === "string" ? page.rendered : null) || page.clean || page.original;
     rev = Number(page.render_revision || page.clean_revision || page.process_revision || page.source_revision || 0);
   } else {
     url = page.skipped ? page.original : (page.clean || page.original);
@@ -80,7 +84,7 @@ export async function renderStrip(shell, items, signal) {
     for (const item of items) {
       const live = livePage(item);
       if (!live) continue;
-      const url = imageUrl(live);
+      const url = imageUrl(live, state.variant, item.canonicalIndex);
       if (!url) throw new Error(`Lát ${item.canonicalIndex + 1} không có dữ liệu ảnh.`);
 
       let width = Number(live.width || 0);

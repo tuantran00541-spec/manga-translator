@@ -664,21 +664,19 @@ class ChapterFlowMixin:
                     obj["source_read"] = it.raw_text
                     obj["translation_input_text"] = str(
                         it.raw_text or obj.get("ocr_text") or "").strip()
-                    if is_bubble:
-                        obj["needs_review"] = True
-                        obj["i_t3_skipped_bubble"] = True
-                    else:
-                        # A title that now reads as glyph/logo art clears
-                        # any stale B3a flag from an earlier run.
-                        if obj.pop("title_untranslated", None) and (
-                            obj.get("review_reason") == "title_untranslated"
-                        ):
-                            obj.pop("review_reason", None)
-                            obj.pop("needs_review", None)
-                        obj["editorial_disposition"] = "preserve"
-                        obj["editorial_reviewed"] = True
-                        clear_resolved_untranslated(obj)
-                        blank_count += 1
+                    # Item 45: preserve confirmed SFX/glyph art uniformly (both inside
+                    # and outside bubbles) per the preserve-SFX law; dialogue-like text
+                    # already took the sfx_speech_conflict branch above.
+                    if obj.pop("title_untranslated", None) and (
+                        obj.get("review_reason") == "title_untranslated"
+                    ):
+                        obj.pop("review_reason", None)
+                        obj.pop("needs_review", None)
+                    obj.pop("i_t3_skipped_bubble", None)
+                    obj["editorial_disposition"] = "preserve"
+                    obj["editorial_reviewed"] = True
+                    clear_resolved_untranslated(obj)
+                    blank_count += 1
                     continue
                 if (it.kind == "skip" and not _translated_bubble_item) or not it.raw_text or hall_reason:
                     if not it.l1_done and not hall_reason:
