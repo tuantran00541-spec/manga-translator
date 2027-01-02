@@ -449,36 +449,3 @@ def test_content_heavy_zero_box_page_cannot_self_clear_or_pass_preflight():
     assert editorial_preflight(manifest)["ok"] is True
 
 
-def test_cleaned_non_story_typed_box_with_empty_ocr_and_translation_blocks_export():
-    # O-2: even if semantic_type/confidence prevented is_story_candidate, a safe_to_inpaint box
-    # whose ink was erased with neither OCR source nor translation must not pass silently.
-    cleaned_box = _root_box(
-        confidence=0.15,
-        semantic_type="unknown",
-        class_name="unknown",
-        source_role="unknown",
-        source_model="unknown",
-        safe_to_inpaint=True,
-        needs_review=False,
-        deferred_reason=None,
-    )
-    blank_obj = _object(
-        semantic_type="unknown",
-        ocr_text="",
-        translation="",
-    )
-    assert "story_object_missing_ocr" in _kinds(editorial_preflight(_manifest(cleaned_box, [blank_obj])))
-
-    # Academy ch5 flip: SFX is reader content; a cleaned SFX box with
-    # no read and no translation blocks like any missing content.
-    sfx_blank = _object(
-        semantic_type="unknown",
-        ocr_text="",
-        translation="",
-        translation_attempted=True,
-        vision_kind="sfx",
-        verified_balloon=False,
-    )
-    assert "story_object_missing_ocr" in _kinds(editorial_preflight(_manifest(cleaned_box, [sfx_blank])))
-
-

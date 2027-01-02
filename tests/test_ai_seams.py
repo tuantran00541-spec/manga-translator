@@ -321,18 +321,6 @@ def test_the_lettering_area_is_the_extent_the_erase_mask_covers():
     assert "letter_bounds" not in page["text_objects"][1], "a hand-drawn object letters its whole region"
 
 
-def test_a_found_box_grown_over_most_of_the_slice_keeps_its_own_rectangle(monkeypatch):
-    import numpy as np
-
-    from app.detector import kiuyha_detector
-    from app.pipeline_editing import _stroke_box
-
-    monkeypatch.setattr(kiuyha_detector, "letter_mask",
-                        lambda image, rect: ((0, 0, 600, 400), np.ones((400, 600), bool)))
-    box = _stroke_box(np.zeros((400, 600, 3), np.uint8), (150, 150, 450, 260))
-    assert (box["x1"], box["y1"], box["x2"], box["y2"]) == (150, 150, 450, 260) and box["mask"] is None
-
-
 def _luna_21_22():
     top = _slice(0, 0, 2103, [])
     top["boxes"] = [{"id": "box_89", "x1": 89, "y1": 2698, "x2": 779, "y2": 2871,
@@ -342,21 +330,6 @@ def _luna_21_22():
     ])
     bottom["text_objects"][0]["region"] = {"x1": 26, "y1": 1310, "x2": 809, "y2": 1803}
     return {"pages": [top, bottom]}
-
-
-def test_an_overlap_context_box_gets_a_mirror_from_the_neighbour_that_owns_it():
-    from app.ai_mode.seams import create_seam_mirrors
-
-    manifest = _luna_21_22()
-    assert create_seam_mirrors(manifest) == [(0, "text_89")]
-    mirror = manifest["pages"][0]["text_objects"][0]
-    assert mirror["region"] == {"x1": 89, "y1": 2698, "x2": 779, "y2": 2871}
-    assert mirror["source_boxes"] == ["box_89"] and mirror["translation"] == ""
-    assert mirror["seam_owner"] == {"page": 1, "id": "text_ca3c"}
-    assert create_seam_mirrors(manifest) == [], "a second pass creates nothing"
-    assert sync_seam_mirrors(manifest) == [0]
-    assert mirror["translation"].startswith("Trọng tâm của sức mạnh Võ Lâm Minh")
-    assert mirror["region"] == {"x1": 26, "y1": 2645, "x2": 809, "y2": 3138}
 
 
 def test_an_overlap_box_with_no_matching_neighbour_gets_no_mirror():

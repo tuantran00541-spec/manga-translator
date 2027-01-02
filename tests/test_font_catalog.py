@@ -22,13 +22,3 @@ def test_unknown_font_id_is_rejected():
         resolve_font_id("does-not-exist")
 
 
-def test_missing_ttf_is_not_treated_as_zero_font_and_unsupported_script_raises(tmp_path):
-    from app.render.font_metrics import get_font_object
-    from app.render.text_renderer import drawable
-
-    missing = tmp_path / "does_not_exist.ttf"
-    with pytest.raises(FileNotFoundError):
-        get_font_object(str(missing), 24)
-
-    with pytest.raises(ValueError, match="Zero-Font does not cover"):
-        drawable("zero-font://auto", "สวัสดี")

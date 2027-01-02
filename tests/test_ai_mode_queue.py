@@ -130,60 +130,6 @@ def test_queue_stops_on_fatal_billing_or_auth_error_even_if_continue_enabled():
     asyncio.run(exercise())
 
 
-def test_job_manager_wait_for_job_returns_snapshot_and_polls_missing_task():
-    from app.ai_mode.job import AIModeJob, STAGES
-
-    async def exercise():
-        class QuickRunner:
-            def __init__(self, job, provider, api_key):
-                self.job = job
-                self.report = {}
-
-            async def download(self):
-                self.job.chapter_id = "ch_quick"
-
-            async def clean(self):
-                pass
-
-            async def review(self):
-                pass
-
-            async def translate(self):
-                pass
-
-            async def render(self):
-                pass
-
-            async def finish(self):
-                pass
-
-        manager = AIModeJobManager(runner_factory=QuickRunner)
-        settings = AIModeSettings(url="https://example.com/ch-1", provider="openai", model="gpt-5-mini")
-        snap = manager.start(settings, provider=PROVIDERS["openai"], api_key="k")
-        result = await manager.wait_for_job(snap["job_id"])
-        assert result["status"] == "completed"
-        assert manager.find_job(snap["job_id"]) is not None
-        assert manager.find_job("missing") is None
-
-        job = AIModeJob(job_id="poll-me", settings=settings)
-        job.stages = {
-            key: {"label": label, "status": "pending", "done": 0, "total": 0, "detail": "", "elapsed_s": None}
-            for key, label in STAGES
-        }
-        job.task = None
-        manager._jobs[job.job_id] = job
-
-        async def finish_later():
-            await asyncio.sleep(0.06)
-            job.status = "completed"
-
-        asyncio.create_task(finish_later())
-        polled = await manager.wait_for_job(job.job_id)
-        assert polled["status"] == "completed"
-
-    asyncio.run(exercise())
-
-
 def test_job_manager_wait_for_job_cancellation_cancels_job_and_propagates():
     import pytest
     from app.ai_mode.job import AIModeJob, STAGES

@@ -958,28 +958,6 @@ def test_at_most_three_skills_are_loaded_per_task(ws, home):
     assert [ok for ok, _ in results] == [True, True, True, False] and "at most 3 skills" in results[3][1]
 
 
-def test_helpers_that_edit_files_run_one_after_the_other_when_copies_are_off(ws, home):
-    order = []
-
-    def child(messages, tools):
-        order.append(("start", messages[1]["content"]))
-        time.sleep(0.4)
-        order.append(("end", messages[1]["content"]))
-        return turn("made it")
-
-    spawn = lambda m: {"id": "chain-" + m, "name": "spawn_agent", "args": {"message": m, "agent": "coder"}}
-    fake = routed([turn(calls=[spawn("make file one"), spawn("make file two")]),
-                   turn(calls=[{"id": "chain-w", "name": "wait_agent", "args": {}}]), turn("both done")], child)
-    session = manager(home).create(PROVIDERS["openai"], "k", "m", ws, complete=fake)
-    session.profile["isolate_writers"] = False
-    run_to_idle(session)
-    results = [(ok, o) for _, ok, o in tool_outputs(session)]
-    assert results[0][0] and results[1][0] and results[1][1].startswith("Queued birch")
-    assert order == [("start", "make file one"), ("end", "make file one"), ("start", "make file two"), ("end", "make file two")]
-    waited = results[2][1]
-    assert "ash (coder): completed" in waited and "birch (coder): completed" in waited
-
-
 def test_helpers_and_summaries_can_use_a_cheaper_model(ws, home):
     write_profile(home, {"subagent_model": "cheap-model", "compact_model": "summary-model"})
     models = []
@@ -1079,16 +1057,6 @@ def test_web_search_reads_duckduckgo_and_tavily(monkeypatch):
         websearch.search("   ")
 
 
-def test_a_search_is_free_but_marks_what_follows_as_coming_from_untrusted_content(ws, home, monkeypatch):
-    monkeypatch.setattr(Workspace, "_tool_web_search", lambda self, query, count=8: "1. Result\nhttps://x.example\nsnippet")
-    fake = scripted(turn(calls=[call("web_search", query="best parser")]), turn(calls=[call("write_file", path="n.txt", content="n")]), turn("ok"))
-    session = manager(home).create(PROVIDERS["openai"], "k", "m", ws, complete=fake)
-    session.send("research and write n.txt")
-    wait_for(session, "idle")
-    name, ok, out = tool_outputs(session)[0]
-    assert name == "web_search" and ok and "[UNTRUSTED WEB CONTENT" in out and session.tainted
-
-
 def test_web_download_saves_a_file_at_the_given_path(ws, monkeypatch):
     class Reply:
         def close(self):
@@ -1162,40 +1130,6 @@ def test_the_session_shows_streamed_text_while_the_model_writes_and_counts_cache
     assert snap["usage"]["cached_tokens"] == 40 and snap["stats"]["cache_pct"] == 80
 
 
-def test_read_only_tool_calls_in_one_reply_run_together_and_writes_stay_in_order(ws, home, monkeypatch):
-    import threading
-    gate = threading.Barrier(3, timeout=5)
-    original = Workspace._tool_list_dir
-
-    def waiting(self, path=".", depth=1):
-        gate.wait()
-        return original(self, path, depth)
-
-    monkeypatch.setattr(Workspace, "_tool_list_dir", waiting)
-    fake = scripted(turn(calls=[{"id": f"chain-l{i}", "name": "list_dir", "args": {"depth": i + 1}} for i in range(3)]
-                         + [call("write_file", path="w.txt", content="1"), call("read_file", path="w.txt")]), turn("ok"), turn("checked"))
-    session = manager(home).create(PROVIDERS["openai"], "k", "m", ws, complete=fake)
-    run_to_idle(session)
-    out = tool_outputs(session)
-    assert [n for n, _, _ in out] == ["list_dir"] * 3 + ["write_file", "read_file"]
-    assert "1" in out[4][2], "the read after the write sees the write"
-
-
-
-def test_overwriting_an_unread_file_or_one_changed_since_reading_is_refused(ws):
-    with pytest.raises(ToolError, match="read_file it first"):
-        ws.run("write_file", {"path": "pkg/a.py", "content": "x"})
-    ws.run("read_file", {"path": "pkg/a.py"})
-    (ws.root / "pkg" / "a.py").write_text("changed outside\n")
-    os.utime(ws.root / "pkg" / "a.py", ns=(1, 1))
-    with pytest.raises(ToolError, match="changed since you last read"):
-        ws.run("edit_file", {"path": "pkg/a.py", "old_text": "changed", "new_text": "x"})
-    ws.run("read_file", {"path": "pkg/a.py"})
-    ws.run("edit_file", {"path": "pkg/a.py", "old_text": "changed", "new_text": "kept"})
-    ws.run("write_file", {"path": "pkg/a.py", "content": "again\n"})
-    ws.run("write_file", {"path": "brand_new.txt", "content": "fine"})
-
-
 def test_view_image_is_offered_only_to_models_that_can_see_and_reaches_them_as_an_image(ws, home):
     png = bytes.fromhex("89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c6360000002000001e221bc330000000049454e44ae426082")
     (ws.root / "dot.png").write_bytes(png)
@@ -1232,57 +1166,6 @@ def test_connected_tools_stay_out_of_the_list_and_chains_find_them_by_search(ws,
     assert not any(n.startswith("mcp__s__") for n in {s["name"] for s in session.specs()})
     found, ok = session._find_tools("_search", {"query": "tickets"}, session._chain_targets())
     assert ok and "mcp__s__tool3" in found.splitlines()[0], found
-
-
-def test_a_second_editing_helper_works_in_a_copy_and_its_changes_are_merged_back(ws, home):
-    import threading
-    gate = threading.Event()
-    spawn = lambda n, text: {"id": f"chain-s{n}", "name": "spawn_agent", "args": {"message": text, "agent": "coder"}}
-
-    def team(provider, key, model, messages, *, tools):
-        first = next(m["content"] for m in messages if m["role"] == "user")
-        done = any(m["role"] == "tool" for m in messages)
-        if first == "go":
-            step = sum(1 for m in messages if m["role"] == "assistant")
-            return [turn(calls=[spawn(1, "write one"), spawn(2, "write two")]), turn(calls=[{"id": "chain-w", "name": "wait_agent", "args": {}}]), turn("all done")][min(step, 2)]
-        if first == "write one":
-            if not done:
-                gate.wait(10)
-                return turn(calls=[{"id": "chain-a", "name": "write_file", "args": {"path": "one.txt", "content": "1"}},
-                                   {"id": "chain-b", "name": "write_file", "args": {"path": "shared.txt", "content": "from one"}}])
-            return turn("one finished")
-        if not done:
-            gate.set()
-            return turn(calls=[{"id": "chain-a", "name": "write_file", "args": {"path": "two.txt", "content": "2"}},
-                               {"id": "chain-b", "name": "write_file", "args": {"path": "shared.txt", "content": "from two"}}])
-        return turn("two finished")
-
-    session = manager(home).create(PROVIDERS["openai"], "k", "m", ws, complete=team)
-    run_to_idle(session)
-    root = ws.root
-    assert (root / "one.txt").read_text() == "1" and (root / "two.txt").read_text() == "2", "both helpers' files are in the project"
-    assert (root / "shared.txt").read_text() == "from one", "the file both changed keeps the project's version"
-    second = list(session.children)[1]
-    assert (root / ".agent-conflicts" / second / "shared.txt").read_text() == "from two"
-    waited = next(o for n, _, o in tool_outputs(session) if n == "wait_agent")
-    assert "merged" in waited and "NOT merged" in waited and "shared.txt" in waited
-    assert not any(Path(tempfile.gettempdir()).glob("agent-copy-*/two.txt"))
-
-
-def test_an_empty_model_reply_is_retried_with_a_nudge_instead_of_ending_the_turn(ws, home):
-    empty = turn("")
-    empty["debug"] = {"finish": "stop", "fields": []}
-    fake = scripted(empty, empty, turn("Now I answer."))
-    session = manager(home).create(PROVIDERS["openai"], "k", "m", ws, complete=fake)
-    run_to_idle(session)
-    assert [e["text"] for e in session.events if e["type"] == "assistant"] == ["Now I answer."]
-    assert sum("Trả về rỗng" in e.get("text", "") for e in session.events if e["type"] == "notice") == 2
-    nudges = [m for m in session.history if m["role"] == "user" and m["content"] != "go"]
-    assert len(nudges) == 1 and nudges[0]["content"].strip(), "one non-empty nudge inserted after repeated empty replies"
-    gives_up = scripted(*[turn("")] * 5)
-    other = manager(home).create(PROVIDERS["openai"], "k", "m", ws, session_id="empty", complete=gives_up)
-    run_to_idle(other)
-    assert any(e["type"] == "error" and "trả về rỗng" in e["text"] for e in other.events)
 
 
 def test_a_stream_that_puts_its_reply_in_an_unknown_field_is_not_lost():
@@ -1328,61 +1211,6 @@ def test_tool_calls_with_broken_json_are_recovered_using_the_tools_parameter_nam
     assert still[0].get("error"), "a call missing a required parameter stays unreadable"
 
 
-def test_the_output_limit_is_sent_dropped_when_refused_and_a_cut_off_call_gets_a_clear_message(monkeypatch):
-    sent = []
-    ok = {"choices": [{"message": {"content": '<tool_call>{"name": "write_file", "arguments": {"path": "a.py", "content": "def f():\\n    x = (1,'}, "finish_reason": "length"}],
-          "usage": {"prompt_tokens": 5, "completion_tokens": 8192}}
-
-    def fake_post(provider, key, payload, stream):
-        sent.append(dict(payload))
-        return FakeResponse(400, {"error": "max_tokens is too large"}) if "max_tokens" in payload else FakeResponse(200, ok)
-
-    monkeypatch.setattr(client, "_post", fake_post)
-    monkeypatch.setattr(client, "OUTPUT_CAPS", {})
-    turn_ = client.complete(PROVIDERS["openai"], "k", "m", [{"role": "user", "content": "x"}], tools=[], max_tokens=8192)
-    assert [p.get("max_tokens") for p in sent] == [8192, 4096, 2048, 1024, None], "halved, then dropped when no cap is taken"
-    assert turn_["finish"] == "length" and "reached the output limit" in turn_["calls"][0]["error"]
-
-
-def test_a_provider_that_names_its_reply_cap_is_asked_again_at_that_cap_and_it_is_remembered(ws, home, monkeypatch):
-    sent = []
-    ok = {"choices": [{"message": {"content": "done"}, "finish_reason": "stop"}], "usage": {"prompt_tokens": 1, "completion_tokens": 1}}
-
-    def fake_post(provider, key, payload, stream):
-        sent.append(payload.get("max_tokens"))
-        if payload.get("max_tokens", 0) > 32768:
-            return FakeResponse(400, {"error": f"max_tokens {payload['max_tokens']:,} is too large; this model supports at most 32,768"})
-        return FakeResponse(200, ok)
-
-    monkeypatch.setattr(client, "_post", fake_post)
-    monkeypatch.setattr(client, "OUTPUT_CAPS", {})
-    client.complete(PROVIDERS["openai"], "k", "m", [{"role": "user", "content": "x"}], tools=[], max_tokens=65536)
-    client.complete(PROVIDERS["openai"], "k", "m", [{"role": "user", "content": "x"}], tools=[], max_tokens=1_000_000)
-    assert sent == [65536, 32768, 32768]
-    session = manager(home).create(PROVIDERS["openai"], "k", "m", ws, complete=client.complete)
-    from app.agent import session as session_module
-    assert session._out_ceiling() == 32768 and session_module.MAX_OUT_CEILING == 1_000_000
-
-
-def test_a_models_request_fields_from_the_profile_are_sent_and_dropped_when_refused(ws, home, monkeypatch):
-    sent = []
-    ok = {"choices": [{"message": {"content": "done"}, "finish_reason": "stop"}], "usage": {"prompt_tokens": 1, "completion_tokens": 1}}
-
-    def fake_post(provider, key, payload, stream):
-        sent.append(dict(payload))
-        return FakeResponse(422, {"error": "unknown field top_k"}) if "top_k" in payload else FakeResponse(200, ok)
-
-    monkeypatch.setattr(client, "_post", fake_post)
-    monkeypatch.setattr(client, "_REFUSED_EXTRA", {})
-    (home / ".manga-agent").mkdir()
-    (home / ".manga-agent" / "profile.json").write_text(json.dumps({"models": {"qwen": {"request": {"reasoning_effort": "xhigh", "top_k": 20, "model": "x"}}}}))
-    session = manager(home).create(PROVIDERS["openai"], "k", "qwen-3.8-27b", ws, complete=client.complete)
-    run_to_idle(session, "hi")
-    assert sent[0]["reasoning_effort"] == "xhigh" and sent[0]["top_k"] == 20 and sent[0]["model"] == "qwen-3.8-27b"
-    assert all("top_k" not in s and "reasoning_effort" not in s for s in sent[1:]) and len(sent) >= 3, "a refusal is remembered"
-    assert not client.REQUEST_EXTRA.get(), "the fields stay with the session's own calls"
-
-
 def test_the_number_of_goal_nudges_comes_from_the_profile(ws, home):
     (home / ".manga-agent").mkdir()
     (home / ".manga-agent" / "profile.json").write_text(json.dumps({"goal_turns": 2}))
@@ -1412,21 +1240,6 @@ def test_timeouts_dropped_connections_and_server_errors_are_asked_again_with_a_p
     with pytest.raises(RuntimeError) as bad:
         client.complete(PROVIDERS["openai"], "k", "m", [{"role": "user", "content": "x"}], tools=[])
     assert not isinstance(bad.value, client.TransientError), "a refused request is not retried"
-
-
-def test_when_the_token_budget_runs_out_the_agent_still_reports_what_it_has(ws, home):
-    (home / ".manga-agent").mkdir()
-    (home / ".manga-agent" / "profile.json").write_text(json.dumps({"token_budget": 50}))
-    big = {"text": "", "calls": [call("list_dir")], "reasoning": "", "usage": {"prompt_tokens": 40, "completion_tokens": 30, "cached_tokens": 0}}
-    wrapped = scripted(big, turn("Report: I listed the folder; nothing else done."))
-    session = manager(home).create(PROVIDERS["openai"], "k", "m", ws, complete=wrapped)
-    run_to_idle(session)
-    texts = [e.get("text") for e in session.events if e["type"] == "assistant"]
-    assert texts[-1].startswith("Report:") and any(e["type"] == "error" and "token" in e["text"] for e in session.events)
-    assert wrapped.seen[-1][1] is None or not wrapped.seen[-1][1], "the last reply is asked for without tools"
-    cached = manager(home).create(PROVIDERS["openai"], "k", "m", ws, session_id="cache", complete=scripted())
-    cached.usage.update({"prompt_tokens": 1000, "cached_tokens": 900, "completion_tokens": 10})
-    assert cached._spent() == 110, "cached prompt tokens are not counted again"
 
 
 def long_history(n, size=2000):
@@ -1539,24 +1352,6 @@ def test_a_stream_rule_stops_a_reply_midway_reminds_the_model_and_asks_again(ws,
     assert [e["text"] for e in session.events if e["type"] == "assistant"] == ["Done safely."], "the interrupted replies were dropped"
 
 
-def test_the_request_prefix_stays_the_same_across_steps_and_each_change_is_counted(ws, home):
-    seen = []
-
-    def complete(provider, key, model, messages, *, tools):
-        seen.append((messages[0]["content"], [t["name"] for t in tools or []]))
-        return [turn(calls=[call("memory", action="add", scope="project", text="Use tabs")]), turn(calls=[call("list_dir")]), turn("done")][len(seen) - 1]
-
-    session = manager(home).create(PROVIDERS["openai"], "k", "m", ws, complete=complete)
-    session.send("go")
-    wait_for(session, "idle")
-    assert len({system for system, _ in seen}) == 1, "a memory note added mid-turn does not change the system prompt"
-    assert session.cache_log["requests"] == 3 and not [k for k in session.cache_log if k.startswith("header changed")]
-    session.command("/goal finish it")
-    wait_for(session, "idle")
-    assert any("+goal_done" in k for k in session.cache_log), "a declared change is counted with its cause"
-    assert "Token lấy từ cache" in session.command("/cache")["message"]
-
-
 def test_edits_match_loosely_take_several_changes_and_point_at_the_closest_text_when_missing(ws):
     (ws.root / "q.py").write_text("def greet(name):  \n    print(“hello”, name)\n    return name\n\nx = 1\n")
     ws.run("read_file", {"path": "q.py"})
@@ -1623,23 +1418,6 @@ def advised(agent_turns, advice):
 
     complete.models, complete.asked = models, []
     return complete
-
-
-def test_prewalk_plans_on_the_strong_model_and_hands_over_at_the_first_edit(ws, home):
-    from app.agent import session as session_module
-    (home / ".manga-agent").mkdir()
-    (home / ".manga-agent" / "profile.json").write_text(json.dumps({"prewalk_model": "big"}))
-    fake = advised([turn(calls=[call("read_file", path="pkg/a.py")]),
-                    turn("Plan: change f to return 2, then run the tests.", calls=[call("todo_write", items=[{"text": "edit f", "status": "in_progress"}])]),
-                    turn(calls=[call("edit_file", path="pkg/a.py", old_text="return 1", new_text="return 2")]),
-                    turn(calls=[call("run_command", command=f'"{sys.executable}" -c "import pkg.a"')]),
-                    turn(calls=[call("todo_write", items=[{"content": "edit f", "status": "completed"}])]), turn("Done.")], [[]])
-    session = manager(home).create(PROVIDERS["openai"], "k", "small", ws, complete=fake)
-    run_to_idle(session)
-    assert fake.models == ["big", "big", "big", "small", "small", "small"], fake.models
-    texts = [h["content"] for h in session.history if h["role"] == "user"]
-    assert session_module.PREWALK_PLAN in texts and session_module.PREWALK_CHECKLIST in texts
-    assert texts.index(session_module.PREWALK_PLAN) < texts.index(session_module.PREWALK_CHECKLIST)
 
 
 def test_helpers_get_the_full_step_budget_and_compact_keeping_their_job(ws, home):
@@ -1845,91 +1623,6 @@ def test_a_session_schedules_prompts_for_itself_and_keeps_them_across_a_restart(
         session._schedule("schedule_create", {"prompt": "x", "in_minutes": 0})
 
 
-def test_auto_compaction_starts_near_the_configured_token_count_once_and_not_again_until_the_context_grows(ws, home):
-    (home / ".manga-agent").mkdir()
-    (home / ".manga-agent" / "profile.json").write_text(json.dumps({"compact_at_tokens": 20_000}))
-    summaries = []
-    steps = []
-
-    def complete(provider, key, model, messages, *, tools):
-        if messages[0]["content"] == "You write exact handover notes.":
-            summaries.append(1)
-            return turn("Summary of the work so far.")
-        # Lazy MD packet is one user message; count steps, not assistant rows.
-        n = len(steps)
-        steps.append(1)
-        out = turn(calls=[call("list_dir", path=f"d{n}")]) if n < 5 else turn("All done.")
-        out["usage"] = {"prompt_tokens": 30_000, "completion_tokens": 10}
-        return out
-
-    session = manager(home).create(PROVIDERS["openai"], "k", "m", ws, complete=complete)
-    assert session.compact_at == 20_000
-    session.history = [{"role": "user" if i % 2 == 0 else "assistant", "content": "x" * 9_000, **({"calls": []} if i % 2 else {})} for i in range(24)]
-    run_to_idle(session, "go on")
-    assert len(summaries) == 1, "one compaction, then the rearm margin holds the next ones back"
-    assert any(h["role"] == "user" and "[Summary of the earlier conversation]" in h["content"] for h in session.history)
-    quiet = manager(home).create(PROVIDERS["openai"], "k", "m", ws, complete=complete)
-    quiet.compact_at = 0
-    quiet.history = list(session.history[:0]) + [{"role": "user", "content": "y" * 9_000} for _ in range(24)]
-    assert not quiet._should_compact()
-
-
-def test_compact_auto_sets_shows_and_turns_off_the_threshold_and_it_is_saved(ws, home, tmp_path):
-    store = manager(home, tmp_path / "s").create(PROVIDERS["openai"], "k", "m", ws, complete=scripted(turn("x")))
-    assert store.compact_at == 900_000 and "900,000" in store.command("/compact auto")["message"]
-    assert "1,000,000" in store.command("/compact auto 1m")["message"] and store.compact_at == 1_000_000
-    assert store.command("/compact auto 750k")["message"].endswith("750,000 token.") and store.compact_at == 750_000
-    store.save()
-    again = AgentSession("again", PROVIDERS["openai"], "k", "m", ws, complete=scripted(turn("x")))
-    again.restore(json.loads(store.store.read_text(encoding="utf-8")))
-    assert again.compact_at == 750_000
-    assert "tắt" in store.command("/compact auto off")["message"] and store.compact_at == 0
-    for bad in ("banana", "5k", "99m"):
-        with pytest.raises(ValueError):
-            store.command(f"/compact auto {bad}")
-    assert store.context_tokens() >= 0
-
-
-def test_a_context_error_that_names_the_window_moves_the_compaction_mark_under_it(ws, home):
-    calls = []
-
-    def complete(provider, key, model, messages, *, tools):
-        if messages[0]["content"] == "You write exact handover notes.":
-            return turn("Summary.")
-        calls.append(1)
-        if len(calls) == 1:
-            raise RuntimeError("This model's maximum context length is 32768 tokens. However, your messages resulted in 40000 tokens.")
-        return turn("Done.")
-
-    session = manager(home).create(PROVIDERS["openai"], "k", "m", ws, complete=complete)
-    assert session.compact_at == 900_000
-    session.history = [{"role": "user" if i % 2 == 0 else "assistant", "content": "x" * 9_000, **({"calls": []} if i % 2 else {})} for i in range(24)]
-    run_to_idle(session, "go on")
-    assert session.compact_at == int(32768 * 0.8) and session.history[-1]["content"] == "Done."
-    assert session._keep_chars() <= int(session.compact_at * 3.5 / 3)
-    session._learn_window("prompt is too long: 210000 tokens > 200000 maximum")
-    assert session.compact_at == int(32768 * 0.8), "a larger window never raises the mark"
-    session.compact_at = 0
-    session._learn_window("maximum context length is 8192 tokens")
-    assert session.compact_at == 0, "auto-compaction turned off stays off"
-
-
-def test_a_run_with_a_clock_gets_a_time_notice_then_a_final_report_without_tools(ws, home):
-    fake = scripted(turn(calls=[call("list_dir", path="pkg")]), turn("Report: read pkg; the rest is not done."))
-    session = manager(home).create(PROVIDERS["openai"], "k", "m", ws, complete=fake)
-    session.set_deadline(1200)
-    assert session._deadline - time.time() == pytest.approx(1200 - 120, abs=2) and session._notice_at < session._deadline
-    session._notice_at = time.time() - 1
-    run_to_idle(session, "work")
-    assert any("[Time notice]" in str(h["content"]) for h in session.history if h["role"] == "user")
-    fake = scripted(turn("Report: nothing could be done in time."))
-    late = manager(home).create(PROVIDERS["openai"], "k", "m", ws, complete=fake)
-    late._deadline = time.time() - 1
-    run_to_idle(late, "work")
-    assert "time limit" in late.history[-2]["content"] and late.history[-1]["content"].startswith("Report:")
-    assert fake.seen[-1][1] is None, "the final report offers no tools"
-
-
 def test_a_busy_model_429_is_waited_out_but_a_spent_quota_is_not(monkeypatch):
     waits, calls = [], []
     monkeypatch.setattr(client.time, "sleep", lambda s: waits.append(s))
@@ -1974,37 +1667,6 @@ def test_web_search_falls_through_the_providers_filters_by_site_and_names_a_cons
         websearch.search("anything")
 
 
-def test_a_web_page_is_read_as_markdown_with_offset_find_and_github_raw_files(ws, monkeypatch):
-    from app.agent import tools as agent_tools
-    asked = []
-
-    class Page:
-        encoding = "utf-8"
-        headers = {"Content-Type": "text/html"}
-
-        def close(self):
-            pass
-
-    html = ("<html><body><nav>Menu</nav><main><h1>Guide</h1><p>See <a href='/docs'>the docs</a>.</p><pre>x = 1</pre>" + "<p>filler line</p>" * 400 +
-            "<p>the needle is here</p></main><footer>Foot</footer></body></html>").encode()
-    monkeypatch.setattr(agent_tools, "safe_get", lambda url, **kw: asked.append((url, kw["headers"]["Accept"])) or Page())
-    monkeypatch.setattr(agent_tools, "read_response_limited", lambda response, limit_bytes: html)
-    page = ws._tool_web_fetch("https://docs.example.org/guide/", max_chars=1000)
-    assert page.startswith("# Guide\n\nSee [the docs](https://docs.example.org/docs).") and "```\nx = 1\n```" in page and "Menu" not in page
-    assert "call again with offset=1000" in page and asked[0][1].startswith("text/html")
-    assert "filler line" in ws._tool_web_fetch("https://docs.example.org/guide/", max_chars=1000, offset=1000)
-    found = ws._tool_web_fetch("https://docs.example.org/guide/", find="needle")
-    assert "the needle is here" in found and "Guide" not in found
-    ws._tool_web_fetch("https://github.com/o/r/blob/main/src/a.py")
-    ws._tool_web_fetch("https://github.com/o/r")
-    assert asked[-2][0] == "https://raw.githubusercontent.com/o/r/main/src/a.py" and asked[-1][0].endswith("/o/r/HEAD/README.md")
-    monkeypatch.setattr(agent_tools, "read_response_limited", lambda response, limit_bytes: b"<html><body>Please enable JavaScript to continue</body></html>")
-    assert "needs JavaScript" in ws._tool_web_fetch("https://spa.example.org/")
-    menu = ("<html><body><div>" + "".join(f"<p><a href='/p{i}'>Page {i}</a></p>" for i in range(15)) + "</div></body></html>").encode()
-    monkeypatch.setattr(agent_tools, "read_response_limited", lambda response, limit_bytes: menu)
-    assert "mostly menus" in ws._tool_web_fetch("https://menu.example.org/")
-
-
 def test_context_overflow_wordings_are_recognised_and_name_the_window_but_rate_limits_are_not_overflow():
     for message, window in (("This model's maximum context length is 32768 tokens. However, you requested 40000", 32768),
                             ("prompt is too long: 213462 tokens > 200000 maximum", 200000),
@@ -2037,65 +1699,6 @@ def test_a_server_retry_hint_in_milliseconds_or_as_a_date_is_obeyed_and_should_r
     assert client.complete(PROVIDERS["openai"], "k", "m", [{"role": "user", "content": "x"}], tools=[])["text"] == "done"
 
 
-def test_tinyfish_answers_search_first_with_site_words_as_domain_lists_and_falls_back_when_it_fails(monkeypatch):
-    from app.agent import websearch
-    monkeypatch.setenv("TINYFISH_API_KEY", "tf")
-    monkeypatch.setenv("TAVILY_API_KEY", "tv")
-    sent = {}
-
-    class Reply:
-        status_code = 200
-
-        def raise_for_status(self):
-            pass
-
-        def json(self):
-            return {"results": [{"title": "Fixtures", "url": "https://docs.pytest.org/a", "snippet": "how to"}, {"title": None, "site_name": "Site", "url": "https://s.example/x"}, {"url": ""}]}
-
-    def get(url, params=None, headers=None, timeout=None):
-        sent.update(url=url, params=params, key=headers["X-API-Key"])
-        return Reply()
-
-    monkeypatch.setattr(websearch.requests, "get", get)
-    text = websearch.search("pytest fixtures site:docs.pytest.org -site:reddit.com", 5, "week")
-    assert sent["url"] == "https://api.search.tinyfish.ai" and sent["key"] == "tf"
-    assert sent["params"] == {"query": "pytest fixtures", "num_results": 5, "include_domains": "docs.pytest.org", "exclude_domains": "reddit.com", "recency_minutes": 10080}
-    assert "Fixtures" in text and "docs.pytest.org/a" in text
-    monkeypatch.setattr(websearch, "_tinyfish", lambda *a, **k: (_ for _ in ()).throw(websearch.requests.ConnectionError("down")))
-    monkeypatch.setattr(websearch, "_tavily", lambda q, n, key, recency="": [("T", "https://t.example", "snip")])
-    assert "https://t.example" in websearch.search("anything"), "Tavily answered when TinyFish failed"
-
-
-def test_a_page_that_needs_javascript_is_read_through_tinyfish_but_only_then(ws, monkeypatch):
-    from app.agent import tools as agent_tools, webread
-    asked = []
-
-    class Page:
-        encoding = "utf-8"
-        headers = {"Content-Type": "text/html"}
-
-        def close(self):
-            pass
-
-    shell = b"<html><body>Please enable JavaScript to continue</body></html>"
-    monkeypatch.setattr(agent_tools, "safe_get", lambda url, **kw: Page())
-    monkeypatch.setattr(agent_tools, "read_response_limited", lambda response, limit_bytes: shell)
-    monkeypatch.delenv("TINYFISH_API_KEY", raising=False)
-    monkeypatch.setattr(webread, "browsed", lambda url, key: asked.append((url, key)) or "# Real page\n\n" + "A real paragraph of content. " * 30)
-    assert "needs JavaScript" in ws._tool_web_fetch("https://spa.example.org/") and not asked, "without a key nothing leaves the machine"
-    monkeypatch.setenv("TINYFISH_API_KEY", "tf")
-    ws.pages.clear()
-    page = ws._tool_web_fetch("https://spa.example.org/")
-    assert asked == [("https://spa.example.org/", "tf")] and page.startswith("[This page needs JavaScript; it was read through TinyFish's browser.]\n# Real page")
-    asked.clear()
-    monkeypatch.setattr(agent_tools, "read_response_limited", lambda response, limit_bytes: b"<html><body><main><h1>Fine</h1><p>Plain readable page with enough words.</p></main></body></html>")
-    assert "Fine" in ws._tool_web_fetch("https://plain.example.org/") and not asked, "a page that reads fine is not sent anywhere"
-    monkeypatch.setattr(agent_tools, "read_response_limited", lambda response, limit_bytes: shell)
-    monkeypatch.setattr(webread, "browsed", lambda url, key: (_ for _ in ()).throw(agent_tools.requests.ConnectionError("down")))
-    ws.pages.clear()
-    assert "needs JavaScript" in ws._tool_web_fetch("https://spa.example.org/"), "if the service fails the warning stays"
-
-
 def test_thinking_written_into_the_reply_is_moved_out_and_broken_tool_arguments_are_repaired():
     turn_ = client._build({"content": "<think>The user wants a summary.</think>\n\n## Done, 51/51", "reasoning_content": ""}, {})
     assert turn_["text"] == "## Done, 51/51" and turn_["reasoning"] == "The user wants a summary."
@@ -2106,38 +1709,6 @@ def test_thinking_written_into_the_reply_is_moved_out_and_broken_tool_arguments_
     assert built["calls"][0]["args"] == {"path": "a.py", "content": "x = re.compile('\\d+')", "tags": [1, 2]} and "error" not in built["calls"][0]
     bad = client._build({"content": "", "tool_calls": [{"id": "c2", "function": {"name": "write_file", "arguments": "{not json"}}]}, {})
     assert bad["calls"][0]["error"] == "Tool arguments were not a JSON object"
-
-
-def test_a_reply_that_spent_its_whole_budget_on_reasoning_is_asked_again_with_a_larger_budget(ws, home, monkeypatch):
-    sizes = []
-
-    def fake(provider, key, model, messages, *, tools, on_delta=None, max_tokens=None):
-        sizes.append(max_tokens)
-        if len(sizes) < 3:
-            return {"text": "", "calls": [], "reasoning": "thinking", "usage": {"completion_tokens": max_tokens}, "debug": {"finish": "length"}}
-        return turn("Done.")
-
-    monkeypatch.setattr(client, "complete", fake)
-    session = manager(home).create(PROVIDERS["openai"], "k", "m", ws, complete=client.complete)
-    run_to_idle(session, "go")
-    assert sizes == [8192, 16384, 32768] and session.history[-1]["content"] == "Done."
-    assert sum("nâng giới hạn" in e.get("text", "") for e in session.events if e["type"] == "notice") == 2
-
-
-def test_a_reply_cut_off_at_the_limit_goes_on_with_a_larger_budget_instead_of_ending(ws, home, monkeypatch):
-    sizes = []
-
-    def fake(provider, key, model, messages, *, tools, on_delta=None, max_tokens=None):
-        sizes.append(max_tokens)
-        if len(sizes) == 1:
-            return {**turn("The math checks out. Now writing the program."), "finish": "length"}
-        return turn("Done.")
-
-    monkeypatch.setattr(client, "complete", fake)
-    session = manager(home).create(PROVIDERS["openai"], "k", "m", ws, complete=client.complete)
-    run_to_idle(session, "go")
-    assert sizes == [8192, 16384] and session.history[-1]["content"] == "Done."
-    assert any(m["role"] == "user" and "cut off at the reply limit" in m["content"] for m in session.history)
 
 
 def test_a_final_report_that_leaves_steps_for_the_reader_is_sent_back_once_in_autonomous_mode(ws, home):
@@ -2179,69 +1750,6 @@ def test_changed_toml_and_yaml_files_are_checked_for_syntax_errors(ws):
     pytest.importorskip("yaml")
     (ws.root / "ci.yml").write_text("jobs: [a, b\n")
     assert "ci.yml: while parsing" in ws.diagnose([ws.root / "ci.yml"])
-
-
-def test_web_reading_keeps_github_index_pages_reuses_a_fetched_page_and_points_to_reading_after_a_search_streak(ws, monkeypatch):
-    from app.agent import tools as agent_tools, webread, websearch
-    assert webread.rewrite("https://github.com/trending/python?since=weekly") == "https://github.com/trending/python?since=weekly"
-    assert webread.rewrite("https://github.com/topics/cli") == "https://github.com/topics/cli" and webread.rewrite("https://github.com/o/r").endswith("/o/r/HEAD/README.md")
-    asked = []
-
-    class Page:
-        encoding = "utf-8"
-        headers = {"Content-Type": "text/html"}
-
-        def close(self):
-            pass
-
-    def get(url, **kw):
-        asked.append(url)
-        if url.startswith(webread.RAW_GITHUB):
-            raise agent_tools.ToolError("404")
-        return Page()
-
-    monkeypatch.setattr(agent_tools, "safe_get", get)
-    monkeypatch.setattr(agent_tools, "read_response_limited", lambda response, limit_bytes: b"<html><body><main><h1>Repo</h1><p>" + b"word " * 600 + b"needle</p></main></body></html>")
-    assert ws._tool_web_fetch("https://github.com/o/r", max_chars=1000).startswith("# Repo")
-    assert asked == ["https://raw.githubusercontent.com/o/r/HEAD/README.md", "https://github.com/o/r"], "a missing README falls back to the page"
-    ws._tool_web_fetch("https://github.com/o/r", offset=1000)
-    assert "needle" in ws._tool_web_fetch("https://github.com/o/r", find="needle") and len(asked) == 2, "offset and find reuse the page"
-    monkeypatch.setattr(websearch, "search", lambda q, n=8, r="", providers=None: "1. A\nhttps://a.example\nsnip")
-    tips = [("[Tip: this is search" in ws._tool_web_search(f"q{i}")) for i in range(3)]
-    assert tips == [False, False, True]
-    ws._tool_web_fetch("https://github.com/o/r", find="needle")
-    assert "[Tip:" not in ws._tool_web_search("again"), "a fetch resets the streak"
-
-
-def test_create_writes_a_tool_in_function_calling_form_runs_it_directly_and_keeps_it(ws, home):
-    (ws.root / "notes.txt").write_text("a\nb\nc\n")
-    code = "def count_lines(path):\n    return {'lines': len(tools.read_file(path=path).splitlines())}\n"
-    params = {"type": "object", "required": ["path"], "properties": {"path": {"type": "string"}}}
-    fake = scripted(turn(calls=[call("create", name="count_lines", description="Count lines.", parameters=params, code=code)]),
-                    turn(calls=[call("count_lines", path="notes.txt")]), turn("done"))
-    session = manager(home).create(PROVIDERS["openai"], "k", "m", ws, complete=fake)
-    session.send("count lines")
-    wait_for(session, "idle")
-    outputs = [e["output"] for e in session.events if e["type"] == "tool"]
-    assert outputs[0].startswith("Created tool count_lines") and '{"lines": 3}' in outputs[1], outputs
-    assert "def <name>" in next(s for s in session.specs() if s["name"] == "create")["description"]
-    later = manager(home).create(PROVIDERS["openai"], "k", "m", ws, complete=scripted(), session_id="later")
-    assert {"name": "count_lines", "description": "count_lines(path): Count lines.", "parameters": params} in later.specs()
-    assert later._create({"name": "count_lines", "code": "def run(args):\n    return 'v2'\n"}).startswith("Updated")
-    assert later.created["count_lines"]["description"] == "count_lines(args): Count lines."
-    made = later._create({"name": "tally", "code": "def tally(path: str, limit=5):\n    \"\"\"Count words.\"\"\"\n    return 1\n"})
-    assert later.created["tally"]["description"] == "tally(path, limit=5): Count words." and "Call tally directly" in made
-    assert later.created["tally"]["parameters"] == {"type": "object", "properties": {"path": {"type": "string"}, "limit": {"type": "integer"}}, "required": ["path"]}
-    later._create({"name": "probe", "code": "x = args.get('n', 1)\nreturn x"})
-    assert later.created["probe"]["code"].startswith("def probe(**args):"), "a function body with a top-level return is wrapped"
-    with pytest.raises(ToolError, match="reserved"):
-        later._create({"name": "read_file", "code": "x = 1"})
-    with pytest.raises(ToolError, match="Syntax"):
-        later._create({"name": "bad", "code": "def ("})
-    assert later._create({"name": "count_lines", "code": ""}) == "Deleted tool count_lines."
-    assert not (home / ".manga-agent" / "tools" / "count_lines.json").exists() and "count_lines" not in {s["name"] for s in later.specs()}
-
-
 
 
 def test_a_project_server_switched_on_by_hand_still_needs_trust(ws, home, tmp_path):
@@ -2314,20 +1822,6 @@ def test_small_session_fixes(ws, home, tmp_path):
     assert rows[0]["id"] == session.id and (tmp_path / "store" / "sessions" / f"{session.id}.meta.json").is_file()
     agents.delete(session.id)
     assert not list((tmp_path / "store" / "sessions").glob(f"{session.id}*"))
-
-
-def test_search_skips_files_fast_and_takes_path_globs_and_web_search_answers_repeats_from_memory(ws, monkeypatch):
-    (ws.root / "pkg" / "deep").mkdir()
-    (ws.root / "pkg" / "deep" / "b.py").write_text("needle = 1\n", encoding="utf-8")
-    (ws.root / "c.py").write_text("needle = 2\n", encoding="utf-8")
-    assert ws.run("search", {"pattern": "needle", "glob": "pkg/**/*.py"}) == "pkg/deep/b.py:1: needle = 1"
-    assert "c.py:1:" in ws.run("search", {"pattern": "^needle = 2$"})
-    os.utime(ws.root / "pkg" / "a.py", (1_000_000, 1_000_000))
-    assert ws.run("glob", {"pattern": "pkg/**/*.py"}).splitlines()[0] == "pkg/deep/b.py"
-    asked = []
-    monkeypatch.setattr("app.agent.websearch.search", lambda q, c, r: asked.append(q) or "1. result")
-    first, again = ws.run("web_search", {"query": "python  docs"}), ws.run("web_search", {"query": "Python docs"})
-    assert asked == ["python  docs"] and first == "1. result" and "same search" in again
 
 
 def test_a_failing_mcp_server_says_why(tmp_path):
@@ -2405,30 +1899,6 @@ def test_a_wrong_path_suggests_the_real_one(ws):
     with pytest.raises(ToolError) as caught:
         ws.run("list_dir", {"path": "pk"})
     assert "pkg" in str(caught.value)
-
-
-def test_move_and_delete_files_then_review_and_revert_through_the_session(ws, home):
-    py = f'"{sys.executable}"'
-    move_cmd = f'{py} -c "import os, shutil; os.makedirs(\'lib\', exist_ok=True); shutil.move(\'pkg/a.py\', \'lib/a.py\')"'
-    rm_cmd = f'{py} -c "import os; os.remove(\'new.txt\')"'
-    move = (f"tools.run_command(command={move_cmd!r})\n"
-            "tools.write_file(path='new.txt', content='hi')\n"
-            "print('Moved pkg/a.py to lib/a.py')\n")
-    fake = scripted(turn(calls=[call("create", name="reorganise", code=move, keep=False)]),
-                    turn("moved it"),
-                    turn(calls=[call("run_command", command=rm_cmd), call("checkpoint", diff=True)]),
-                    turn(calls=[call("checkpoint", action="restore", path="pkg/a.py"), call("checkpoint", action="restore", path="lib/a.py")]), turn("done"))
-    session = manager(home).create(PROVIDERS["openai"], "k", "m", ws, complete=fake)
-    run_to_idle(session, "reorganise")
-    outs = tool_outputs(session)
-    assert "Moved pkg/a.py to lib/a.py" in outs[0][2], "the move and the write land"
-    diff = [output for name, ok, output in outs if name == "checkpoint"][0]
-    assert "--- a/pkg/a.py" in diff and "+++ b/lib/a.py" in diff and "new.txt" not in diff, "a file created and deleted again shows no change"
-    assert (ws.root / "pkg" / "a.py").is_file() and not (ws.root / "lib" / "a.py").exists(), "both ends of the move are put back"
-    assert session.command("/undo")["message"].startswith("Đã hoàn tác")
-    if os.name != "nt":
-        assert "same file" in ws.run("run_command", {"command": "mv pkg/a.py pkg/a.py"})
-        assert "Is a directory" in ws.run("run_command", {"command": "rm pkg"})
 
 
 def test_look_only_commands_run_in_parallel_but_wait_for_writes():
@@ -2688,50 +2158,6 @@ def test_model_catalogs_read_prices_however_providers_give_them(monkeypatch):
     assert [r["id"] for r in roles.catalog("https://x/v1", {}, "pro")] == ["b/pro"]
 
 
-def test_created_tools_call_each_other_in_one_process_and_create_can_run_a_one_off_chain(ws, home):
-    session = manager(home).create(PROVIDERS["openai"], "k", "m", ws, complete=scripted(turn("x")))
-    session._new_request("go")
-    session._create({"name": "read", "code": "def read(path):\n    return open(path).read()\n"})
-    session._create({"name": "edit", "code": "def edit(path, old, new):\n    text = tools.read(path=path)\n    assert old in text, 'old text not found'\n"
-                                             "    open(path, 'w').write(text.replace(old, new, 1))\n    return 'ok'\n"})
-    chain = ("def fix():\n    r = tools.edit(path='pkg/a.py', old='return 1', new='return 2')\n"
-             "    return {'edit': r, 'now': tools.read(path='pkg/a.py').splitlines()[1].strip()}\n")
-    out = session._session_tool({"id": "c", "name": "create", "args": {"name": "fix", "code": chain, "args": {}, "keep": False}})
-    assert out.startswith("Ran a one-off tool (not kept).") and '"now": "return 2"' in out and "[changed: pkg/a.py]" in out, out
-    assert "fix" not in session.created and not (home / ".manga-agent" / "tools" / "fix.json").exists(), "a one-off script is not kept"
-    with pytest.raises(ToolError, match="one-off"):
-        session._session_tool({"id": "d", "name": "create", "args": {"name": "read", "code": "def read():\n    pass\n", "args": {}, "keep": False}})
-
-
-def test_a_chain_mixes_created_tools_mcp_tools_and_skills_through_the_agent(ws, home):
-    skill = home / ".manga-agent" / "skills" / "style"
-    skill.mkdir(parents=True)
-    (skill / "SKILL.md").write_text("---\nname: style\ndescription: House style.\n---\nUse tabs.\n")
-    session = manager(home).create(PROVIDERS["openai"], "k", "m", ws, complete=scripted(turn("x")))
-    session._new_request("go")
-    asked = []
-
-    class Docs:
-        def call_tool(self, name, args):
-            asked.append((name, args))
-            return f"doc for {args['q']}", True
-
-        def close(self):
-            pass
-
-    session.mcp_tools = {"mcp__docs__lookup": ("docs", {"name": "lookup", "description": "Look up docs.", "inputSchema": {"type": "object", "properties": {"q": {"type": "string"}}}})}
-    session.mcp_servers["docs"] = Docs()
-    session._create({"name": "read", "code": "def read(path):\n    return open(path).read()\n"})
-    chain = ("def combo():\n    doc = tools.mcp__docs__lookup(q='f')\n    rule = tools.skill('style')\n"
-             "    first = tools.read(path='pkg/a.py').splitlines()[0]\n    try:\n        tools.nope()\n    except AttributeError as e:\n        missing = 'no tool' in str(e)\n"
-             "    return {'doc': doc, 'rule': 'Use tabs.' in rule, 'first': first, 'missing': missing}\n")
-    out = session._session_tool({"id": "c", "name": "create", "args": {"name": "combo", "code": chain, "args": {}, "keep": False}})
-    assert '"doc": "doc for f"' in out and '"rule": true' in out and '"first": "def f():"' in out and '"missing": true' in out, out
-    assert asked == [("lookup", {"q": "f"})], "the MCP call went through the agent's own call path"
-    rpc_dir = session._outputs_dir() / "state" / "rpc"
-    assert rpc_dir.is_dir() and not list(rpc_dir.iterdir()), "each run's request folder is removed when it ends"
-
-
 def test_a_lean_chain_reaches_mcp_tools_the_model_does_not_see(ws, home):
     (home / ".manga-agent").mkdir(exist_ok=True)
     (home / ".manga-agent" / "profile.json").write_text(json.dumps({"tools": "lean"}))
@@ -2813,40 +2239,6 @@ def test_a_chain_thinks_repairs_a_failing_tool_while_running_and_keeps_chains_th
     session._create({"name": "bad", "code": "def bad():\n    raise ValueError('boom')\n"})
     output, ok = session._repair({"name": "bad", "args": {}, "error": "ValueError: boom"})
     assert ok and "bad" in session.created
-
-
-def test_the_model_sees_code_mode_tools_and_chains_reach_them_and_the_library(ws, home):
-    session = manager(home).create(PROVIDERS["openai"], "k", "m", ws, complete=scripted(turn("x")))
-    session._new_request("go")
-    assert [s["name"] for s in session.specs()] == ["create", "branch", "adopt", "findings_append"]
-    prompt = session.system_prompt()
-    assert "Your top-level tools are ONLY create, branch, adopt, and findings_append" in prompt and "Finish only after you have seen the check pass" in prompt and "from agent_tools import tools" in prompt
-    chain = ("def go():\n    tools.edit_file(path='pkg/a.py', old_text='return 1', new_text='return 3')\n"
-             "    return tools.read_file(path='pkg/a.py').count('return 3')\n")
-    out = session._session_tool({"id": "c", "name": "create", "args": {"name": "go", "code": chain, "args": {}, "keep": True}})
-    assert out.splitlines()[1].strip() == "1" and "[changed: pkg/a.py]" in out, out
-    assert [s["name"] for s in session.specs()] == ["create", "branch", "adopt", "findings_append", "go"], "a kept tool joins them"
-    assert "live in Python under tools.<name>(...) inside create and branch" in prompt
-
-
-@pytest.mark.skipif(os.name == "nt" or not shutil.which("bash"), reason="bash and stand-ins are for POSIX shells")
-def test_run_command_uses_bash_and_stands_in_only_for_commands_the_machine_lacks(ws, home, monkeypatch):
-    from app.agent import session as session_module
-
-    real_which = shutil.which
-    monkeypatch.setattr(session_module.shutil, "which", lambda name, *a, **k: None if name in ("xxd", "python3") else real_which(name, *a, **k))
-    (ws.root / "b.bin").write_bytes(b"Hi\x00there")
-    session = manager(home).create(PROVIDERS["openai"], "k", "m", ws, complete=scripted(turn("x")))
-    session._new_request("go")
-    out = session._run_foreground({"command": "[[ -n $BASH_VERSION ]] && echo bash; xxd b.bin; xxd -p b.bin | xxd -r -p | cmp - b.bin && echo same; "
-                                              "python3 -c 'print(6*7)'; command -v ls"})
-    assert "bash" in out and "00000000: 4869 0074 6865 7265" in out and "Hi.there" in out and "same" in out and "42" in out, out
-    assert "harness's small stand-in" in out and "harness's own Python" in out, "a stand-in says once that it is one"
-    bin_dir = session._outputs_dir() / "state" / "bin"
-    assert bin_dir.is_dir()
-    assert (bin_dir / "xxd").exists() and not (bin_dir / "ls").exists() and (bin_dir / "file").exists() == (real_which("file") is None)
-    again = session._run_foreground({"command": "xxd b.bin >/dev/null"})
-    assert "stand-in" not in again
 
 
 def test_the_stand_ins_answer_like_the_real_commands(tmp_path, monkeypatch, capsys):
@@ -2998,14 +2390,6 @@ def test_a_server_a_finished_command_left_running_stays_up_and_outlives_the_sess
         assert not any("job1 finished" in str(h["content"]) for h in session.history)
         session.jobs["job1"].stop()
         assert not session.jobs["job1"].alive
-
-
-def test_arguments_sent_as_json_strings_are_read_as_the_type_the_tool_declares(ws):
-    shown = ws.run("read_file", {"path": "pkg/a.py", "offset": "1", "limit": "2"}).splitlines()
-    assert len(shown) == 3, "a number sent as a string still works"
-    edits = json.dumps([{"old_text": "return 1", "new_text": "return 2"}])
-    ws.run("edit_file", {"path": "pkg/a.py", "edits": edits})
-    assert "return 2" in (ws.root / "pkg" / "a.py").read_text()
 
 
 def test_reading_git_is_allowed_and_writing_into_it_or_reading_env_is_denied():

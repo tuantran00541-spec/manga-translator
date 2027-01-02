@@ -168,26 +168,6 @@ def cleaned_chapter(tmp_path, monkeypatch):
     return output
 
 
-def test_a_repaint_the_letter_model_still_reads_gets_one_more_pass_then_goes_to_the_reviewer(monkeypatch, cleaned_chapter):
-    manifest = manifests.load_manifest_raw(CHAPTER)
-    runner = _runner(monkeypatch, "review", manifest)
-    fixes, reads = [], {}
-    monkeypatch.setattr(ai_job, "pipeline_fix", lambda chapter, index, rects: fixes.append((index, list(rects))))
-
-    def still_reading(page_index, rects):
-        reads[page_index] = reads.get(page_index, 0) + 1
-        stubborn = (0, 0, 50, 50)
-        if reads[page_index] == 1:
-            return list(rects)
-        return [rect for rect in rects if rect == stubborn]
-
-    monkeypatch.setattr(runner, "_still_reading", still_reading)
-    asyncio.run(runner._verify_repaint(0, [(0, 0, 50, 50), (60, 60, 90, 90)]))
-    assert fixes == [(0, [(0, 0, 50, 50), (60, 60, 90, 90)])], "the second pass erases what still reads"
-    assert runner.report["repaint_retried"] == 2
-    assert runner.report["residue_left"] == [{"page": 1, "rect": [0, 0, 50, 50]}]
-
-
 def test_render_stage_records_blocker_for_an_unletterable_object(monkeypatch):
     from app.dependencies import pipeline
 

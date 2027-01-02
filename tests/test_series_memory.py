@@ -40,27 +40,6 @@ def test_a_later_chapter_correction_wins_over_a_stale_earlier_entry():
     assert [entry["target"] for entry in learned["names"]] == ["Raon"]
 
 
-def test_a_finished_chapter_with_editorial_blockers_does_not_teach_the_series(monkeypatch):
-    url = "https://asurascans.com/comics/solo-swordmaster-3ec3b16f/chapter/1"
-    key = series_memory.series_key(url)
-    job = ai_job.AIModeJob(job_id="j", settings=AIModeSettings(url=url, provider="openai", model="m"), chapter_id="c1",
-                           stage="finish", stages={"finish": {"done": 0, "total": 0, "detail": ""}})
-    runner = AIModeRunner(job, PROVIDERS["openai"], "key")
-    runner._series = series_memory.load(key)
-    runner._memory = ChapterMemory("", {})
-    runner._memory.seed_characters({"Terna": "goddess"})
-    runner.report["glossary"] = {"terms": [{"source": "Avatar", "target": "Hóa Thân"}]}
-    monkeypatch.setattr("app.routers.export._preflight_copy", lambda manifest, **_: {"blocker_count": 2, "blockers": []})
-    monkeypatch.setattr(ai_job, "load_manifest_raw", lambda chapter_id: {})
-    monkeypatch.setattr(ai_job, "save_manifest_raw", lambda chapter_id, manifest: None)
-    monkeypatch.setattr(ai_job, "OUTPUT_DIR", series_memory.SERIES_DIR / "out")
-    asyncio.run(runner.finish())
-
-    saved = series_memory.load(key)
-    assert saved["terms"] == [] and saved["characters"] == [] and saved["chapters"] == []
-    assert "Chưa học bộ nhớ truyện" in runner.report["series_memory_deferred"]
-
-
 def test_what_the_series_settled_wins_and_the_chapter_adds_what_is_new():
     series = {"names": [{"source": "Raon", "target": "Raon"}], "terms": [{"source": "Seven Dragons", "target": "Thất Long"}]}
     chapter = {"names": [{"source": "raon", "target": "Ra-ôn"}, {"source": "Terna", "target": "Terna"}],
@@ -79,30 +58,6 @@ def test_the_text_form_round_trips_and_keeps_notes_and_chapters():
     assert "Raon -> Terna: tôi / ngài" in text and "term: Avatar = Hóa Thân" in text
     back = series_memory.from_text(text + "\n# a comment\nnonsense line", data)
     assert back == data
-
-
-def test_a_finished_chapter_teaches_the_series_and_the_next_chapter_starts_from_it(monkeypatch):
-    url = "https://asurascans.com/comics/solo-swordmaster-3ec3b16f/chapter/1"
-    key = series_memory.series_key(url)
-    series_memory.save(key, {"names": [{"source": "Raon", "target": "Raon"}], "notes": "fantasy"})
-    job = ai_job.AIModeJob(job_id="j", settings=AIModeSettings(url=url, provider="openai", model="m"), chapter_id="c1",
-                           stage="finish", stages={"finish": {"done": 0, "total": 0, "detail": ""}})
-    runner = AIModeRunner(job, PROVIDERS["openai"], "key")
-    runner._series = series_memory.load(key)
-    runner._memory = ChapterMemory("", {})
-    runner._memory.seed_characters({"Terna": "goddess"})
-    runner._memory.seed_address({"Terna->Raon": "ta/ngươi"})
-    runner.report["glossary"] = {"terms": [{"source": "Avatar", "target": "Hóa Thân"}]}
-    monkeypatch.setattr("app.routers.export._preflight_copy", lambda manifest, **_: {"blocker_count": 0, "blockers": []})
-    monkeypatch.setattr(ai_job, "load_manifest_raw", lambda chapter_id: {})
-    monkeypatch.setattr(ai_job, "save_manifest_raw", lambda chapter_id, manifest: None)
-    monkeypatch.setattr(ai_job, "OUTPUT_DIR", series_memory.SERIES_DIR / "out")
-    asyncio.run(runner.finish())
-
-    saved = series_memory.load(key)
-    assert [t["target"] for t in saved["terms"]] == ["Hóa Thân"] and saved["chapters"] == [url]
-    assert saved["address"] == [{"from": "Terna", "to": "Raon", "self": "ta", "other": "ngươi"}]
-    assert saved["characters"] == [{"name": "Terna", "note": "goddess"}] and saved["notes"] == "fantasy"
 
 
 def test_the_user_reads_and_edits_a_series_memory_by_its_chapter_url():

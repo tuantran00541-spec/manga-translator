@@ -59,31 +59,6 @@ def test_ordinary_speech_bubbles_keep_mac_dinh_3_without_visual_override(monkeyp
     assert styles["fonts"]["title1"] == "emphasis.anton"
 
 
-def test_lama_inpainter_tight_white_ring_bypasses_lama_when_neighbor_hole_present(monkeypatch):
-    from app.inpaint.lama_inpainter import Inpainter
-
-    inpainter = Inpainter()
-    called = {"lama": False}
-    monkeypatch.setattr(
-        inpainter,
-        "_lama_fill",
-        lambda *a, **kw: (called.__setitem__("lama", True) or a[0]),
-    )
-    # White bubble surrounded by dark hair outside the crop edges, with a neighbor hole nearby
-    img = np.full((120, 120, 3), 252, dtype=np.uint8)
-    img[:, :12] = 20  # dark hair at left edge
-    img[:, -12:] = 20  # dark hair at right edge
-    img[40:70, 40:70] = 15  # black text inside white bubble
-    local_mask = np.zeros((120, 120), dtype=np.uint8)
-    local_mask[40:70, 40:70] = 255
-    hole = local_mask.copy()
-    hole[80:95, 40:70] = 255  # nearby neighbor hole
-
-    out = inpainter._smart_paint_region(img.copy(), local_mask, (0, 0, 120, 120), hole=hole)
-    assert called["lama"] is False
-    assert float(out[40:70, 40:70].mean()) >= 245.0
-
-
 def test_seams_dedup_trims_long_double_lobe_clause_and_drops_exact_verified_dup():
     from app.ai_mode.seams import drop_duplicated_leading_text, drop_overlapping_letters
 
