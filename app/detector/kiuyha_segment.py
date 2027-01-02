@@ -200,19 +200,16 @@ class KiuyhaSegmentMixin:
         bw, bh = core[2] - core[0], core[3] - core[1]
         (x1, y1, x2, y2), mask, letters = letter_mask(image, core, with_letters=True)
         normal_lpx = int(np.count_nonzero(letters)) if letters is not None and letters.size else 0
-        sparse_ctd = not mask.size or normal_lpx < int(0.16 * bw * bh)
-        blind_diagonal = (
-            (not mask.size or normal_lpx < 40)
-            and min(bw, bh) >= 36
-            and 0.55 <= bh / max(1.0, float(bw)) <= 1.85
-        )
+        # Item 26: restrict rotated CTD probe to clearly tall/narrow vertical text boxes
+        # where upright CTD is genuinely blind (drop blind_diagonal for near-square boxes).
+        sparse_rot = not mask.size or normal_lpx < max(40, int(0.08 * bw * bh))
         rot_allowed = (
             not gate_confidence
             or (not is_medium_aux and score >= self.conf_threshold)
             or (is_medium_aux and score >= 0.50)
             or is_braille_core
         )
-        if rot_allowed and ((bh > bw * 1.15 and sparse_ctd) or blind_diagonal):
+        if rot_allowed and bh > bw * 1.45 and sparse_rot:
             rotated = _rotated_letter_mask(image, core)
             if rotated is not None:
                 rrect, rmask, rletters = rotated
@@ -227,13 +224,15 @@ class KiuyhaSegmentMixin:
                     else:
                         (x1, y1, x2, y2), mask, letters = rrect, rmask, rletters
                     normal_lpx = int(np.count_nonzero(letters))
+        # Item 25: gate opponent & dark-enhanced CTD probes to genuinely blind masks (<3% ink).
         opp_allowed = not gate_confidence or is_braille_core or score >= self.conf_threshold
-        if opp_allowed and (not mask.size or normal_lpx < int(0.16 * bw * bh)):
-            opp = _opponent_letter_mask(image, core, try_rotated=is_braille_core or (bh > bw * 1.05))
+        if opp_allowed and (not mask.size or normal_lpx < max(30, int(0.03 * bw * bh))):
+            opp = _opponent_letter_mask(image, core, try_rotated=is_braille_core or (bh > bw * 1.45))
             if opp is not None:
                 orect, omask, oletters = opp
                 if int(np.count_nonzero(oletters)) >= max(100, int(normal_lpx * 1.35)):
                     (x1, y1, x2, y2), mask, letters = orect, omask, oletters
+                    normal_lpx = int(np.count_nonzero(letters))
         if mask.size:
             coverage = np.count_nonzero(mask) / mask.size
             dense = fills_rectangle(mask)
@@ -242,7 +241,7 @@ class KiuyhaSegmentMixin:
                 or (not is_medium_aux and score >= ENHANCED_CTD_MIN_SCORE)
                 or (is_medium_aux and score >= ENHANCED_CTD_AUX_MIN_SCORE)
             )
-            if MASKLESS_MIN_COVERAGE <= coverage < 0.06 and not dense and enh_allowed:
+            if MASKLESS_MIN_COVERAGE <= coverage < 0.03 and not dense and enh_allowed:
                 core_crop = image[core[1]:core[3], core[0]:core[2]]
                 if core_crop.size and float(np.median(cv2.cvtColor(core_crop, cv2.COLOR_BGR2GRAY))) < 105.0:
                     enhanced = _enhanced_letter_mask(image, core)
@@ -319,19 +318,13 @@ class KiuyhaSegmentMixin:
                 if mask is not None and mask.size else 0.0
             )
             fragment_mask = _is_fragment_letters_mask(letters, (x1, y1, x2, y2), core)
-            if coverage < 0.02 or fragment_mask or (mask is not None and mask.size and fills_rectangle(mask)):
-                # Fragment/empty/rect-fill CTD mask (common on styled/outlined SFX
-                # over art): try enhanced + opponent masks (merging when on the same
-                # rect so multi-stroke SFX recovers full coverage), then fall
-                # through to flat_background_ink if still weak.
+            # Item 25: _ctd_segment_core already ran opponent/enhanced on sparse masks;
+            # only invoke enhanced once here if rect-filled (which _ctd_segment_core skipped).
+            if mask is not None and mask.size and fills_rectangle(mask):
                 import sys as _sys
                 _kd = _sys.modules.get("app.detector.kiuyha_detector")
                 _enh_fn = getattr(_kd, "_enhanced_letter_mask", _enhanced_letter_mask)
-                _opp_fn = getattr(_kd, "_opponent_letter_mask", _opponent_letter_mask)
-                for cand in (
-                    _enh_fn(image, core),
-                    _opp_fn(image, core, try_rotated=True) if fragment_mask else None,
-                ):
+                for cand in (_enh_fn(image, core),):
                     if (
                         cand is None
                         or cand[1] is None or not cand[1].size
@@ -424,8 +417,30 @@ class KiuyhaSegmentMixin:
                     core=core,
                 )])
 
+        # Item 28: reuse existing bubble_mask from source box when geometry matches;
+        # only derive bubble masks for boxes that lack one or changed geometry.
+        src_masks = {
+            (int(b.x1), int(b.y1), int(b.x2), int(b.y2)): b.bubble_mask
+            for b in boxes
+            if isinstance(getattr(b, "bubble_mask", None), dict)
+        }
+        need_bmask: list[BubbleBox] = []
+        for out_box in valid_out:
+            if isinstance(getattr(out_box, "bubble_mask", None), dict):
+                continue
+            key = (int(out_box.x1), int(out_box.y1), int(out_box.x2), int(out_box.y2))
+            reused = src_masks.get(key)
+            if reused is None and getattr(out_box, "core", None) in src_masks:
+                cx1, cy1, cx2, cy2 = out_box.core
+                if abs(out_box.x1 - cx1) <= 4 and abs(out_box.y1 - cy1) <= 4 and abs(out_box.x2 - cx2) <= 4 and abs(out_box.y2 - cy2) <= 4:
+                    reused = src_masks[out_box.core]
+            if reused is not None:
+                out_box.bubble_mask = reused
+            else:
+                need_bmask.append(out_box)
+        if need_bmask:
+            _attach_bubble_masks(image, need_bmask)
         if valid_out:
-            _attach_bubble_masks(image, valid_out)
             _attach_solo_obbs(valid_out)
         self._metrics.value = {
             "text_model_ms": (time.perf_counter() - started) * 1000.0,

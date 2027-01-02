@@ -295,7 +295,8 @@ def collect_shared_seam_detections(
                 raise ValueError("empty seam detector strip")
             seam_image = provider_image[seam_local_y1:seam_local_y2, :]
             seam_source_y1 = provider_source_y1 + seam_local_y1
-            seam_boxes = detector.detect(seam_image)
+            seam_fn = getattr(detector, "detect_seam_strip", None)
+            seam_boxes = seam_fn(seam_image) if callable(seam_fn) else detector.detect(seam_image)
             detector_metrics = detector.last_metrics()
             return (
                 source_page,

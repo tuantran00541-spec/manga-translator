@@ -58,6 +58,12 @@ class ChapterRequest(BaseModel):
     workers: int = Field(default=PIPELINE_DEFAULT_WORKERS, ge=1, le=8)
     comic_format: Literal["auto", "manhwa", "manga"] = "manhwa"
 
+    @field_validator("workers")
+    @classmethod
+    def _clamp_workers(cls, value: int) -> int:
+        from app.runtime_responsiveness import clamp_workers
+        return clamp_workers(value)
+
     @field_validator("url")
     @classmethod
     def _url_length(cls, value: str) -> str:
@@ -191,6 +197,12 @@ class ProcessPagesRequest(BaseModel):
     chapter_id: str
     page_indices: list[int]
     workers: int = Field(default=PIPELINE_DEFAULT_WORKERS, ge=1, le=8)
+
+    @field_validator("workers")
+    @classmethod
+    def _clamp_workers(cls, value: int) -> int:
+        from app.runtime_responsiveness import clamp_workers
+        return clamp_workers(value)
 
     @field_validator("page_indices")
     @classmethod

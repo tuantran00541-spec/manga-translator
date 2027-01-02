@@ -249,25 +249,74 @@ class KiuyhaTextDetector(KiuyhaLegacyMixin, KiuyhaSegmentMixin):
         return scale, [(0, half), (height - half, height)]
 
     def _raw_slice_boxes(self, image: np.ndarray) -> list[tuple[int, int, int, int, float]]:
+        import os
+
         low: list[tuple[int, int, int, int, float]] = []
         medium_aux: set[tuple[int, int, int, int]] = set()
         found = self._coarse_boxes(image, low_out=low)
         h, w = image.shape[:2]
-        single_page_window = (
+        # Item 23: coarse pass already resolves short slices cleanly; only run
+        # multi-window page_boxes on tall slices (>2600px) or when explicitly forced.
+        pw_env = os.environ.get("MANGA_DETECT_PAGE_WINDOWS", "auto").strip().lower()
+        run_page_windows = (
             self.fixed is not None
-            and self._aux_session is not None
-            and h <= int(self.fixed[0] / min(1.0, PAGE_WIDTH / max(1, w)))
+            and (
+                pw_env in ("1", "true", "yes", "always")
+                or (pw_env not in ("0", "false", "no", "off") and h > 2600)
+            )
         )
-        if self.fixed is not None and not single_page_window:
+        if run_page_windows:
             found = found + self.page_boxes(image, low_out=low)
         found = found + self._overview_boxes(image, found, medium_out=medium_aux)
         found = found + self._native_aux_boxes(image, found, medium_out=medium_aux)
         found = found + self._packed_rotated_aux_boxes(image, found, medium_out=medium_aux)
-        if not found:
+        # Item 22: rotated fallback penalized empty art slices (0 boxes in 20/20 runs
+        # on horizontal manhwa); keep opt-in via env for vertical-text series.
+        if not found and os.environ.get("MANGA_DETECT_ROTATED_FALLBACK", "0").strip().lower() in ("1", "true", "yes"):
             found = self._rotated_boxes(image)
         self._low_cache.value = low
         self._medium_aux_cache.value = medium_aux
         return found
+
+    def detect_seam_strip(self, image: np.ndarray) -> list[BubbleBox]:
+        """Item 32: lean single-pass raw + rescue detection for narrow supplemental seam strips."""
+        started = time.perf_counter()
+        low: list[tuple[int, int, int, int, float]] = []
+        raw = self._coarse_boxes(image, low_out=low)
+        groups = [
+            [int(b[0]), int(b[1]), int(b[2]), int(b[3]), float(b[4])]
+            for b in raw
+            if float(b[4]) >= self.conf_threshold
+        ]
+        added = 0
+        for bx1, by1, bx2, by2, score in sorted(low, key=lambda b: -b[4]):
+            if added >= 4 or not (RESCUE_MIN_SCORE <= score < self.conf_threshold):
+                continue
+            if bx2 - bx1 < 15 or by2 - by1 < 10:
+                continue
+            groups.append([int(bx1), int(by1), int(bx2), int(by2), float(score)])
+            added += 1
+        kept = _fast_confidence_nms(groups) if groups else []
+        boxes = [
+            BubbleBox(
+                x1, y1, x2, y2, score, None,
+                source_model=self.source_model,
+                class_name="text",
+                semantic_type="free_text",
+                mask_source="kiuyha_seam",
+                safe_to_inpaint=False,
+                ocr_eligible=True,
+                source_role="text_proposal",
+                core=(x1, y1, x2, y2),
+            )
+            for x1, y1, x2, y2, score in kept
+            if x2 > x1 and y2 > y1
+        ]
+        self._metrics.value = {
+            "text_model_ms": (time.perf_counter() - started) * 1000.0,
+            "result_boxes": len(boxes),
+        }
+        return boxes
 
     def detect_fast_boxes(self, image: np.ndarray) -> list[BubbleBox]:
         """Fast Kiuyha-only detection with clean confidence-sorted NMS (0 CTD calls)."""
@@ -329,8 +378,8 @@ class KiuyhaTextDetector(KiuyhaLegacyMixin, KiuyhaSegmentMixin):
             for x1, y1, x2, y2, score in kept
             if x2 > x1 and y2 > y1
         ]
-        if boxes:
-            _attach_bubble_masks(image, boxes)
+        # Item 24: defer _attach_bubble_masks until segment_boxes so preserved
+        # SFX/credit boxes skipped by Pass 1 never pay bubble-mask extraction.
         self._metrics.value = {
             "text_model_ms": (time.perf_counter() - started) * 1000.0,
             "result_boxes": len(boxes),

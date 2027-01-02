@@ -692,6 +692,11 @@ class KiuyhaLegacyMixin:
             return [], canvas
 
         # Process up to 4 largest uncovered high-chroma UI regions at crisp 1:1 resolution
+        # Item 21: gate each candidate crop on sharp text-like stroke evidence so
+        # colored art/effect panels without text run 0 model inferences.
+        import os
+        if os.environ.get("MANGA_DETECT_BRAILLE_UI", "1").strip().lower() in ("0", "false", "no", "off"):
+            return [], canvas
         comp_list.sort(key=lambda t: t[0], reverse=True)
         cands: list[tuple[int, int, int, int, float]] = []
         pad = 48
@@ -701,6 +706,17 @@ class KiuyhaLegacyMixin:
             crop = canvas[ry1:ry2, rx1:rx2]
             ch_c, cw_c = crop.shape[:2]
             if min(ch_c, cw_c) < 32:
+                continue
+            gray_c = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY) if crop.ndim == 3 else crop
+            edges_c = cv2.Canny(gray_c, 90, 200)
+            n_ec, _, estats, _ = cv2.connectedComponentsWithStats(edges_c, connectivity=8)
+            glyph_like = sum(
+                1 for idx_e in range(1, n_ec)
+                if 4 <= int(estats[idx_e, cv2.CC_STAT_WIDTH]) <= 72
+                and 6 <= int(estats[idx_e, cv2.CC_STAT_HEIGHT]) <= 72
+                and int(estats[idx_e, cv2.CC_STAT_AREA]) >= 12
+            )
+            if glyph_like < 6:
                 continue
             # 1. Upright 1:1 scan on blindfolded UI crop
             for bx1, by1, bx2, by2, score in self._call_raw_boxes(crop, BRAILLE_UI_CONF):

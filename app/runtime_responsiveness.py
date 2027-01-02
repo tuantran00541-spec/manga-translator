@@ -105,7 +105,21 @@ def _host_memory_bytes() -> int | None:
     return None
 
 
+def _env_positive_float(name: str) -> float | None:
+    raw = os.environ.get(name, "").strip()
+    if not raw:
+        return None
+    try:
+        val = float(raw)
+        return val if val > 0 else None
+    except ValueError:
+        return None
+
+
 def visible_memory_bytes() -> int | None:
+    budget_gb = _env_positive_float("MANGA_RAM_BUDGET_GB")
+    if budget_gb is not None:
+        return int(budget_gb * (1024 ** 3))
     host = _host_memory_bytes()
     cgroup = _cgroup_memory_limit_bytes()
     if host is not None and cgroup is not None:
@@ -114,12 +128,25 @@ def visible_memory_bytes() -> int | None:
 
 
 def visible_cpu_count() -> int:
+    budget_cpu = _env_positive_float("MANGA_CPU_BUDGET")
+    if budget_cpu is not None:
+        return max(1, int(round(budget_cpu)))
     host = max(1, os.cpu_count() or 2)
     quota = _cgroup_cpu_limit()
     return min(host, quota) if quota is not None else host
 
 
 MAX_WORKERS = 8
+
+
+def clamp_workers(requested: int | None) -> int:
+    """Item 14: clamp client-requested workers against the server's hardware budget."""
+    cap = recommended_workers(mem_bytes=visible_memory_bytes())
+    if os.environ.get("MANGA_ALLOW_UNCLAMPED_WORKERS", "").strip().lower() in ("1", "true", "yes"):
+        cap = MAX_WORKERS
+    if requested is None:
+        return cap
+    return max(1, min(cap, int(requested)))
 
 
 def recommended_workers(cpu_count: int | None = None, *, mem_bytes: int | None = None) -> int:
@@ -166,6 +193,12 @@ def detect_hardware_profile(
 
 def configure_local_cpu_headroom(cpu_count: int | None = None) -> int:
     profile = detect_hardware_profile(cpu_count)
+    # Item 16: cap OpenCV internal thread pool so cv2 doesn't oversubscribe alongside ORT/OV.
+    try:
+        import cv2
+        cv2.setNumThreads(min(2, max(1, int(profile["cpu_count"]))))
+    except Exception:
+        pass
     recommended = int(profile["ort_intra_op_threads"])
     raw = os.environ.get(_ORT_THREAD_ENV, "").strip()
     headroom_written = os.environ.get(ORT_THREAD_HEADROOM_ENV, "").strip()

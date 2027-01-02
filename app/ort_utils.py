@@ -447,13 +447,14 @@ def _openvino_selected(model_path) -> bool:
 
 
 def _openvino_provider_options(model_path=None) -> dict[str, str]:
+    hw_cpu = max(1, int(detect_hardware_profile()["cpu_count"]))
     if model_path is not None and (
         _is_ctd_model(model_path) or _is_lama_model(model_path)
     ):
-        # LaMa OV-BF16 only pays at >=4 threads (t2 parity, t4 1.63x measured).
-        default_threads = 4
+        # Item 16: scale OV threads with actual CPU budget (cap at 4, avoid 4 on 1-2 CPU VMs).
+        default_threads = min(4, max(1, hw_cpu))
     else:
-        default_threads = min(2, _configured_intra_op_threads())
+        default_threads = min(2, max(1, min(hw_cpu, _configured_intra_op_threads())))
     threads = _positive_env_int(_OPENVINO_THREADS_ENV, default_threads)
     streams = _positive_env_int(_OPENVINO_STREAMS_ENV, 1)
     config: dict[str, dict[str, str]] = {
@@ -711,10 +712,13 @@ def make_session(
     use_openvino = backend == "openvino"
     use_directml = backend == "directml"
     hw_profile = detect_hardware_profile()
-    default_arena = bool(use_openvino or hw_profile["enable_cpu_mem_arena"])
+    # Item 15: respect low-memory hardware budget even under OpenVINO instead of
+    # unconditionally enabling CPU mem arena and mem pattern on small VMs.
+    low_mem = bool(hw_profile.get("low_memory"))
+    default_arena = False if low_mem else bool(use_openvino or hw_profile["enable_cpu_mem_arena"])
     default_pattern = (
         False
-        if use_directml
+        if (use_directml or low_mem)
         else bool(use_openvino or hw_profile["enable_mem_pattern"])
     )
 
@@ -745,11 +749,8 @@ def make_session(
     if intra_op_threads is not None:
         resolved_intra = int(intra_op_threads)
     elif use_openvino and _is_lama_model(model_path):
-        # LaMa OV-BF16 measured parity at 2 threads, 1.63x at 4; the CPU
-        # fallback path keeps the hardware-profile default. Only a
-        # user-set thread env overrides the 4 — the value startup
-        # headroom wrote into the env does not.
-        resolved_intra = _user_configured_intra_op_threads() or 4
+        # Scale with CPU budget (up to 4 on >=4 CPU hosts, 2 on 1-2 CPU VMs).
+        resolved_intra = _user_configured_intra_op_threads() or min(4, max(1, int(hw_profile["cpu_count"])))
     else:
         resolved_intra = _configured_intra_op_threads()
     opts.intra_op_num_threads = max(1, resolved_intra)

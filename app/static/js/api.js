@@ -440,8 +440,8 @@ async function toggleSkip(pageIndex, card, btn) {
 
 
 function getWorkersSetting() {
-  const cores = Number(navigator.hardwareConcurrency) || 4;
-  return Math.max(1, Math.min(8, cores));
+  // Server clamps workers to its own CPU/RAM budget; do not override from client cores.
+  return 2;
 }
 window.getWorkersSetting = getWorkersSetting;
 

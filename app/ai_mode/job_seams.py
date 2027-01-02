@@ -115,51 +115,62 @@ class AIModeSeamsMixin:
             return queued
 
         queued = await asyncio.to_thread(collect)
+        if not queued:
+            return []
         applied: list[int] = []
-        for page_index, page_rects in sorted(queued.items()):
-            try:
-                await asyncio.to_thread(
-                    _j("pipeline_fix"), self.job.chapter_id, page_index, page_rects)
-            except (HTTPException, RuntimeError, ValueError, OSError) as exc:
-                append_capped(
-                    self.report.setdefault("qc_errors", []),
-                    f"Lát {page_index + 1}: xóa chữ chờ ghép thất bại: {detail(exc)[:150]}",
-                )
-                continue
-            applied.append(page_index)
+        # Item 27: parallelize independent per-slice seam repaints within a bounded gate.
+        sem = asyncio.Semaphore(min(2, max(1, int(getattr(self.settings, "workers", 2) or 2))))
 
-            def clear(page_index=page_index, page_rects=page_rects) -> None:
-                with _j("get_manifest_lock", get_manifest_lock)(self.job.chapter_id):
-                    manifest = _j("load_manifest_raw", load_manifest_raw)(self.job.chapter_id)
-                    page = manifest["pages"][page_index]
-                    done = {tuple(rect) for rect in page_rects}
-                    page["seam_mirror_repaint_pending"] = [
-                        rect for rect in page.get("seam_mirror_repaint_pending") or []
-                        if tuple(rect) not in done
-                    ]
-                    if not page["seam_mirror_repaint_pending"]:
-                        page.pop("seam_mirror_repaint_pending", None)
-                    boxes_by_id = {
-                        str(b.get("id")): b for b in page.get("boxes") or []
-                        if isinstance(b, dict) and b.get("id")
-                    }
-                    for obj in page.get("text_objects") or []:
-                        if not isinstance(obj, dict) or not obj.get("seam_repaint_pending"):
-                            continue
-                        candidates = [obj.get("region") or {}]
-                        for ref in obj.get("source_boxes") or []:
-                            if str(ref) in boxes_by_id:
-                                candidates.append(boxes_by_id[str(ref)])
-                        rects = {
-                            tuple(int(c.get(k) or 0) for k in ("x1", "y1", "x2", "y2"))
-                            for c in candidates
+        async def _repaint_one(page_index: int, page_rects: list[tuple[int, int, int, int]]) -> None:
+            async with sem:
+                try:
+                    await asyncio.to_thread(
+                        _j("pipeline_fix"), self.job.chapter_id, page_index, page_rects)
+                except (HTTPException, RuntimeError, ValueError, OSError) as exc:
+                    append_capped(
+                        self.report.setdefault("qc_errors", []),
+                        f"Lát {page_index + 1}: xóa chữ chờ ghép thất bại: {detail(exc)[:150]}",
+                    )
+                    return
+                applied.append(page_index)
+
+                def clear(page_index=page_index, page_rects=page_rects) -> None:
+                    with _j("get_manifest_lock", get_manifest_lock)(self.job.chapter_id):
+                        manifest = _j("load_manifest_raw", load_manifest_raw)(self.job.chapter_id)
+                        page = manifest["pages"][page_index]
+                        done = {tuple(rect) for rect in page_rects}
+                        page["seam_mirror_repaint_pending"] = [
+                            rect for rect in page.get("seam_mirror_repaint_pending") or []
+                            if tuple(rect) not in done
+                        ]
+                        if not page["seam_mirror_repaint_pending"]:
+                            page.pop("seam_mirror_repaint_pending", None)
+                        boxes_by_id = {
+                            str(b.get("id")): b for b in page.get("boxes") or []
+                            if isinstance(b, dict) and b.get("id")
                         }
-                        if rects & done:
-                            obj.pop("seam_repaint_pending", None)
-                            obj["seam_repaint_done"] = True
-                    _j("save_manifest_raw", save_manifest_raw)(self.job.chapter_id, manifest)
+                        for obj in page.get("text_objects") or []:
+                            if not isinstance(obj, dict) or not obj.get("seam_repaint_pending"):
+                                continue
+                            candidates = [obj.get("region") or {}]
+                            for ref in obj.get("source_boxes") or []:
+                                if str(ref) in boxes_by_id:
+                                    candidates.append(boxes_by_id[str(ref)])
+                            rects = {
+                                tuple(int(c.get(k) or 0) for k in ("x1", "y1", "x2", "y2"))
+                                for c in candidates
+                            }
+                            if rects & done:
+                                obj.pop("seam_repaint_pending", None)
+                                obj["seam_repaint_done"] = True
+                        _j("save_manifest_raw", save_manifest_raw)(
+                            self.job.chapter_id, manifest, dirty_page_indices=(page_index,)
+                        )
 
-            await asyncio.to_thread(clear)
+                await asyncio.to_thread(clear)
+
+        await asyncio.gather(*(_repaint_one(pi, rects) for pi, rects in sorted(queued.items())))
+        applied.sort()
         if applied:
             self.report["seam_repaints_applied"] = (
                 self.report.get("seam_repaints_applied", 0) + len(applied))

@@ -461,24 +461,8 @@ def _find_cut_rows(
                 )
                 if wider is not None and not forbidden[wider]:
                     cut = wider
-        elif cut is not None and text_detector is not None and color is not None:
-            # Skip Kiuyha on pure solid blank gutters; verify whenever non-flat content is near cut.
-            near_lo = max(0, cut - 24)
-            near_hi = min(h, cut + 25)
-            if float(np.max(scores[near_lo:near_hi])) >= 2.0:
-                local_forbidden = _detect_text_forbidden_rows(color, cut - 40, cut + 40, text_detector)
-                if local_forbidden is not None and local_forbidden[cut]:
-                    filtered_safe = safe_rows[~local_forbidden[safe_rows]]
-                    alt = (
-                        _find_safe_cut(filtered_safe, scores, lo, hi, target)
-                        or _find_safe_cut(filtered_safe, scores, allowed_lo, allowed_hi, target)
-                        or _find_low_content_cut(
-                            scores, allowed_lo, allowed_hi, target,
-                            unsafe_rows=unsafe_rows, forbidden_rows=local_forbidden,
-                        )
-                    )
-                    if alt is not None:
-                        cut = alt
+        # Item 31: when cut is already a safe gutter cut, skip local-verify Kiuyha
+        # because the detect stage scans every slice anyway.
 
         if cut is None or cut <= y:
             break
@@ -664,19 +648,22 @@ def _find_low_content_cut(
 def _get_content_row_mask(
     gray: np.ndarray, h: int, w: int, *, color: np.ndarray | None = None
 ) -> np.ndarray:
-    full_edges = cv2.Canny(gray, SLICE_CONTENT_CANNY_LOW, SLICE_CONTENT_CANNY_HIGH)
-    mask = np.any(full_edges, axis=1)
-
+    # Item 30: use a single half-res pass for large strips instead of running Canny
+    # at full-res AND half-res plus full-res color blur on the same pixels.
     scale = 2 if (w >= 400 and h >= 1600) else 1
     if scale == 2:
-        del full_edges
         sh, sw = max(1, h // 2), max(1, w // 2)
         work = cv2.resize(gray, (sw, sh), interpolation=cv2.INTER_AREA)
         edges = cv2.Canny(work, SLICE_CONTENT_CANNY_LOW, SLICE_CONTENT_CANNY_HIGH)
+        small_row = np.any(edges, axis=1)
+        mask = np.zeros(h, dtype=bool)
+        mask[: sh * 2 : 2] = small_row
+        mask[1 : sh * 2 : 2] = small_row
     else:
         sh, sw = h, w
         work = gray
-        edges = full_edges
+        edges = cv2.Canny(gray, SLICE_CONTENT_CANNY_LOW, SLICE_CONTENT_CANNY_HIGH)
+        mask = np.any(edges, axis=1)
 
     combined = cv2.bitwise_or(edges, _content(work))
 
@@ -701,13 +688,21 @@ def _get_content_row_mask(
             mask[y_start:y_end] = True
 
     if color is not None and color.ndim == 3 and color.shape[0] == h and color.shape[1] >= 2:
-        kernel = _horizontal_kernel_width(color.shape[1])
-        chunk = 1024
-        for y0 in range(0, h, chunk):
-            y1 = min(h, y0 + chunk)
-            strip = color[y0:y1]
-            color_bg = cv2.blur(strip, (kernel, 1))
-            color_dev = cv2.absdiff(strip, color_bg)
-            mask[y0:y1] |= np.any(color_dev >= SLICE_BACKGROUND_DISTANCE, axis=(1, 2))
+        if scale == 2:
+            c_small = cv2.resize(color, (sw, sh), interpolation=cv2.INTER_AREA)
+            kernel = _horizontal_kernel_width(sw)
+            c_bg = cv2.blur(c_small, (kernel, 1))
+            c_dev = np.any(cv2.absdiff(c_small, c_bg) >= SLICE_BACKGROUND_DISTANCE, axis=(1, 2))
+            mask[: sh * 2 : 2] |= c_dev
+            mask[1 : sh * 2 : 2] |= c_dev
+        else:
+            kernel = _horizontal_kernel_width(color.shape[1])
+            chunk = 1024
+            for y0 in range(0, h, chunk):
+                y1 = min(h, y0 + chunk)
+                strip = color[y0:y1]
+                color_bg = cv2.blur(strip, (kernel, 1))
+                color_dev = cv2.absdiff(strip, color_bg)
+                mask[y0:y1] |= np.any(color_dev >= SLICE_BACKGROUND_DISTANCE, axis=(1, 2))
 
     return mask

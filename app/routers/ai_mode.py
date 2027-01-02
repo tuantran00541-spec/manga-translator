@@ -42,6 +42,12 @@ class _AIModeBaseRequest(BaseModel):
     # Project mode scopes series memory by project instead of chapter URL.
     series_key: str = Field(default="", max_length=100)
 
+    @field_validator("workers")
+    @classmethod
+    def _clamp_workers(cls, value: int) -> int:
+        from app.runtime_responsiveness import clamp_workers
+        return clamp_workers(value)
+
     @field_validator("series_key")
     @classmethod
     def _series_key(cls, value: str) -> str:
@@ -469,8 +475,9 @@ async def _resume_chapter_job(
     # resume clamped, not die as an uncaught validation 500.
     if not math.isfinite(budget_usd):
         budget_usd = 0.30
+    from app.runtime_responsiveness import clamp_workers as _clamp_workers
     budget_usd = max(0.01, min(2.0, budget_usd))
-    workers = max(1, min(8, workers))
+    workers = _clamp_workers(workers)
     images_per_request = max(1, min(8, images_per_request))
     req = AIModeStartRequest(
         url=None,
