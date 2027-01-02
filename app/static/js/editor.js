@@ -457,7 +457,7 @@ function buildChapterExportButton() {
 
       const anchor = document.createElement("a");
       anchor.href = exportHref(chapterId, forced);
-      anchor.download = `manga-translator-${chapterId}.${exportOptions().archive}`;
+      anchor.download = `chaos-studio-${chapterId}.${exportOptions().archive}`;
       document.body.appendChild(anchor);
       anchor.click();
       anchor.remove();

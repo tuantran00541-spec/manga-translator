@@ -27,7 +27,7 @@
 
   function setPageTitle(text) {
     const el = document.getElementById("app-page-title");
-    if (el) el.textContent = text || "Manga Translator";
+    if (el) el.textContent = text || "Chaos Studio";
   }
 
   function closeSidebar() {

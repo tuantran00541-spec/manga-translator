@@ -41,7 +41,7 @@
     { name: "tools", description: "Tool model đã tạo (tối đa 25): /tools, /tools show TÊN, /tools rm TÊN, /tools clear, /tools trust, /tools export TÊN" },
     { name: "models", description: "Nguồn và vai model: /models xem nguồn, vai và lượng dùng hôm nay; /models NGUỒN [từ khoá] xem model và giá" },
     { name: "intent", description: "Xem bản agent hình dung yêu cầu hiện tại (intent.md), viết tự động khi chuỗi đầu tiên của yêu cầu chạy" },
-    { name: "translator", description: "Bật/tắt chế độ chỉ điều khiển app Manga Translator: /translator [on|off]" },
+    { name: "translator", description: "Bật/tắt chế độ chỉ điều khiển app Chaos Studio: /translator [on|off]" },
     { name: "persistent", description: "Tự kiểm tra lại sau khi báo xong, sửa lỗi và chạy lại tới khi có bằng chứng đạt: /persistent on|off|toggle|status" },
     { name: "test", description: "Giới hạn tool khi test nhanh: /test all [read, browser] (chỉ cho phép tool trong ngoặc) | -pytest, git | off" },
   ];
