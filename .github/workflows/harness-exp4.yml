@@ -65,7 +65,7 @@ jobs:
           esac
           echo "run=$RUN" >> "$GITHUB_OUTPUT"
           echo "chapter=${{ matrix.chapter }} run=$RUN"
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         if: steps.gate.outputs.run == '1'
       - uses: actions/setup-python@v5
         if: steps.gate.outputs.run == '1'

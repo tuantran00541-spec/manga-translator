@@ -61,7 +61,7 @@ jobs:
       OMP_NUM_THREADS: "2"
       PYTHONDONTWRITEBYTECODE: "1"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Download eval package + slices + models
         env:
@@ -181,7 +181,7 @@ jobs:
       OMP_NUM_THREADS: "2"
       PYTHONDONTWRITEBYTECODE: "1"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Download eval package + slices + models
         env:
@@ -259,7 +259,7 @@ jobs:
       PKG: ${{ github.workspace }}/gh-pkg
       PYTHONDONTWRITEBYTECODE: "1"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Download winner opset18 ONNX
         env:
@@ -297,7 +297,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Download shard artifacts
         uses: actions/download-artifact@v4

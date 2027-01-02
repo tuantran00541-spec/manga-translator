@@ -45,7 +45,7 @@ jobs:
       matrix:
         chapter: [wudang, kowloon, ch124, sm]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -92,7 +92,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 300
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -147,9 +147,9 @@ jobs:
       APP_REF: "f4f39e792add0825e0721495d37726d9c7ef820c"
     steps:
       - name: Checkout rig (main)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Checkout pinned app (f4f39e792)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ env.APP_REF }}
           path: appcopy-pin

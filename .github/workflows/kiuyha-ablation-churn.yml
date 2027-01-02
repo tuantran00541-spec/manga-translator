@@ -32,7 +32,7 @@ jobs:
       KIUYHA_APP_COPY: ${{ github.workspace }}
     steps:
       - name: Checkout pinned app (2d160589)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: 2d160589df8ce20ea2963470598486ea6ded05e2
 
